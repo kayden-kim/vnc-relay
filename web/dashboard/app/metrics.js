@@ -137,11 +137,11 @@ export function mountMetrics(root, deps = {}) {
     return state.data ? state.shown : state.selected;
   }
 
-  // Texts that follow the shown window: CPY-203·213·209·220 for the last hour, CPY-251·252·254·253 for the last 24 hours.
+  // Texts that follow the shown window: CPY-213·209·220 for the last hour, CPY-252·254·253 for the last 24 hours.
   function periodTexts(copy) {
     return visiblePeriod() === '24h'
-      ? { range: copy.metricsRange24h, trends: copy.trendsTitle24h, cpuNote: copy.cpuNote24h, chartEmpty: copy.chartEmpty24h }
-      : { range: copy.metricsRange, trends: copy.trendsTitle, cpuNote: copy.cpuNote, chartEmpty: copy.chartEmpty };
+      ? { trends: copy.trendsTitle24h, cpuNote: copy.cpuNote24h, chartEmpty: copy.chartEmpty24h }
+      : { trends: copy.trendsTitle, cpuNote: copy.cpuNote, chartEmpty: copy.chartEmpty };
   }
 
   function renderIfLive() {
@@ -330,10 +330,8 @@ export function mountMetrics(root, deps = {}) {
     time.id = 'metrics-time';
     const meta = el('p', 'log-meta');
     meta.append(status, time);
-    const range = el('p', 'num muted');
-    range.id = 'metrics-range';
     const text = el('div', 'page-head-text');
-    text.append(title, meta, range);
+    text.append(title, meta);
     // The period select is built here once. A status change swaps only the refresh button, so the select keeps focus.
     const select = el('select', 'text-field-input');
     select.id = 'metrics-period';
@@ -369,7 +367,6 @@ export function mountMetrics(root, deps = {}) {
     ui = {
       status,
       time,
-      range,
       actions,
       refresh: null,
       alerts,
@@ -393,8 +390,6 @@ export function mountMetrics(root, deps = {}) {
     ui.time.textContent = fill(copy.lastSuccess, {
       time: state.lastSuccessAt ? formatTime(state.lastSuccessAt) : copy.unavailable,
     });
-    ui.range.textContent = state.data ? fill(periodTexts(copy).range, { n: state.points.length }) : '';
-    ui.range.hidden = !state.data;
     const actionKey = view;
     if (ui.actionKey !== actionKey) {
       // A focused button that turns busy (disabled) loses focus. Ask for focus again once it is enabled.

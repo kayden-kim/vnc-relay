@@ -133,12 +133,13 @@ export function parseSources(body, period) {
   }
   const databases = object(data.databases);
   const totals = object(data.totals);
+  // Still validate the contract fields that the header no longer displays.
+  timestamp(data.as_of);
+  integer(data.capacity);
+  integer(data.stored);
   return {
-    asOf: timestamp(data.as_of),
     windowStart: timestamp(data.window_start),
     denyEditable: boolean(data.deny_editable),
-    capacity: integer(data.capacity),
-    stored: integer(data.stored),
     droppedBefore: nullable(data.dropped_before, timestamp),
     databases: { country: database(databases.country), asn: database(databases.asn) },
     totals: counts(totals),

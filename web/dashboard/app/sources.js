@@ -289,10 +289,8 @@ export function mountSources(root, deps = {}) {
     time.id = 'sources-time';
     const meta = el('p', 'log-meta');
     meta.append(status, time);
-    const range = el('p', 'num muted');
-    range.id = 'sources-range';
     const text = el('div', 'page-head-text');
-    text.append(title, meta, range);
+    text.append(title, meta);
     // The period select is built here once. A status change swaps only the refresh button, so the select keeps focus.
     const select = el('select', 'text-field-input');
     select.id = 'sources-period';
@@ -326,7 +324,6 @@ export function mountSources(root, deps = {}) {
       main,
       status,
       time,
-      range,
       actions,
       refresh: null,
       result,
@@ -357,15 +354,6 @@ export function mountSources(root, deps = {}) {
     ui.time.textContent = fill(copy.lastSuccess, {
       time: state.lastSuccessAt ? formatTime(state.lastSuccessAt) : copy.unavailable,
     });
-    ui.range.textContent = state.data
-      ? fill(copy.sourcesRange, {
-          start: formatTime(state.data.windowStart),
-          end: formatTime(state.data.asOf),
-          stored: formatCount(state.data.stored),
-          capacity: formatCount(state.data.capacity),
-        })
-      : '';
-    ui.range.hidden = !state.data;
     const actionKey = view;
     if (ui.actionKey !== actionKey) {
       // A focused button that turns busy (disabled) loses focus. Ask for focus again once it is enabled.

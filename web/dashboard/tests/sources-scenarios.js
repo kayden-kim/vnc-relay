@@ -101,8 +101,6 @@ const settled = () => host.querySelector('#sources-refresh')?.disabled === false
 const status = () => host.querySelector('#sources-status')?.textContent.trim() ?? null;
 const refreshLabel = () => host.querySelector('#sources-refresh .button-label')?.textContent.trim() ?? null;
 const timeText = () => host.querySelector('#sources-time')?.textContent ?? '';
-const rangeText = () => host.querySelector('#sources-range')?.textContent ?? '';
-const rangeShown = () => host.querySelector('#sources-range')?.hidden === false;
 const kpi = (key) => host.querySelector(`[data-kpi="${key}"]`);
 const metricOf = (key) => kpi(key)?.querySelector('.metric')?.textContent ?? null;
 const card = (name) => host.querySelector(`[data-sources-card="${name}"]`);
@@ -115,9 +113,6 @@ const cellsOf = (row) => [...row.children].map((cell) => cell.textContent.trim()
 const isPoll = (call) => call.init.headers?.['X-Relay-Poll'] === '1';
 const periodSelect = () => host.querySelector('#sources-period');
 const lookupLabel = (value, copy = t) => `${fill(copy.lookupName, { value })} (${copy.opensInNewTab})`;
-const rangeOf = (window, stored = 4210, copy = t) => fill(copy.sourcesRange, {
-  start: formatTime(AS_OF - WINDOW_MS[window]), end: formatTime(AS_OF), stored: formatCount(stored), capacity: formatCount(100000),
-});
 // The cause sentence of CPY-270·271 removed, written out per language.
 const NO_CAUSE = {
   ko: { stale: '파일을 다시 읽지 못해 이전 DB를 계속 씁니다. 파일을 고치면 자동으로 다시 읽습니다.' },
@@ -273,7 +268,8 @@ async function case083() {
     && countOf('countries') === fill(t.listCount, { n: formatCount(7) }));
   check('083: null country and ASN cells are unknown', cellsOf(rowsOf(card('addresses'))[4])[1] === t.unknownValue
     && cellsOf(rowsOf(card('addresses'))[3])[2] === t.unknownValue);
-  check('083: range is CPY-257 in local time', rangeShown() && rangeText() === rangeOf('1h'));
+  check('083: the header omits the counting summary',
+    !/집계:|Stored events:/.test(host.querySelector('.page-head-text').innerText));
   check('083: no storage notice when dropped_before is null', notice() === null);
   await waitFor(() => m.api.calls.length === 2 && metricOf('attempts') === formatCount(2000), 3000);
   check('083: automatic poll carries X-Relay-Poll and the same window', isPoll(m.api.calls[1]) && windowOf(m.api.calls[1]) === '1h');
@@ -434,7 +430,7 @@ async function case086() {
   mount(fakeApi((call) => gate.promise));
   await waitFor(() => status() === t.loading);
   check('086 loading: CPY-016 and an unavailable time', status() === t.loading && timeText() === fill(t.lastSuccess, { time: t.unavailable }));
-  check('086 loading: no range and no zero', !rangeShown() && host.querySelector('.metric') === null
+  check('086 loading: no zero', host.querySelector('.metric') === null
     && ![...host.querySelectorAll('[data-sources-card] tbody td')].some((cell) => cell.textContent.trim() === '0'));
   check('086 loading: every value place shows the loading badge', [...host.querySelectorAll('[data-kpi]')].length === 7
     && [...host.querySelectorAll('[data-kpi] .kpi-body')].every((node) => node.textContent === t.loading)
@@ -455,7 +451,7 @@ async function case086() {
     mount(fakeApi(handler, { timeoutSecs }));
     await waitFor(settled, 3000);
     check(`086 first ${label}: CPY-018 and CPY-021`, status() === t.failed && alertOf()?.textContent.includes(t.failedMessage));
-    check(`086 first ${label}: no sections, no zero`, host.querySelector('.sources-body').childElementCount === 0 && !rangeShown()
+    check(`086 first ${label}: no sections, no zero`, host.querySelector('.sources-body').childElementCount === 0
       && timeText() === fill(t.lastSuccess, { time: t.unavailable }));
   }
 
@@ -475,7 +471,7 @@ async function case086More() {
   await waitFor(() => status() === t.stale, 3000);
   check('086 stale: CPY-019 and CPY-020 with the values and time kept', status() === t.stale
     && alertOf()?.textContent.includes(t.staleMessage) && metricOf('attempts') === formatCount(1234)
-    && timeText() === time && rangeText() === rangeOf('1h'));
+    && timeText() === time);
   await waitFor(() => metricOf('attempts') === '7', 3000);
   check('086 stale: the next poll recovers and clears the notice', status() === '' && alertOf() === null && timeText() !== time);
   check('086 stale: requests never overlap', m.api.maxInflight === 1);
@@ -505,7 +501,7 @@ async function case086Rejected() {
     const time = timeText();
     await waitFor(() => status() === t.failed, 3000);
     check(`086 ${code}: CPY-018 and CPY-293 with values and time kept`, alertOf()?.textContent.includes(t.sourcesRejected)
-      && metricOf('attempts') === formatCount(1234) && timeText() === time && rangeShown());
+      && metricOf('attempts') === formatCount(1234) && timeText() === time);
     await wait(1400);
     check(`086 ${code}: automatic polls stop`, m.api.calls.length === 2);
     host.querySelector('#sources-refresh').click();
@@ -529,6 +525,7 @@ async function case086Busy() {
 
   const slow = mount(fakeApi((call, n) => (n === 2 ? wait(1600).then(() => okBody(call)) : okBody(call)), { pollSecs: 1 }));
   await waitFor(settled);
+  const time = timeText();
   await waitFor(() => slow.api.calls.length === 2, 3000);
   const startedAt = slow.api.calls[1].at;
   await wait(500);
@@ -537,7 +534,7 @@ async function case086Busy() {
   const shownAfter = performance.now() - startedAt;
   check('086 slow: CPY-017 after 1 s on badge and button', status() === t.refreshing && refreshLabel() === t.refreshing
     && host.querySelector('#sources-refresh').disabled && shownAfter >= 980 && shownAfter < 1300);
-  check('086 slow: values stay while updating', metricOf('attempts') === formatCount(1234) && rangeShown());
+  check('086 slow: values and time stay while updating', metricOf('attempts') === formatCount(1234) && timeText() === time);
   await waitFor(() => status() === '', 2000);
   check('086: requests never overlap', fast.api.maxInflight === 1 && slow.api.maxInflight === 1);
 }
@@ -561,14 +558,15 @@ async function case087() {
   check('087: updating shows at once', status() === t.refreshing && refreshLabel() === t.refreshing);
   check('087: the select stays usable and keeps the focus', !select.disabled && document.activeElement === select);
   check('087: the change asks for the last 24 hours without X-Relay-Poll', windowOf(m.api.calls[1]) === '24h' && !isPoll(m.api.calls[1]));
-  check('087: until it succeeds the last hour stays', rangeText() === rangeOf('1h') && timeText() === time && metricOf('attempts') === formatCount(1234));
+  check('087: until it succeeds the last hour stays', timeText() === time && metricOf('attempts') === formatCount(1234));
   gate.resolve(byWindow(m.api.calls[1]));
   await waitFor(settled);
-  check('087: success replaces every value with the last 24 hours', rangeText() === rangeOf('24h') && metricOf('attempts') === formatCount(4321)
+  check('087: success shows the last 24 hours', metricOf('attempts') === formatCount(4321)
     && status() === '' && document.activeElement === select);
   choosePeriod('1h');
   await waitFor(() => m.api.calls.length === 3 && settled());
-  check('087: back to the last hour', windowOf(m.api.calls[2]) === '1h' && !isPoll(m.api.calls[2]) && rangeText() === rangeOf('1h'));
+  check('087: back to the last hour', windowOf(m.api.calls[2]) === '1h' && !isPoll(m.api.calls[2])
+    && metricOf('attempts') === formatCount(1234));
 
   // A change during an automatic poll waits for it, drops its answer, and then asks for the chosen period.
   const late = deferred();
@@ -594,8 +592,8 @@ async function case087() {
   choosePeriod('24h');
   await waitFor(() => f.api.calls.length === 2 && settled());
   check('087 failed: CPY-019 and CPY-020 while the last hour stays', status() === t.stale
-    && alertOf()?.textContent.includes(t.staleMessage) && rangeText() === rangeOf('1h') && periodSelect().value === '24h');
-  await waitFor(() => rangeText() === rangeOf('24h'), 3000);
+    && alertOf()?.textContent.includes(t.staleMessage) && metricOf('attempts') === formatCount(1234) && periodSelect().value === '24h');
+  await waitFor(() => metricOf('attempts') === formatCount(4321), 3000);
   check('087 failed: the next automatic poll asks for the chosen period', isPoll(f.api.calls[2]) && windowOf(f.api.calls[2]) === '24h'
     && status() === '' && alertOf() === null);
 }
@@ -604,7 +602,7 @@ async function case087Language() {
   const m = mount(fakeApi(byWindow));
   await waitFor(settled);
   choosePeriod('24h');
-  await waitFor(() => rangeText() === rangeOf('24h'));
+  await waitFor(() => metricOf('attempts') === formatCount(4321));
   const next = lang === 'ko' ? 'en' : 'ko';
   const n = COPY[next];
   const country = (row) => cellsOf(rowsOf(card('countries'))[row])[0];
@@ -628,7 +626,7 @@ async function case087Language() {
     rowsOf(card('addresses'))[0].children[0].textContent === LONG_IPV6
     && cellsOf(rowsOf(card('asns'))[4])[1] === LONG_AS_NAME && dbFacts('country')[0].endsWith('=DBIP-Country-Lite')
     && host.querySelector('.src-attrib > p a span')?.textContent === PROVIDER_ATTRIBUTION.dbip.text);
-  check('087 language: the chosen period, values, and time stay', periodSelect().value === '24h' && rangeText() === rangeOf('24h', 4210, n)
+  check('087 language: the chosen period, values, and time stay', periodSelect().value === '24h'
     && metricOf('attempts') === formatCount(4321) && timeText().endsWith(time));
   check('087 language: lookup names follow the language', rowsOf(card('addresses'))[0].querySelector('a').getAttribute('aria-label')
     === lookupLabel(LONG_IPV6, n));

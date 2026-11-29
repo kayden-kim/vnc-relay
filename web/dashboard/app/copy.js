@@ -219,7 +219,6 @@ export const COPY = {
     sessionFilterNote: '보관 중인 로그만 검색합니다. 세션 시작 로그가 제거됐으면 연결별 로그 일부는 포함되지 않을 수 있습니다.', // CPY-186
     // SCR-007 metrics
     metrics: '메트릭', // CPY-202
-    metricsRange: '추이: 최근 1시간, 10초 간격 · 점 {n}/360개', // CPY-203
     kpiTitle: '핵심 지표', // CPY-204
     throughput: '처리량', // CPY-205
     perSecond: '{value}/초', // CPY-206
@@ -268,13 +267,11 @@ export const COPY = {
     periodLabel: '추이 기간', // CPY-248
     periodHour: '최근 1시간', // CPY-249
     periodDay: '최근 24시간', // CPY-250
-    metricsRange24h: '추이: 최근 24시간, 1분 간격 · 점 {n}/1440개', // CPY-251
     trendsTitle24h: '추이(최근 24시간)', // CPY-252
     chartEmpty24h: '추이를 모으는 중입니다. 1분마다 점이 하나씩 쌓입니다.', // CPY-253
     cpuNote24h: '직전 1분 동안 쓴 CPU 시간의 비율입니다. 100%는 코어 1개를 모두 쓴 양입니다.', // CPY-254
     sources: '접속 출처', // CPY-255
     sourcesPeriodLabel: '집계 기간', // CPY-256
-    sourcesRange: '집계: {start} ~ {end} · 보관 사건 {stored}/{capacity}개', // CPY-257
     sourcesDropped: '보관 상한에 이르러 {time}까지의 사건을 버렸습니다. 이 기간의 앞부분은 수에 들어 있지 않습니다.', // CPY-258
     sourcesSummaryTitle: '요약', // CPY-259
     sourcesSummaryNames: ['연결 시도', '거절', '중단', '시작한 세션', '주소', '국가', 'ASN'], // CPY-260
@@ -536,7 +533,6 @@ export const COPY = {
     sessionFilterNote: 'Only retained logs are searched. Some connection logs may be excluded if the session start log has been removed.', // CPY-186
     // SCR-007 metrics
     metrics: 'Metrics', // CPY-202
-    metricsRange: 'Trends: last hour, 10-second interval · Points: {n}/360', // CPY-203
     kpiTitle: 'Key indicators', // CPY-204
     throughput: 'Throughput', // CPY-205
     perSecond: '{value}/s', // CPY-206
@@ -585,13 +581,11 @@ export const COPY = {
     periodLabel: 'Trend period', // CPY-248
     periodHour: 'Last hour', // CPY-249
     periodDay: 'Last 24 hours', // CPY-250
-    metricsRange24h: 'Trends: last 24 hours, 1-minute interval · Points: {n}/1440', // CPY-251
     trendsTitle24h: 'Trends (last 24 hours)', // CPY-252
     chartEmpty24h: 'Collecting trend data. One point is added every minute.', // CPY-253
     cpuNote24h: 'Share of CPU time used in the last minute. 100% equals one fully used core.', // CPY-254
     sources: 'Sources', // CPY-255
     sourcesPeriodLabel: 'Period', // CPY-256
-    sourcesRange: 'Counting {start} – {end} · Stored events: {stored}/{capacity}', // CPY-257
     sourcesDropped: 'The storage limit was reached, so events up to {time} were dropped. The start of this period is not counted.', // CPY-258
     sourcesSummaryTitle: 'Summary', // CPY-259
     sourcesSummaryNames: ['Connection attempts', 'Rejected', 'Aborted', 'Sessions started', 'Addresses', 'Countries', 'ASNs'], // CPY-260

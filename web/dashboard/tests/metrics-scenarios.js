@@ -110,7 +110,7 @@ const perSecond = (value) => fill(t.perSecond, { value });
 const rowsOf = (root) => [...root.querySelectorAll('tbody tr')];
 const cellsOf = (row) => [...row.children].map((cell) => cell.textContent.trim());
 const periodSelect = () => host.querySelector('#metrics-period');
-const rangeText = () => host.querySelector('#metrics-range')?.textContent ?? '';
+const showsTrendSummary = () => /추이:|Trends:/.test(host.querySelector('.page-head-text').innerText);
 const trendsTitle = () => [...host.querySelectorAll('.metrics-section > h2')][1]?.textContent ?? null;
 // Chooses a trend period the way a keyboard or pointer user does: focus, new value, change event.
 function choosePeriod(value) {
@@ -244,6 +244,10 @@ async function case069() {
 // ---- DASH-070: trend charts ----
 
 const coords = (path) => path.getAttribute('d').slice(1).split('L').map((pair) => pair.split(' ').map(Number));
+const sessionPlot = () => {
+  const path = chart('sessions')?.querySelector('.chart-plot path.chart-line.s1');
+  return path ? coords(path) : [];
+};
 // Name and value text of each legend entry (the line-shape swatch is an svg and has no text).
 const legendOf = (id) => [...chart(id).querySelectorAll('.chart-legend li')]
   .map((li) => [...li.children].filter((node) => node.tagName.toLowerCase() !== 'svg').map((node) => node.textContent.trim()));
@@ -257,7 +261,7 @@ async function case070() {
   }, { pollSecs: 1 }));
   await waitFor(settled);
   check('070: five charts', chartIds().join('|') === 'sessions|connections|throughput|cpu|memory');
-  check('070: range line counts the kept points', host.querySelector('#metrics-range')?.textContent === fill(t.metricsRange, { n: 359 }));
+  check('070: the header omits the trend summary', !showsTrendSummary());
   const latest = T0 + 3590000;
   const figure = chart('sessions');
   check('070: five time labels from one hour back to the newest point',
@@ -265,8 +269,9 @@ async function case070() {
     === [0, 15, 30, 45, 60].map((minutes) => formatClock(latest - 3600000 + minutes * 60000)).join('|'));
   const line = figure.querySelector('.chart-plot path.chart-line.s1');
   const points = coords(line);
-  check('070: newest point at the right edge, constant value on one level',
-    points.at(-1)[0] === 360 && points.every(([, y]) => y === 25) && points.every(([x], i) => i === 0 || x > points[i - 1][0]));
+  check('070: 359 points on one level, newest at the right edge',
+    points.length === 359 && points.at(-1)[0] === 360 && points.every(([, y]) => y === 25)
+    && points.every(([x], i) => i === 0 || x > points[i - 1][0]));
   check('070: chart svg geometry', figure.querySelector('svg.chart-plot')?.getAttribute('viewBox') === '0 0 360 100'
     && figure.querySelector('svg.chart-plot').getAttribute('preserveAspectRatio') === 'none'
     && [...figure.querySelectorAll('svg.chart-plot path')].every((path) => path.getAttribute('vector-effect') === 'non-scaling-stroke'));
@@ -285,14 +290,16 @@ async function case070() {
     .every((li) => li.querySelector('svg.chart-swatch path') && li.children.length === 3));
   check('070: chart name holds title and legend text', chart('sessions').getAttribute('role') === 'img'
     && chart('sessions').getAttribute('aria-label') === [t.chartSessions, `${t.activeCount}: ${legend('3', '3')}`, `${t.waitingCount}: ${legend('1', '1')}`].join('. '));
-  await waitFor(() => host.querySelector('#metrics-range')?.textContent === fill(t.metricsRange, { n: 360 }), 4000);
+  await waitFor(() => sessionPlot().length === 360, 4000);
   check('070: poll sends the largest kept seq', m.api.calls[1]?.query.get('history_after') === '359' && isPoll(m.api.calls[1]));
-  check('070: range line follows the kept points', host.querySelector('#metrics-range')?.textContent === fill(t.metricsRange, { n: 360 }));
+  check('070: the new point extends the chart', sessionPlot().length === 360);
   await waitFor(() => m.api.calls.length === 3, 3000);
   check('070: next poll continues from seq 360', m.api.calls[2].query.get('history_after') === '360');
-  gate.resolve(okBody(pointsOf(361, 361)));
-  await wait(100);
-  check('070: at capacity the oldest point leaves (still 360 kept)', host.querySelector('#metrics-range')?.textContent === fill(t.metricsRange, { n: 360 }));
+  gate.resolve(okBody(pointsOf(361, 361, { session_count: 5 })));
+  await waitFor(() => legendOf('sessions')[0][1] === legend('5', '5'));
+  const updated = sessionPlot();
+  check('070: at capacity the newest point appears and the oldest leaves',
+    legendOf('sessions')[0][1] === legend('5', '5') && updated.length === 360 && updated[0][0] === 1);
   checkLayout('070');
 }
 
@@ -464,7 +471,7 @@ async function case073() {
   mount(fakeApi((call, n) => (n === 1 ? gate.promise : okBody())));
   check('073 loading: loading badge', status() === t.loading);
   check('073 loading: unknown time, no value or chart', timeText().includes(t.unavailable) && host.querySelectorAll('.metric').length === 0
-    && host.querySelector('figure') === null && host.querySelector('#metrics-range').hidden);
+    && host.querySelector('figure') === null);
   check('073 loading: refresh stays labelled and disabled', refreshLabel() === t.refresh && host.querySelector('#metrics-refresh').disabled);
   gate.resolve(fail(500));
   await waitFor(settled);
@@ -480,12 +487,12 @@ async function case073() {
 
   const m = mount(fakeApi((call, n) => (n === 1 ? okBody() : fail(500)), { pollSecs: 1 }));
   await waitFor(settled);
-  const before = { time: timeText(), range: host.querySelector('#metrics-range').textContent, figures: chartIds().join('|') };
+  const before = { time: timeText(), points: sessionPlot().length, figures: chartIds().join('|') };
   await waitFor(() => status() === t.stale, 4000);
   check('073 stale: warning badge and CPY-020 message', status() === t.stale
     && host.querySelector('.metrics-alerts .alert')?.textContent.includes(t.staleMessage));
   check('073 stale: values, trend and time are kept', metricOf('active') === '3' && timeText() === before.time
-    && host.querySelector('#metrics-range').textContent === before.range && chartIds().join('|') === before.figures);
+    && sessionPlot().length === before.points && chartIds().join('|') === before.figures);
   check('073 stale: automatic polls continue', m.api.calls.length >= 2);
 }
 
@@ -500,7 +507,7 @@ async function case074() {
   const call = m.api.calls[2];
   check('074: refresh sends no history_after and no X-Relay-Poll', !isPoll(call) && !call.query.has('history_after') && call.path === '/api/v1/metrics');
   check('074: success clears the failure and replaces the trend', status() === '' && host.querySelector('.metrics-alerts').childElementCount === 0
-    && host.querySelector('#metrics-range').textContent === fill(t.metricsRange, { n: 6 }) && !timeText().includes(t.unavailable));
+    && sessionPlot().length === 6 && !timeText().includes(t.unavailable));
   check('074: the focus returns to the refresh button', document.activeElement?.id === 'metrics-refresh');
 
   const p = mount(fakeApi((call, n) => (n === 2 ? fail(500) : okBody(pointsOf(1, 3))), { pollSecs: 1 }));
@@ -665,7 +672,7 @@ async function case079() {
   check('079: close cause translated, attribute values and numbers are not', cellsOf(rowsOf(cause('closed'))[0])[1] === n.closeCause.peer_eof
     && cellsOf(rowsOf(cause('rejected'))[0])[2] === 'ticket_invalid' && cellsOf(rowsOf(card('distribution'))[0])[1] === 'listener=ws, mode=mode2');
   check('079: time, values, and trend stay', timeText().endsWith(time) && metricOf('active') === '3' && chartIds().join('|') === charts
-    && host.querySelector('#metrics-range').textContent === fill(n.metricsRange, { n: 3 }));
+    && sessionPlot().length === 3);
   check('079: chart names change language', chart('sessions').getAttribute('aria-label').startsWith(n.chartSessions));
   check('079: language focus kept', document.activeElement?.id === 'metrics-language');
 
@@ -673,13 +680,13 @@ async function case079() {
   const d = mount(fakeApi((call) => (isDay(call) ? dayBody() : okBody())));
   await waitFor(settled);
   choosePeriod('24h');
-  await waitFor(() => rangeText() === fill(t.metricsRange24h, { n: 3 }));
+  await waitFor(() => trendsTitle() === t.trendsTitle24h);
   const calls = d.api.calls.length;
   const again = host.querySelector('#metrics-language');
   again.value = next;
   again.dispatchEvent(new Event('change'));
   check('079: the chosen period stays without a request', periodSelect().value === '24h' && d.api.calls.length === calls
-    && rangeText() === fill(n.metricsRange24h, { n: 3 }) && trendsTitle() === n.trendsTitle24h
+    && sessionPlot().length === 3 && trendsTitle() === n.trendsTitle24h
     && host.querySelector('label[for="metrics-period"]').textContent === n.periodLabel);
 }
 
@@ -698,18 +705,18 @@ async function case080() {
   check('080: the select has a visible label', label?.textContent === t.periodLabel && label.getBoundingClientRect().width > 0);
   check('080: two choices, the last hour first and chosen', [...select.options].map((option) => `${option.value}=${option.textContent}`).join('|')
     === `1h=${t.periodHour}|24h=${t.periodDay}` && select.value === '1h');
-  const before = { time: timeText(), range: rangeText(), charts: chartIds().join('|') };
+  const before = { time: timeText(), points: sessionPlot().length, charts: chartIds().join('|') };
   choosePeriod('24h');
   check('080: updating shows at once', status() === t.refreshing && refreshLabel() === t.refreshing);
   check('080: the select stays usable and keeps the focus', !select.disabled && document.activeElement === select);
   const change = m.api.calls[1];
   check('080: the change asks for the last 24 hours without history_after and X-Relay-Poll',
     !!change && isDay(change) && !change.query.has('history_after') && !isPoll(change));
-  check('080: until it succeeds the last hour stays', rangeText() === before.range && timeText() === before.time
+  check('080: until it succeeds the last hour stays', sessionPlot().length === before.points && timeText() === before.time
     && trendsTitle() === t.trendsTitle && chartIds().join('|') === before.charts && metricOf('active') === '3');
   gate.resolve(dayBody(dayPoints(1, 8)));
   await waitFor(settled);
-  check('080: success replaces the points with the last 24 hours', rangeText() === fill(t.metricsRange24h, { n: 8 })
+  check('080: success replaces the points with the last 24 hours', sessionPlot().length === 8
     && trendsTitle() === t.trendsTitle24h && status() === '');
   check('080: the focus stays on the select', document.activeElement === select);
   choosePeriod('1h');
@@ -717,7 +724,7 @@ async function case080() {
   const back = m.api.calls[2];
   check('080: back to the last hour asks without history_window, history_after, and X-Relay-Poll',
     back.path === '/api/v1/metrics' && !isPoll(back));
-  check('080: the last hour shows again', rangeText() === fill(t.metricsRange, { n: 5 }) && trendsTitle() === t.trendsTitle);
+  check('080: the last hour shows again', sessionPlot().length === 5 && trendsTitle() === t.trendsTitle);
 
   // A change during an automatic poll waits for it, drops its answer, and then asks for the chosen window.
   const late = deferred();
@@ -728,17 +735,17 @@ async function case080() {
   await waitFor(settled);
   await waitFor(() => p.api.calls.length === 2, 3000);
   check('080 during a poll: the poll runs without the updating state yet', isPoll(p.api.calls[1]) && status() === '');
-  const ranges = [];
-  const observer = new MutationObserver(() => ranges.push(rangeText()));
-  observer.observe(host.querySelector('#metrics-range'), { childList: true, characterData: true, subtree: true });
+  const pointsSeen = [];
+  const observer = new MutationObserver(() => pointsSeen.push(sessionPlot().length));
+  observer.observe(host.querySelector('.metrics-body'), { childList: true });
   choosePeriod('24h');
   check('080 during a poll: updating at once, no second request', status() === t.refreshing && p.api.calls.length === 2);
   late.resolve(okBody(pointsOf(6, 9)));
-  await waitFor(() => rangeText() === fill(t.metricsRange24h, { n: 8 }), 3000);
+  await waitFor(() => trendsTitle() === t.trendsTitle24h && sessionPlot().length === 8, 3000);
   observer.disconnect();
   const next = p.api.calls[2];
   check('080 during a poll: the chosen window is asked right after', !!next && isDay(next) && !next.query.has('history_after') && !isPoll(next));
-  check('080 during a poll: the answer of the earlier window never shows', !ranges.includes(fill(t.metricsRange, { n: 9 })));
+  check('080 during a poll: the answer of the earlier window never shows', pointsSeen.includes(8) && !pointsSeen.includes(9));
   check('080: metrics requests never overlap (change, poll)', m.api.maxInflight === 1 && p.api.maxInflight === 1);
 
   // A change that fails keeps the last hour with the stale notice. The next automatic poll asks for the chosen window.
@@ -751,9 +758,9 @@ async function case080() {
   await waitFor(() => f.api.calls.length === 2 && settled());
   check('080 failed: stale badge and notice while the last hour stays', status() === t.stale
     && host.querySelector('.metrics-alerts .alert')?.textContent.includes(t.staleMessage)
-    && rangeText() === fill(t.metricsRange, { n: 5 }) && trendsTitle() === t.trendsTitle);
+    && sessionPlot().length === 5 && trendsTitle() === t.trendsTitle);
   check('080 failed: the select keeps the chosen window', periodSelect().value === '24h');
-  await waitFor(() => rangeText() === fill(t.metricsRange24h, { n: 8 }), 3000);
+  await waitFor(() => trendsTitle() === t.trendsTitle24h && sessionPlot().length === 8, 3000);
   const retry = f.api.calls[2];
   check('080 failed: the next automatic poll asks for the chosen window without history_after',
     !!retry && isPoll(retry) && isDay(retry) && !retry.query.has('history_after'));
@@ -765,11 +772,11 @@ async function case080() {
   mount(fakeApi((call) => (isDay(call) ? dayBody() : okBody())));
   await waitFor(settled);
   choosePeriod('24h');
-  await waitFor(() => rangeText() === fill(t.metricsRange24h, { n: 3 }));
+  await waitFor(() => trendsTitle() === t.trendsTitle24h);
   const returned = mount(fakeApi((call) => (isDay(call) ? dayBody() : okBody())));
   await waitFor(settled);
   check('080 return: the last hour is chosen and asked for', periodSelect().value === '1h' && returned.api.calls[0].path === '/api/v1/metrics'
-    && rangeText() === fill(t.metricsRange, { n: 3 }));
+    && trendsTitle() === t.trendsTitle && sessionPlot().length === 3);
 }
 
 async function case081() {
@@ -783,15 +790,16 @@ async function case081() {
   }, { pollSecs: 1 }));
   await waitFor(settled);
   choosePeriod('24h');
-  await waitFor(() => rangeText() === fill(t.metricsRange24h, { n: 1440 }));
-  check('081: range, section title, and cpu note of the last 24 hours', trendsTitle() === t.trendsTitle24h
+  await waitFor(() => trendsTitle() === t.trendsTitle24h);
+  check('081: the header omits the trend summary', !showsTrendSummary());
+  check('081: section title and cpu note of the last 24 hours', trendsTitle() === t.trendsTitle24h
     && kpi('cpu').textContent.includes(t.cpuNote24h) && !kpi('cpu').textContent.includes(t.cpuNote));
   check('081: five charts', chartIds().join('|') === 'sessions|connections|throughput|cpu|memory');
   const latest = T0 + 1440 * 60000;
   check('081: five time labels six hours apart, from one day back to the newest point',
     [...chart('sessions').querySelectorAll('.chart-x span')].map((node) => node.textContent).join('|')
     === [0, 6, 12, 18, 24].map((hours) => formatClock(latest - 86400000 + hours * 3600000)).join('|'));
-  const sessions = coords(chart('sessions').querySelector('.chart-plot path.chart-line.s1'));
+  const sessions = sessionPlot();
   check('081: one day across the plot, newest point at the right edge', sessions.length === 1440 && sessions[0][0] === 0.25
     && sessions.at(-1)[0] === 360);
   check('081: throughput and cpu are per-second rates of one-minute neighbours',
@@ -806,15 +814,16 @@ async function case081() {
   const poll = m.api.calls[2];
   check('081: the automatic poll asks for the last 24 hours after the largest kept seq', isPoll(poll) && isDay(poll)
     && poll.query.get('history_after') === '1440');
-  check('081: the new point joins and the oldest leaves (1440 kept)', rangeText() === fill(t.metricsRange24h, { n: 1440 })
-    && coords(chart('sessions').querySelector('.chart-plot path.chart-line.s1')).length === 1440);
+  const updated = sessionPlot();
+  check('081: the new point joins and the oldest leaves (1440 kept)',
+    updated.length === 1440 && updated[0][0] === 0.25 && updated.at(-1)[0] === 360);
   check('081: the next poll continues from seq 1441', isDay(m.api.calls[3]) && m.api.calls[3].query.get('history_after') === '1441');
 
   for (const [count, drawn] of [[1, []], [2, ['sessions', 'memory']], [3, ['sessions', 'connections', 'throughput', 'cpu', 'memory']]]) {
     mount(fakeApi((call) => (isDay(call) ? dayBody(dayPoints(1, count)) : okBody())));
     await waitFor(settled);
     choosePeriod('24h');
-    await waitFor(() => rangeText() === fill(t.metricsRange24h, { n: count }));
+    await waitFor(() => settled() && trendsTitle() === t.trendsTitle24h);
     check(`081 ${count} points: charts drawn`, chartIds().join('|') === drawn.join('|'));
     check(`081 ${count} points: the others say a point comes every minute`, emptyCharts() === 5 - drawn.length
       && [...host.querySelectorAll('[data-chart-card] .chart-empty')].every((node) => node.textContent === t.chartEmpty24h));
@@ -834,7 +843,7 @@ async function case081() {
   mount(fakeApi((call) => (isDay(call) ? dayBody(gappy) : okBody())));
   await waitFor(settled);
   choosePeriod('24h');
-  await waitFor(() => rangeText() === fill(t.metricsRange24h, { n: 7 }));
+  await waitFor(() => trendsTitle() === t.trendsTitle24h);
   const lines = (id) => [...chart(id).querySelectorAll('.chart-plot path.chart-line.s1')];
   check('081 gaps: a missing seq breaks the line and is never drawn as zero', lines('sessions').length === 2
     && lines('sessions').every((path) => coords(path).every(([, y]) => y < 100)));
@@ -849,7 +858,7 @@ async function case081() {
   choosePeriod('24h');
   await waitFor(() => status() === t.stale);
   check('081: an answer of the last hour fails the last 24 hours and the last hour stays', status() === t.stale
-    && rangeText() === fill(t.metricsRange, { n: 3 }));
+    && trendsTitle() === t.trendsTitle && sessionPlot().length === 3);
 }
 
 // ---- Smallest bars (DESIGN.md 메트릭 화면 확장) ----
