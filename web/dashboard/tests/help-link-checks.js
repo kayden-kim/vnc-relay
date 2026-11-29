@@ -24,12 +24,15 @@ export function checkHelpLink(root, lang, check, { login = false } = {}) {
     if (innerWidth < 1024) {
       check(`${label}: touch height`, box.height >= 44);
       if (!login) {
-        const style = getComputedStyle(group);
+        const toolBounds = group.getBoundingClientRect();
+        const tools = [...group.children].map((tool) => tool.getBoundingClientRect());
+        const rowEnds = tools.filter((tool, index) => index === tools.length - 1 || tools[index + 1].top >= tool.bottom);
+        check(`${label}: every tool row ends at the right edge`,
+          rowEnds.length > 0 && rowEnds.every((end) => Math.abs(end.right - toolBounds.right) < 1));
         const brand = root.querySelector('.navbar-brand').getBoundingClientRect();
-        check(`${label}: right-aligned tool wrapping`, style.flexWrap === 'wrap' && style.justifyContent === 'flex-end');
-        check(`${label}: brand stays on the first tools row`, Math.abs(brand.top - group.getBoundingClientRect().top) < 1 && brand.height >= 44);
+        check(`${label}: brand stays on the first tools row`, Math.abs(brand.top - toolBounds.top) < 1 && brand.height >= 44);
         const nav = root.querySelector('.navbar-nav').getBoundingClientRect();
-        check(`${label}: navigation follows all tool rows`, nav.top >= group.getBoundingClientRect().bottom);
+        check(`${label}: navigation follows all tool rows`, nav.top >= toolBounds.bottom);
       }
     }
   }
