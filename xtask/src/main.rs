@@ -2,6 +2,8 @@
 //!
 //! - `cargo xtask scenarios [--require-all]`: scenario coverage report
 //!   (docs/conventions/testing.md section 7).
+//! - `cargo xtask coverage`: line coverage of the full test run, with the scenario report
+//!   (docs/how-to/measure-coverage.md).
 //! - `cargo xtask gate`: the full completion check, six checks in order, with progress on a
 //!   terminal (docs/how-to/set-up-and-verify.md section 3.4).
 //! - `cargo xtask layers`: layer dependency check (docs/architectures/code-map.md).
@@ -20,6 +22,7 @@
 //!   by hand (docs/how-to/operate-relay.md section 3.10.1).
 
 mod cargo;
+mod coverage;
 mod dashboard_serve;
 mod gate;
 mod help_serve;
@@ -39,7 +42,7 @@ use std::process::ExitCode;
 
 use progress::StatusLine;
 
-const USAGE: &str = "usage: cargo xtask scenarios [--require-all] | cargo xtask gate | cargo xtask layers | cargo xtask tokens [--check] | cargo xtask dashboard-serve [--port N] | cargo xtask notices [--check] | cargo xtask package | cargo xtask help-site | cargo xtask help-serve [--port N] | cargo xtask ticket keys <viewer|server> [--dir DIR] | cargo xtask ticket issue <viewer|server> <RELAY-ID> [--dir DIR] [--issuer TEXT] [--relay-host TEXT] [--lifetime SECS] [--session SECS] [--subject TEXT]";
+const USAGE: &str = "usage: cargo xtask scenarios [--require-all] | cargo xtask coverage | cargo xtask gate | cargo xtask layers | cargo xtask tokens [--check] | cargo xtask dashboard-serve [--port N] | cargo xtask notices [--check] | cargo xtask package | cargo xtask help-site | cargo xtask help-serve [--port N] | cargo xtask ticket keys <viewer|server> [--dir DIR] | cargo xtask ticket issue <viewer|server> <RELAY-ID> [--dir DIR] [--issuer TEXT] [--relay-host TEXT] [--lifetime SECS] [--session SECS] [--subject TEXT]";
 
 /// Exit code for a usage error, same as the product CLI (cli-v1 §2.1).
 const EXIT_USAGE: u8 = 2;
@@ -64,8 +67,9 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let result = match args.as_slice() {
-        ["scenarios"] => scenarios::run(false, &StatusLine::new("")),
-        ["scenarios", "--require-all"] => scenarios::run(true, &StatusLine::new("")),
+        ["scenarios"] => scenarios::run(false, &StatusLine::new(""), &[]),
+        ["scenarios", "--require-all"] => scenarios::run(true, &StatusLine::new(""), &[]),
+        ["coverage"] => coverage::run(&StatusLine::new("")),
         ["gate"] => gate::run(),
         ["layers"] => layers::run(),
         ["tokens"] => tokens::run(false),

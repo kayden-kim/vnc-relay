@@ -122,7 +122,7 @@ Windows 11 x64와 Ubuntu 24.04 LTS x64용 배포 묶음을 만들고, 버전 태
    cargo xtask notices
    ```
 
-   기대 결과: `notices: 통과 (THIRD-PARTY-NOTICES.txt)`. 이어 `cargo xtask help-site`로 고친 도움말을 검사한다. 기대 결과는 `help-site: 통과`로 시작하는 줄이다([도움말 게시 how-to](publish-help.md)). 그다음 두 OS의 [전체 완료 검증](set-up-and-verify.md#34-전체-완료-검증)을 실행한다.
+   기대 결과: `notices: 통과 (THIRD-PARTY-NOTICES.txt)`. 이어 `cargo xtask help-site`로 고친 도움말을 검사한다. 기대 결과는 `help-site: 통과`로 시작하는 줄이다([도움말 게시 how-to](publish-help.md)). 그다음 두 OS의 [전체 완료 검증](set-up-and-verify.md#34-전체-완료-검증)을 실행한다. 이어 두 OS에서 `cargo xtask coverage`로 라인 커버리지를 측정한다([라인 커버리지 측정 how-to](measure-coverage.md)). 수치는 보고만 하므로 릴리스를 막지 않는다. 다만 시험이 실패해 `coverage: 실패`로 끝나면 원인을 확인한 뒤 진행한다.
 
 5. 변경을 커밋하고 `main`에 push한다. 커밋 메시지는 `chore(release): <버전>`이다. 이 push로 워크플로 `help`가 도움말 사이트를 다시 게시한다. 이때부터 8단계에서 Release가 생길 때까지 게시된 도움말의 설치 예시는 아직 없는 Release를 가리킨다. 그래서 6단계가 통과하면 7단계를 바로 이어서 한다.
 6. 3.2절의 `ci` 실행이 두 OS 모두 통과했는지 확인한다.

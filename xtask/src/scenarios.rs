@@ -7,6 +7,7 @@ mod spec;
 mod test_run;
 
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -27,12 +28,17 @@ const REPORT_FILE: &str = "scenario-report.md";
 /// repository root (AGENTS.md, "부수 파일 위치"), not in the Cargo target directory.
 const REPORT_DIRS: [&str; 2] = [".work", "reports"];
 
-pub fn run(require_all: bool, status: &StatusLine) -> Result<bool, Error> {
+/// `env` goes to the build and test processes (see `test_run::run`).
+pub fn run(
+    require_all: bool,
+    status: &StatusLine,
+    env: &[(OsString, OsString)],
+) -> Result<bool, Error> {
     let workspace = cargo::metadata()?;
     let mut problems = Vec::new();
     let specs = load_specs(&workspace.root, &mut problems)?;
     let tests = collect_marked_tests(&workspace, &mut problems)?;
-    let run = test_run::run(&workspace, status)?;
+    let run = test_run::run(&workspace, status, env)?;
     let rows = link(&specs, &tests, &run, &mut problems);
 
     let report = Report::new(&workspace.root, rows, problems, run.success, require_all);

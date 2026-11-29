@@ -73,7 +73,7 @@ impl Check {
                 .success()),
             Run::Layers => layers::run(),
             Run::Tokens => tokens::run(true),
-            Run::Scenarios => scenarios::run(false, &StatusLine::new(label)),
+            Run::Scenarios => scenarios::run(false, &StatusLine::new(label), &[]),
         }
     }
 }

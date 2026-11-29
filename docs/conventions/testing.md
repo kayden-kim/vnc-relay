@@ -5,7 +5,7 @@
 | 항목 | 값 |
 | --- | --- |
 | 상태 | Active |
-| 적용 대상 | Rust 테스트 코드(단위·통합·계약·E2E), 시나리오 커버리지 보고서 |
+| 적용 대상 | Rust 테스트 코드(단위·통합·계약·E2E), 시나리오 커버리지 보고서, 라인 커버리지 보고서 |
 | 기준 버전 | Rust 1.99.1 기본 테스트 도구(`cargo test`), tokio 테스트 매크로 |
 | 관련 아키텍처 문서 | [코드 지도](../architectures/code-map.md) |
 | 관련 ADR | 없음 |
@@ -59,7 +59,7 @@ fn reports_every_problem_in_one_pass() {
 
 ## 4. 예외와 자동 생성 산출물
 
-- 보고서는 자동 생성 산출물이다. 저장소 루트의 `.work/reports/scenario-report.md`에 만들고 저장소에 넣지 않는다. 위치는 Cargo 대상 디렉터리(`CARGO_TARGET_DIR`)와 무관하다. 같은 작업 트리를 쓰는 두 OS의 실행은 같은 파일을 덮어쓴다.
+- 보고서는 자동 생성 산출물이다. 저장소 루트의 `.work/reports/scenario-report.md`에 만들고 저장소에 넣지 않는다. 위치는 Cargo 대상 디렉터리(`CARGO_TARGET_DIR`)와 무관하다. 같은 작업 트리를 쓰는 두 OS의 실행은 같은 파일을 덮어쓴다. 라인 커버리지 보고서는 OS마다 `.work/reports/coverage/<OS>/`에 만든다(8절).
 - 시나리오가 아닌 규칙(계약 테스트의 세부 규칙, 내부 함수 검사)에는 표식을 쓰지 않아도 된다.
 - 하위 폴더의 스펙은 `specs/`를 뺀 상대 경로를 쓴다(예: `auth/login-screen.md:SCN-003`). 지금은 하위 폴더 스펙이 없다.
 
@@ -105,4 +105,14 @@ cargo xtask scenarios --require-all
 - 표식이 가리키는 스펙 파일이나 시나리오 ID가 없다.
 - 표식이 있는 파일이 속한 테스트 대상을 정할 수 없다.
 - 스펙에 "수용 테스트" 절이 없거나, 표에 시나리오가 없거나, 시나리오 ID가 중복된다.
+
+## 8. 라인 커버리지
+
+- 측정 명령: `cargo xtask coverage`. 전체 시험(`cargo test --workspace --no-fail-fast`)을 계측 빌드로 한 번 실행하고, 같은 실행의 시나리오 보고서도 만든다. 설치와 실행 절차는 [라인 커버리지 측정 how-to](../how-to/measure-coverage.md)에 있다.
+- 측정 단위: 라인만 측정한다. 분기 커버리지는 고정 툴체인 Rust 1.99.1에서 불안정 기능이라 측정하지 않는다. 안정 툴체인에서 쓸 수 있게 되면 이 절을 갱신한다.
+- 측정 범위: 제품 crate의 소스다. `xtask/`, `crates/testkit/`, `tests/` 디렉터리, 의존 crate는 뺀다. 시스템 시험이 띄운 `vnc-relay` 프로세스도 측정한다.
+- 판정: 보고만 한다. 최저 기준이나 이전 실행과의 비교로 실패시키지 않는다. 명령의 종료 코드는 시나리오 판정(5절)만 따른다.
+- 보관: 보고서는 로컬 `.work/reports/coverage/<OS>/`의 `summary.json`과 `html/`이다. 저장소에 넣거나 외부 서비스로 보내지 않는다.
+- 실행 시점: 릴리스 때 두 OS에서 실행한다([릴리스 how-to](../how-to/release.md)). 전체 완료 검증(`cargo xtask gate`)에는 넣지 않는다.
+- 피해야 할 것: 커버리지 수치를 올리려고 측정 범위에서 제품 코드를 빼거나, 확인하는 값 없이 코드만 실행하는 시험을 더하기.
 

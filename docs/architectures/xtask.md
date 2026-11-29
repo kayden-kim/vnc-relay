@@ -12,6 +12,8 @@ Windows의 `Platform.executables`는 `vnc-relay`·`vnc-relay-tray` 패키지와 
 
 `cargo xtask ticket keys`와 `cargo xtask ticket issue`는 접속 ticket을 손으로 확인하는 시험 도구다. 제품은 외부 발급 쪽이 서명한 ticket을 확인만 하고 발급하지 않는다([ADR-0009](../decisions/ADR-0009-optional-relay-access-ticket.md)). 시험용 발급은 개발 전용 xtask 명령으로 두고 실행파일과 배포 묶음에는 넣지 않는다. `keys`는 역할의 P-256 키 쌍을 만들어 공개 키 JWKS 파일과 개인 JWK 파일을 쓴다. `issue`는 그 개인키로 ES256 ticket 하나를 서명해 표준 출력에 쓴다. 형식은 [WebSocket 계약 1.9.2절](../contracts/websocket-relay-v2.md#192-ticket-형식과-클레임)과 [설정 계약 1.11절](../contracts/config-v4.md#111-접속-ticket-공개-키-파일-형식)을 따른다. 사용 절차는 [수동 운영 안내 3.10.1절](../how-to/operate-relay.md#3101-시험용-키와-ticket으로-확인하기)에 있다.
 
+`cargo xtask coverage`는 전체 시험을 계측 빌드로 한 번 실행해 제품 코드의 라인 커버리지를 측정한다. 시험 실행은 `scenarios::run`을 그대로 쓰므로 같은 실행의 시나리오 보고서와 진행 줄도 나온다. 계측 설정은 외부 도구 cargo-llvm-cov 0.9.2의 `show-env --sh` 출력에서 읽고, LLVM 연속 모드로 바꾼다. 보고는 같은 도구의 `report`로 JSON 요약과 HTML을 만들고, JSON 요약에서 전체·패키지별 라인 수치를 출력한다. 수치는 보고만 하고 판정에 쓰지 않는다. 범위와 절차는 [테스트 컨벤션 8절](../conventions/testing.md#8-라인-커버리지)과 [라인 커버리지 측정 how-to](../how-to/measure-coverage.md)에 있다.
+
 | 항목 | 값 |
 | --- | --- |
 | 구조 시점 | Current |
@@ -34,6 +36,7 @@ Windows의 `Platform.executables`는 `vnc-relay`·`vnc-relay-tray` 패키지와 
   - 로컬 미리보기 서버: 대시보드 파일과 만든 도움말 사이트를 `127.0.0.1`에서 제공한다. 두 명령은 한 정적 서버 구현(`static_server.rs`)을 함께 쓴다.
   - 접속 ticket 시험 도구: 역할의 P-256 키 쌍, 공개 키 JWKS 파일, 개인 JWK 파일, ES256 ticket을 만든다.
   - 전체 완료 검증 실행: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo xtask layers`, `cargo xtask tokens --check`, `cargo xtask scenarios`, `cargo deny check licenses`를 이 순서로 실행하고 첫 실패에서 멈춘다. 검사 번호와 경과 시간 줄, 시험 완료 수·전체 수·실패 수·경과 시간을 보인다. 터미널이면 시험 진행을 마지막 줄 하나에 덮어쓰고, 터미널이 아니면 새 줄로 쓴다(시험 시작, 완료 비율 5%p마다, 30초마다). 마지막 결과 한 줄은 항상 쓴다.
+  - 라인 커버리지 측정: cargo-llvm-cov 버전 확인, 계측 환경 구성, 계측 빌드로 시나리오 시험 실행, JSON·HTML 보고서 생성, 전체·패키지별 라인 수치 출력
 - 맡지 않는 책임:
   - 라이선스 검사. [의존성 라이선스 검사](../how-to/check-dependency-licenses.md)의 `cargo deny`가 맡는다.
   - 모듈 안의 입출력 타입 금지. `crates/app/clippy.toml`과 `cargo clippy`가 맡는다.
@@ -41,7 +44,7 @@ Windows의 `Platform.executables`는 `vnc-relay`·`vnc-relay-tray` 패키지와 
   - mdBook 설치와 GitHub Pages 게시. mdBook은 [도움말 how-to](../how-to/publish-help.md)의 절차로 설치하고, 게시는 `.github/workflows/help.yml`이 맡는다. 도움말 사이트의 브라우저 동작 검사는 루트 `tests/help_site.rs`가 맡는다.
   - 운영 ticket 발급과 운영 서명 키 보관. 외부 발급 쪽이 맡는다. `ticket`이 만든 키는 시험에만 쓴다. 거절을 일으키는 잘못된 ticket(DER 서명, 잘못된 클레임 등)도 만들지 않는다. 그런 거절은 자동 시험(WS-037~046)이 확인한다.
   - 검사별 판정 규칙. 각 검사의 명령이 정하고, `gate`는 종료 코드와 `Ok(bool)`만 모은다. 남은 시간 추정도 하지 않는다. 브라우저 시험 몇 개가 전체 시간의 대부분을 차지해 완료 수 비율로 낸 추정이 크게 틀린다.
-- 다른 모듈에 공개하는 기능: 없음. 명령행은 `cargo xtask scenarios [--require-all]`, `cargo xtask gate`, `cargo xtask layers`, `cargo xtask tokens [--check]`, `cargo xtask dashboard-serve [--port N]`(기본 포트 8080), `cargo xtask notices [--check]`, `cargo xtask package`, `cargo xtask help-site`, `cargo xtask help-serve [--port N]`(기본 포트 8090), `cargo xtask ticket keys <viewer|server> [--dir <디렉터리>]`, `cargo xtask ticket issue <viewer|server> <중계 ID> [--dir <디렉터리>] [--issuer <값>] [--relay-host <값>] [--lifetime <초>] [--session <초>] [--subject <값>]`이다. 두 미리보기 명령은 포트 `0`을 받으면 OS가 고른 빈 포트를 쓰고 그 주소를 출력한다. 별칭은 `.cargo/config.toml`의 `[alias] xtask`다.
+- 다른 모듈에 공개하는 기능: 없음. 명령행은 `cargo xtask scenarios [--require-all]`, `cargo xtask coverage`, `cargo xtask gate`, `cargo xtask layers`, `cargo xtask tokens [--check]`, `cargo xtask dashboard-serve [--port N]`(기본 포트 8080), `cargo xtask notices [--check]`, `cargo xtask package`, `cargo xtask help-site`, `cargo xtask help-serve [--port N]`(기본 포트 8090), `cargo xtask ticket keys <viewer|server> [--dir <디렉터리>]`, `cargo xtask ticket issue <viewer|server> <중계 ID> [--dir <디렉터리>] [--issuer <값>] [--relay-host <값>] [--lifetime <초>] [--session <초>] [--subject <값>]`이다. 두 미리보기 명령은 포트 `0`을 받으면 OS가 고른 빈 포트를 쓰고 그 주소를 출력한다. 별칭은 `.cargo/config.toml`의 `[alias] xtask`다.
 
 ## 2. 내부 구조
 
@@ -64,6 +67,9 @@ flowchart LR
     GAT -->|"호출"| SCN
     GAT -->|"호출"| PRG
     SCN -->|"호출"| REP["scenarios/report.rs<br/>Report"]
+    MAIN -->|"호출"| COV["coverage.rs<br/>run"]
+    COV -->|"호출"| META
+    COV -->|"호출"| SCN
     MAIN -->|"호출"| TOK["tokens.rs<br/>run, token_css"]
     MAIN -->|"호출"| DSV["dashboard_serve.rs<br/>run"]
     TOK -->|"호출"| META
@@ -93,13 +99,14 @@ flowchart LR
 
 | 요소(파일·심볼) | 역할 | 만들어지는 시점과 소유자 | 의존 대상 |
 | --- | --- | --- | --- |
-| `xtask/src/main.rs` `main`, `Error` | 하위 명령 선택, 사용법 오류(종료 코드 2. `ticket`은 이유를 먼저 출력), 오류 출력. `scenarios`를 따로 실행할 때는 검사 번호 없는 `StatusLine`을 만들어 넘긴다. | 명령 실행마다 | `scenarios`, `layers`, `tokens`, `gate`, `progress`, `dashboard_serve`, `notices`, `package`, `help_site`, `help_serve`, `ticket` |
+| `xtask/src/main.rs` `main`, `Error` | 하위 명령 선택, 사용법 오류(종료 코드 2. `ticket`은 이유를 먼저 출력), 오류 출력. `scenarios`·`coverage`를 따로 실행할 때는 검사 번호 없는 `StatusLine`을 만들어 넘긴다. | 명령 실행마다 | `scenarios`, `coverage`, `layers`, `tokens`, `gate`, `progress`, `dashboard_serve`, `notices`, `package`, `help_site`, `help_serve`, `ticket` |
 | `xtask/src/cargo.rs` `metadata`, `Workspace`, `command`, `display_path` | `cargo metadata --no-deps`를 읽어 패키지(이름·버전)·대상·의존 목록을 만든다. 하위 Cargo 명령은 환경 변수 `CARGO`의 Cargo로 실행한다. `display_path`는 보고·출력에 쓸 경로를 만든다. 기준 디렉터리 안의 경로는 `/`로 이은 상대 경로로, 밖의 경로(예: 저장소 밖 `CARGO_TARGET_DIR`)는 OS 표기 그대로 보인다. | 명령마다 한 번 | serde_json |
-| `xtask/src/scenarios.rs` `run`, `locate`, `link` | 보고 순서 조정, 표식 파일을 테스트 대상과 모듈 경로로 바꾸기, 시나리오별 테스트 연결. `run`은 받은 `StatusLine`을 `test_run::run`에 넘긴다. | `scenarios` 실행마다 | 하위 모듈, `cargo`, `progress` |
+| `xtask/src/scenarios.rs` `run`, `locate`, `link` | 보고 순서 조정, 표식 파일을 테스트 대상과 모듈 경로로 바꾸기, 시나리오별 테스트 연결. `run`은 받은 `StatusLine`과 환경 변수 목록을 `test_run::run`에 넘긴다. `scenarios`·`gate`는 빈 목록을, `coverage`는 계측 환경을 넘긴다. | `scenarios`·`coverage` 실행마다 | 하위 모듈, `cargo`, `progress` |
 | `xtask/src/scenarios/spec.rs` `parse` | `## ` 제목에 "수용 테스트"가 들어간 절의 표에서 첫 칸이 `<접두어>-<숫자>`인 행을 시나리오로 읽는다. | 스펙 파일마다 | 없음 |
 | `xtask/src/scenarios/markers.rs` `scan`, `Marker` | 주석·문자열·문자 리터럴을 건너뛰는 작은 어휘 분석기로 `/// spec:` 표식, 테스트 속성, 인라인 `mod` 중첩, 함수 이름을 찾는다. 표식 끝의 ` partial`은 `Marker::partial`이 된다. 다른 낱말이 붙으면 표식 오류다. | `.rs` 파일마다 | `spec::is_scenario_id` |
-| `xtask/src/scenarios/test_run.rs` `run`, `list_counts` | 테스트 빌드 JSON에서 실행파일과 대상 소스 파일을 짝짓고, `cargo test` 출력에서 테스트별 결과를 읽는다. `list_counts`는 실행파일마다 `--list`로 시험 전체 수를 센다. 읽은 줄은 `StatusLine`으로 표준 오류에 쓰고, 결과 줄마다 `TestCount`를 갱신한다. | `scenarios` 실행마다 | `cargo`, `progress` |
+| `xtask/src/scenarios/test_run.rs` `run`, `list_counts` | 테스트 빌드 JSON에서 실행파일과 대상 소스 파일을 짝짓고, `cargo test` 출력에서 테스트별 결과를 읽는다. `list_counts`는 실행파일마다 `--list`로 시험 전체 수를 센다. 받은 환경 변수 목록을 테스트 빌드·`--list`·`cargo test` 세 프로세스에 더한다. 읽은 줄은 `StatusLine`으로 표준 오류에 쓰고, 결과 줄마다 `TestCount`를 갱신한다. | `scenarios`·`coverage` 실행마다 | `cargo`, `progress` |
 | `xtask/src/gate.rs` `run`, `CHECKS`, `Check` | `CHECKS`의 여섯 검사를 순서대로 실행한다. `fmt`·`clippy`·`deny`는 `cargo::command`의 자식 프로세스로 실행하고 표준 출력·오류를 그대로 잇는다. `layers`·`tokens --check`·`scenarios`는 같은 프로세스에서 `layers::run`·`tokens::run(true)`·`scenarios::run(false, …)`을 부른다. 터미널 여부와 관계없이 검사마다 시작·끝 줄을 쓴다. 첫 실패에서 멈추고, 마지막에 결과 한 줄을 쓴다. | `gate` 실행마다 | `layers`, `tokens`, `scenarios`, `progress`, `cargo::command` |
+| `xtask/src/coverage.rs` `run`, `check_tool`, `environment`, `parse_export`, `continuous_profile`, `product_packages`, `LineCoverage` | `cargo llvm-cov --version`이 `TOOL_VERSION`(`cargo-llvm-cov 0.9.2`)인지 확인한다. `environment`는 `CARGO_TARGET_DIR=<대상 디렉터리>/llvm-cov-target`으로 `cargo llvm-cov show-env --sh`를 실행하고 `export 이름=값` 줄을 `parse_export`로 읽는다(POSIX 작은따옴표와 `\` 이스케이프). `LLVM_PROFILE_FILE`의 `.profraw` 앞에 `%c`를 넣고, `RUSTFLAGS`에 `-Cllvm-args=-runtime-counter-relocation`을 더하고, `CARGO_TARGET_DIR`을 넣는다. 이 환경으로 `clean --workspace`, `scenarios::run`, `report` 두 번(JSON 요약, HTML)을 실행한다. `product_packages`는 `EXCLUDED_PACKAGES`(`xtask`·`vnc-relay-testkit`)를 뺀 작업 공간 패키지마다 `-p <이름>`을 만들어 `report`에 준다. `-p`가 없으면 `report`는 루트 패키지 `vnc-relay`의 파일만 남긴다(2026-11-29 Windows 실행에서 1849줄만 보고된 것으로 확인). `LineCoverage`는 JSON 요약의 전체 라인 수와 파일별 라인 수를 가장 깊은 패키지 디렉터리로 묶어 출력한다. | `coverage` 실행마다 | `cargo::metadata`·`command`, `scenarios::run`, serde_json, 외부 cargo-llvm-cov |
 | `xtask/src/progress.rs` `StatusLine`, `TestCount` | `StatusLine`은 표준 오류가 터미널이면 마지막 줄에 상태를 그린다. `\r`과 공백으로 덮어쓰고, 로그 줄을 쓰기 전에 지운 뒤 쓰고 나서 다시 그린다. 1초마다 경과 시간을 다시 그린다. 터미널이 아니면 `시험 진행:`으로 시작하는 진행 줄을 새 줄로 쓴다. 시험 실행 시작, 완료 비율 5%p 경계 통과, 직전 진행 줄 뒤 30초 경과 중 하나일 때만 쓰고, 로그 줄은 그대로 쓴다. `TestCount`는 전체·완료·실패 수를 세고 진행 줄(79열 이하)을 만든다. | 시험 진행을 보이는 명령마다 | std만 쓴다. |
 | `xtask/src/scenarios/report.rs` `Report`, `Status` | 시나리오 상태 판정, 판정 사유, Markdown 보고서 작성 | `scenarios` 실행마다 | 없음 |
 | `xtask/src/layers.rs` `RULES`, `APPROVED`, `check` | 패키지별 허용 내부 crate·외부 crate 규칙, 같은 외부 crate의 버전 요구 일치 검사. 트레이 패키지는 app·adapters와 tray-icon·windows-registry·windows-service·windows-sys만 허용한다. | `layers` 실행마다 | `cargo` |
@@ -131,6 +138,8 @@ flowchart LR
 | `Problem` | 위치(`파일:줄`), 내용 | 메모리 | 보고서의 `오류`. 1건이라도 있으면 판정은 실패다. |
 | `Token` | `name`(`--color-…`처럼 CSS 사용자 정의 속성 이름), `value`(DESIGN.md 원문 값) | 메모리 | 머리말 순서를 따른다. 허용하지 않는 키는 오류다. |
 | 보고서 | Markdown | `<저장소 루트>/.work/reports/scenario-report.md` | 저장소에 넣지 않는다(`.work/`는 Git이 무시한다). 실행마다 덮어쓴다. 두 OS가 같은 작업 트리를 쓰면 마지막 실행의 보고서만 남는다. |
+| 커버리지 보고서 | `summary.json`(`cargo llvm-cov report --json --summary-only`), `html/`(`--html`) | `<저장소 루트>/.work/reports/coverage/<OS>/`. `<OS>`는 `std::env::consts::OS`(`windows`·`linux`) | 저장소에 넣지 않는다. 실행마다 이 디렉터리를 지우고 다시 만든다. OS마다 디렉터리가 달라 두 OS가 같은 작업 트리를 써도 덮어쓰지 않는다. |
+| 계측 빌드와 측정 파일 | 작업 공간 crate의 계측 빌드, 프로세스마다 `vnc-relay-<pid>-<모듈 서명>_<번호>.profraw` | `<Cargo 대상 디렉터리>/llvm-cov-target/` | 일반 빌드(`target/debug/`)와 섞이지 않는다. 다음 실행의 `clean --workspace`가 측정 파일과 작업 공간 계측 빌드를 지운다. |
 | `Site` | `root`(정규화한 디렉터리), `mount`(`/`로 시작하고 끝나는 URL 경로), `home`(`/`의 이동 위치), `csp`(CSP 헤더 값 또는 없음), `not_found`(404 본문 파일 또는 없음) | 메모리 | `root` 밖의 파일은 제공하지 않는다. |
 | 도움말 사이트 | `index.html`·`404.html`(사이트 루트), `assets/`(`tokens.css`·`site.css`·`lang.js`·`favicon.svg`·`fonts/`), `ko/`·`en/`(mdBook 출력) | `<Cargo 대상 디렉터리>/help-site/`. 모으는 중간 파일은 `help-stage/` | 저장소에 넣지 않는다. 실행마다 지우고 다시 만든다. GitHub Pages에는 이 디렉터리를 그대로 올린다. |
 | 키 디렉터리 | `--dir` 값 또는 `<Cargo 대상 디렉터리>/ticket/` | 파일 시스템 | 기본 위치는 저장소에 넣지 않는 대상 디렉터리 안이다. 같은 이름의 파일이 있으면 `keys`가 쓰지 않는다. |
@@ -158,6 +167,8 @@ flowchart LR
 터미널이 아니면 `gate`가 첫 검사 전에 `시험 진행: 0% · 전체 수 확인 전`을 쓴다. 시험이 시작되면 `시험 진행: 40% · 완료 412/1030 · 실패 0 · 08:12 · …` 형식으로 갱신한다. 전체 수를 확인하지 못하면 `시험 진행: 완료 412 · 실패 0 · 08:12 · …`처럼 비율과 전체 수를 생략한다. 갱신 줄은 시험 시작, 완료 비율 5%p 경계 통과, 직전 줄 뒤 30초 경과 때만 쓴다. 파일 이름은 79열에 맞게 줄인다. `cargo xtask scenarios`를 따로 실행하면 시험 시작부터 같은 줄을 쓴다.
 
 omp job widget은 실행 초기에 출력된 줄을 보고 어떤 수치를 표시할지 정한다. 전체 시험 수가 나오기 전에도 `시험 진행: <비율>%`를 읽을 수 있게 시작 줄과 갱신 줄에 같은 접두사를 쓴다. `[n/6]` 검사 번호 줄은 그대로 둔다.
+
+`cargo xtask coverage`는 다음 순서로 진행한다. ① `cargo metadata`로 루트·대상 디렉터리·패키지 디렉터리를 읽는다. ② `check_tool`이 cargo-llvm-cov 버전을 확인한다. ③ `environment`가 계측 환경을 만든다(2절 표). ④ `cargo llvm-cov clean --workspace`로 이전 측정 파일을 지운다. ⑤ `scenarios::run(false, …, 환경)`이 위 1~6단계를 계측 빌드로 실행한다. 시험 실패는 판정만 바꾸고 다음 단계를 막지 않는다. 시험 빌드 실패는 `Err`로 멈춘다. ⑥ `.work/reports/coverage/<OS>/`를 지우고 `report --json --summary-only`와 `report --html`을 실행한다. ⑦ JSON 요약을 읽어 `라인 커버리지: <비율>% (<실행 줄>/<전체 줄>)`과 패키지별 줄, HTML·JSON 경로를 표준 출력에 쓴다. 비율은 정수 계산으로 소수 첫째 자리에서 반올림한다. 마지막 줄은 시나리오 판정에 따라 `coverage: 통과`(종료 코드 0) 또는 `coverage: 실패 (시나리오 판정 실패, 커버리지 보고서는 만들었다)`(종료 코드 1)다.
 
 `cargo xtask layers`는 1단계 다음에 `layers::check`를 실행한다. 패키지마다 `RULES`의 허용 내부 crate와 외부 crate 규칙을 적용하고, 같은 외부 crate의 버전 요구가 패키지마다 다르면 위반으로 본다. `RULES`에 없는 패키지도 위반이다. `Rule.internal_dev`는 개발 의존성일 때만 허용하는 내부 crate다. `vnc-relay-adapters`와 루트 `vnc-relay`가 `vnc-relay-testkit`을 개발 의존성으로 쓰는 것을 여기서 허용한다. `vnc-relay-testkit` 행은 내부 의존성을 domain·app·adapters로, 외부 의존성을 aws-lc-rs·serde_json·tokio·tokio-tungstenite로 제한한다.
 
@@ -187,6 +198,7 @@ omp job widget은 실행 초기에 출력된 줄을 보고 어떤 수치를 표�
 
 - 초기화·로딩 시점: 명령 실행마다 처음부터 읽는다. 캐시는 없다.
 - 상태 소유자와 제거 시점: 모든 상태는 명령 실행 동안 메모리에만 있다. 보고서 파일, 도움말 사이트(`help-stage/`·`help-site/`), `ticket`의 키 파일만 남는다. 다음 `help-site` 실행이 도움말 사이트를 지우고 다시 만든다. 키 파일은 사용자가 지울 때까지 남는다.
+- 커버리지: `coverage`는 `.work/reports/coverage/<OS>/`와 `<Cargo 대상 디렉터리>/llvm-cov-target/`을 남긴다. 다음 실행이 둘 다 지우고 다시 만든다. 같은 OS에서 두 번 동시에 실행하면 서로의 측정 파일을 지울 수 있으므로 차례로 실행한다.
 - 진행 줄: 명령이 끝나면 `StatusLine`을 버리면서 1초 갱신 스레드를 멈춘다. 터미널이면 줄을 지운다. 이 스레드는 터미널이면 줄을 다시 그리고, 터미널이 아니면 30초가 지났는지 보고 진행 줄을 쓴다.
 - 동시 실행과 순서: 같은 대상 디렉터리에서 두 번 동시에 실행하면 Cargo 빌드 잠금을 기다리고 보고서는 나중에 끝난 실행이 덮어쓴다. `help-site`가 `help-stage/`·`help-site/`를 지우고 다시 만드는 일은 이 잠금 밖에서 일어난다. 그래서 `help-site`를 동시에 두 번 실행하거나, `help-serve`나 도움말 시험(`tests/help_site.rs`)이 같은 대상 디렉터리의 사이트를 쓰는 동안 실행하면 서로의 산출물을 지울 수 있다. 이런 실행은 차례로 한다().
 
@@ -201,6 +213,9 @@ omp job widget은 실행 초기에 출력된 줄을 보고 어떤 수치를 표�
 | `xtask/src/scenarios/test_run.rs` `run` | 표식이 붙은 테스트가 출력에 없으면(예: 이 OS에서 `#[cfg]`로 빠짐) 그 테스트를 `미실행(이번 실행에 없음)`으로 표시 | 보고서에 미실행 | 없음 |
 | `xtask/src/gate.rs` `run` | 검사가 `Ok(false)`·`Err`로 끝나거나 자식 프로세스의 종료 코드가 0이 아니면 남은 검사를 실행하지 않고 `gate: 실패 — [n/6] <명령> (mm:ss)`, 종료 코드 1이다. 자식 프로세스를 시작하지 못하면(예: `cargo-deny`가 없음) 그 이유를 표준 오류에 쓰고 같은 처리다. | 앞선 검사가 남긴 파일(보고서 등) | 없음 |
 | `xtask/src/scenarios/test_run.rs` `list_counts` | 실행파일이 `--list`에 실패하거나 출력을 읽지 못하면 전체 수를 모르는 것으로 보고 진행 줄에 완료 수만 보인다. 시험 실행과 판정에는 영향이 없다. | 없음 | 없음 |
+| `xtask/src/coverage.rs` `check_tool` | cargo-llvm-cov를 실행할 수 없거나 버전이 0.9.2가 아니면 시험 전에 중단, 종료 코드 1. 오류에 찾은 버전과 how-to 2절을 붙인다. | 없음 | 없음 |
+| `xtask/src/coverage.rs` `environment`, `llvm_cov` | `show-env`·`clean`·`report`가 실패하면 표준 오류를 붙여 중단, 종료 코드 1. `show-env` 출력에 `export` 형식이 아닌 줄이 있거나, `LLVM_PROFILE_FILE`이 없거나 `.profraw`로 끝나지 않아도 중단한다. | `report` 실패면 앞서 끝난 시험의 측정 파일과 시나리오 보고서가 남는다. | 없음 |
+| `xtask/src/coverage.rs` `LineCoverage::read` | JSON 요약에 `data[0].totals.lines`나 `files`가 없거나 파일 항목의 이름·라인 수를 읽지 못하면 중단, 종료 코드 1 | 보고서 파일은 남는다. | 없음 |
 | `xtask/src/progress.rs` `StatusLine` | 진행 줄을 그리다 쓰기가 실패하면 무시한다. 시험 출력 줄을 쓰다 실패한 오류는 지금처럼 명령을 중단한다. | 없음 | 없음 |
 | `xtask/src/tokens.rs` `tokens_from` | DESIGN.md 머리말 파싱 실패, 허용하지 않는 키, `typography` 항목의 필수 키 빠짐이면 중단, 오류 출력 후 종료 코드 1 | 없음 | 없음 |
 | `xtask/src/tokens.rs` `write_outputs` | 쓰기 실패면 중단, 종료 코드 1. 앞서 쓴 파일은 그대로 남는다. | 일부 파일만 갱신 | 없음 |
@@ -258,6 +273,10 @@ omp job widget은 실행 초기에 출력된 줄을 보고 어떤 수치를 표�
 | 기본 키 디렉터리는 Cargo 대상 디렉터리 안이고 기존 파일을 덮어쓰지 않는다 | 개인키가 저장소 추적 파일이 되지 않는다. 이미 배치한 공개 키와 짝인 개인키를 실수로 바꾸지 않는다. | 현재 디렉터리에 쓴다. 저장소 루트에 개인키가 생긴다. 덮어쓴다. 배치한 공개 키와 맞지 않게 된다. |
 | 기본 발급자·중계 호스트·수명은 예시 설정의 주석 값이다 | 예시 설정의 주석만 풀면 옵션 없이 시험할 수 있다. | 필수 옵션. 매번 같은 값을 입력해야 한다. |
 | 올바른 ticket만 만든다 | 손으로 확인할 거절(재사용, ticket 없음, 중계 ID 불일치, 기동 전 발급, 만료)은 올바른 ticket과 시간 경과로 만들 수 있다. 나머지 거절은 자동 시험이 맡는다. | DER 서명·잘못된 클레임을 만드는 옵션. 도구와 시험이 커진다. |
+| 시스템 시험이 강제 종료한 `vnc-relay`의 측정은 LLVM 연속 모드로 남긴다 | 사용자가 정했다(2026-11-29). 측정 파일은 보통 프로세스가 정상 종료할 때 쓰인다. 시스템 시험은 끝날 때 `kill`로 VNC Relay를 끝내므로 연속 모드 없이 `relay_matching_scenarios`를 실행하면 `src/serve.rs`가 0/787줄이었다. 연속 모드(`%c`와 `-runtime-counter-relocation`)는 실행 중에 카운터를 파일에 직접 쓰므로 Windows 421/809줄, Ubuntu 414/716줄이 남았다. 시험 코드를 바꾸지 않는다. | 시험 도구가 VNC Relay를 정상 종료한 뒤 강제 종료한다. 시험 약 20개 파일과 Windows 콘솔 제어 도구를 바꿔야 하고, 콘솔 없는 실행에서는 신호 전달이 실패해 측정이 빠질 수 있다. 사용자가 처음 고른 방법이었으나 연속 모드 확인 뒤 바꿨다. |
+| 계측 설정은 `cargo llvm-cov show-env --sh`에서 읽고, 시험 실행은 `scenarios::run`을 그대로 쓴다 | 진행 줄과 시나리오 보고서를 그대로 얻는다. cargo-llvm-cov가 작업 공간 crate만 계측하도록 고른 설정(`RUSTC_WRAPPER` 방식)을 따른다. `--sh` 출력은 두 OS에서 같은 POSIX 인용 형식이다. 연속 모드 플래그는 내부 변수 대신 공개 변수 `RUSTFLAGS`로 더한다. 계측하지 않는 crate에서는 효과가 없다. | `cargo llvm-cov --no-report`를 자식 프로세스로 실행한다. 진행 줄과 시나리오 보고서를 따로 만들어야 한다. 기본 `show-env` 출력. Linux만 값을 인용해 두 OS 해석이 갈린다. 내부 변수 `__CARGO_LLVM_COV_RUSTC_WRAPPER_RUSTFLAGS`에 더한다. 도구 내부 형식(구분 문자 `\x1f`)에 묶인다. |
+| 라인만 측정하고, 보고만 하며, 결과는 로컬에만 둔다 | 사용자가 정했다(2026-11-29). 분기 커버리지는 Rust 1.99.1에서 불안정 기능이다. nightly 컴파일러를 측정에만 따로 쓰는 방법은 고르지 않았다. 최저 기준과 이력 파일 커밋, 외부 서비스도 고르지 않았다. | nightly로 분기 측정, 이력 파일 커밋과 직전 기록 비교, Codecov 같은 외부 서비스, 고정 최저 기준·하락 금지 판정 |
+| 계측 빌드는 `<대상 디렉터리>/llvm-cov-target/`에 따로 둔다 | `show-env`는 `CARGO_TARGET_DIR`이 없으면 일반 대상 디렉터리를 쓴다. 같은 곳을 쓰면 계측 빌드와 일반 빌드가 서로를 다시 빌드하게 만든다. | 일반 대상 디렉터리를 같이 쓴다. `gate`와 `coverage`를 번갈아 실행할 때마다 전체를 다시 빌드한다. |
 
 ## 대조 기록
 

@@ -1,6 +1,7 @@
 //! Runs `cargo test --workspace` and records the outcome of each test.
 
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -31,9 +32,15 @@ pub struct TestRun {
 
 pub const TEST_COMMAND: &str = "cargo test --workspace --no-fail-fast";
 
-pub fn run(workspace: &Workspace, status: &StatusLine) -> Result<TestRun, Error> {
-    let (executables, programs) = build(workspace)?;
-    let total = list_counts(&programs);
+/// `env` is added to every build and test process, for example the
+/// instrumentation settings of `cargo xtask coverage`. Empty for a plain run.
+pub fn run(
+    workspace: &Workspace,
+    status: &StatusLine,
+    env: &[(OsString, OsString)],
+) -> Result<TestRun, Error> {
+    let (executables, programs) = build(workspace, env)?;
+    let total = list_counts(&programs, env);
     let (reader, writer) = std::io::pipe()?;
     let mut command = cargo::command();
     command
@@ -46,6 +53,7 @@ pub fn run(workspace: &Workspace, status: &StatusLine) -> Result<TestRun, Error>
             "never",
         ])
         .current_dir(&workspace.root)
+        .envs(env.iter().map(|(key, value)| (key, value)))
         .env("CARGO_TERM_COLOR", "never")
         .stdout(writer.try_clone()?)
         .stderr(writer);
@@ -80,7 +88,10 @@ pub fn run(workspace: &Workspace, status: &StatusLine) -> Result<TestRun, Error>
 
 /// Builds every test target. Returns the executable file stems (`name-hash`)
 /// mapped to the root source file of the target, and the executable paths.
-fn build(workspace: &Workspace) -> Result<(HashMap<String, PathBuf>, Vec<PathBuf>), Error> {
+fn build(
+    workspace: &Workspace,
+    env: &[(OsString, OsString)],
+) -> Result<(HashMap<String, PathBuf>, Vec<PathBuf>), Error> {
     let output = cargo::command()
         .args([
             "test",
@@ -89,6 +100,7 @@ fn build(workspace: &Workspace) -> Result<(HashMap<String, PathBuf>, Vec<PathBuf
             "--message-format=json-render-diagnostics",
         ])
         .current_dir(&workspace.root)
+        .envs(env.iter().map(|(key, value)| (key, value)))
         .stderr(Stdio::inherit())
         .output()?;
     if !output.status.success() {
@@ -124,11 +136,13 @@ fn build(workspace: &Workspace) -> Result<(HashMap<String, PathBuf>, Vec<PathBuf
 
 /// Number of tests the executables list with `--list`, which runs no test.
 /// `None` when a listing fails, so the progress shows the finished count only.
-fn list_counts(programs: &[PathBuf]) -> Option<usize> {
+/// An instrumented executable writes a profile here too, so it gets `env`.
+fn list_counts(programs: &[PathBuf], env: &[(OsString, OsString)]) -> Option<usize> {
     let mut total = 0;
     for program in programs {
         let output = Command::new(program)
             .arg("--list")
+            .envs(env.iter().map(|(key, value)| (key, value)))
             .stderr(Stdio::null())
             .output()
             .ok()?;
