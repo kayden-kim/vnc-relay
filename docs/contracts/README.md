@@ -26,6 +26,8 @@ Windows 서비스 실행은 CLI 계약 1.8.0의 `service install`·`service unin
 
 ## 호환성 검증 기록
 
-[Repeater·UltraVNC·noVNC 호환성 검증 기록](repeater-compat-record.md)은 관찰 허용 검토 결과, 검증 대상 버전과 배포본 해시, 관찰 증거, 모드·전송 조합 검증 결과를 남긴다.
+| 문서 | 검증 범위 |
+| --- | --- |
+| [Repeater·UltraVNC·noVNC 호환성 검증 기록](repeater-compat-record.md) | 관찰 허용 검토 결과, 검증 대상 버전과 배포본 해시, 관찰 증거, 모드·전송 조합 검증 결과 |
 
 작성 규칙은 [AGENTS.md](AGENTS.md)를 따른다.

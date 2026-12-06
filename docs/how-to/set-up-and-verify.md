@@ -211,11 +211,22 @@ Linux 전용 `tests/relay_dead_peer_linux.rs`는 사용자·네트워크 네임�
    | 배포 묶음(`xtask/src/package.rs`), GitHub Actions 워크플로(`.github/workflows/`), 작업 공간 버전 | `cargo xtask package`, `cargo test --package xtask`. 워크플로를 바꾸면 push 뒤 `ci` 실행 결과를 확인한다([릴리스 how-to](release.md)) | 종료 코드 0, `package:`·`sha256:` 줄, `ci` 결론 `success` |
    | 라인 커버리지 도구(`xtask/src/coverage.rs`), `scenarios` 시험 실행(`xtask/src/scenarios/test_run.rs`) | `cargo test --package xtask`, 이어 [라인 커버리지 측정 how-to](measure-coverage.md) 3절 3단계의 `cargo xtask coverage` | 종료 코드 0, `라인 커버리지:` 줄과 `coverage: 통과` |
    | 시험용 접속 ticket 도구(`xtask/src/ticket.rs`) | `cargo test --package xtask`. 실제 VNC Relay로 확인할 때는 [수동 운영 안내 3.10.1절](operate-relay.md#3101-시험용-키와-ticket으로-확인하기)을 따른다 | 종료 코드 0, 3.10.1절의 기대 결과 |
-   | 문서만 | 이 절차의 명령은 필요 없다. 문서 유형별 작성 규칙과 링크를 확인한다. | — |
+   | 문서 링크·목록, 문서 검사 도구 | `just docs-check`([문서 검사](#331-문서-검사)) | 종료 코드 0, `오류 0개` |
 
-   한 crate만 빠르게 확인할 때는 `cargo test --package <패키지 이름>`을 쓸 수 있다. 완료 보고 전에는 6단계를 실행해야 한다.
+   한 crate만 빠르게 확인할 때는 `cargo test --package <패키지 이름>`을 쓸 수 있다. Rust 코드 변경의 완료를 보고하기 전에는 6단계를 실행해야 한다.
 
 설정 예시·시험용 파일을 v4에 맞출 때는 [설정 계약 3.3절](../contracts/config-v4.md#33-v3-파일을-v4로-옮기기)의 매핑을 따른다. TCP 키는 그대로다. WS·WSS의 공통 리스너 키와 역할 키는 분리한다. 별도 버전 키는 넣지 않는다. 운영 파일 이관·대체 포트 검증·롤백은 [수동 운영 안내 3.2.2절](operate-relay.md#322-v3-파일을-v4로-옮기기)을 따른다.
+
+#### 3.3.1 문서 검사
+
+`git`, `just`, `uv`가 필요하다. `uv`는 Python 3.11 이상과 스크립트에 지정한 패키지를 사용한다. 처음 실행할 때 필요한 런타임이나 패키지를 내려받을 수 있다.
+Windows에서는 `just 1.59.0`, `uv 0.12.2`로 확인했다.
+
+저장소 루트에서 `just docs-check`를 실행한다. 이 명령은 Git이 관리하거나 무시하지 않는 Markdown의 로컬 링크·이미지 경로·제목 앵커와 `docs/`의 유형별 목록을 검사한다. 문서를 수정하지 않는다.
+
+오류가 없으면 `오류 0개`를 출력하고 종료 코드 0을 반환한다. 오류가 있으면 파일과 줄 번호를 출력하고 종료 코드 1을 반환한다. 도움말의 글꼴 라이선스 링크는 [저장소 원본](../../web/dashboard/fonts/LICENSE.txt)으로 대조한다. 게시 결과의 링크는 [도움말 빌드 검사](publish-help.md)에서 확인한다.
+
+문서 링크·목록 검사만 해당하면 `cargo xtask gate`는 실행하지 않는다. 스펙의 수용 테스트 표나 도움말 원본처럼 위 표의 다른 범위도 바뀌면 해당 검사도 실행한다.
 
 ### 3.4 전체 완료 검증
 
