@@ -566,40 +566,20 @@ def previous_commit(design, status, history):
     return commit
 
 
-@dataclass(frozen=True)
-class PreviousDesign:
-    commit: bytes
-    approvals: set[tuple[str, ...]]
-    legacy_mockups: set[Path]
-
-
-def design_baseline(root, design, status, history):
-    commit = previous_commit(design, status, history)
-    if not commit:
-        return None
-    index = design.with_name("README.md")
-    approvals, legacy = set(), set()
-    for row in rows(index, text=history.text_at(commit, index)):
-        if row.text("상태") != "Accepted":
-            continue
-        approvals.add(approval(row))
-        # The old VNC Relay index recorded file-level decisions, not scene scopes.
-        if row.cells.keys() == {"문서", "상태", "대상 화면 스펙", "답하는 질문"}:
-            target = row.link(root, "문서")
-            if target and target.is_relative_to(design.parent / "mockups"):
-                history.text_at(commit, target)
-                legacy.add(target)
-    return PreviousDesign(commit, approvals, legacy)
-
-
 def check_index(root, design, status, base, owners, mockups, history, error, notice):
     index = design.parent / "README.md"
     registered = set()
     covered = {path: set() for path in mockups}
+    previous = set()
     if base:
-        for path in mockups.keys() - base.legacy_mockups:
+        try:
+            previous = {approval(r) for r in rows(index, text=history.text_at(base, index))
+                        if r.text("상태") == "Accepted"}
+        except ValueError as exc:
+            error(design, 1, str(exc))
+        for path in mockups:
             try:
-                if history.text_at(base.commit, path) != path.read_text(encoding="utf-8-sig"):
+                if history.text_at(base, path) != path.read_text(encoding="utf-8-sig"):
                     error(path, 1, "기존 시안은 공통 디자인 채택 후에 갱신하세요.")
             except (OSError, ValueError) as exc:
                 error(path, 1, str(exc))
@@ -614,8 +594,7 @@ def check_index(root, design, status, base, owners, mockups, history, error, not
             error(index, row.line, "시안과 디자인 상태는 Accepted 또는 Draft여야 합니다.")
         if decision == "Accepted":
             row.require(error, "채택 근거")
-            if status != "Accepted" and (not base or target in base.legacy_mockups
-                                          or approval(row) not in base.approvals):
+            if status != "Accepted" and approval(row) not in previous:
                 error(index, row.line, "공통 디자인 채택 전에는 이전 채택 커밋의 시안 승인만 유지할 수 있습니다.")
         scope = tuple(row.text(key) for key in ("화면 ID", "화면 상태", "영역"))
         if target == design:
@@ -681,7 +660,7 @@ def main(root):
     try:
         base = None
         try:
-            base = design_baseline(root, design, status, history)
+            base = previous_commit(design, status, history)
         except ValueError as exc:
             error(design, 1, str(exc))
         parsed = {}
@@ -690,12 +669,9 @@ def main(root):
                 error(path, 1, "시안을 연결한 스펙 헤더가 없습니다.")
                 continue
             expected = scenes[owners[path]]
-            if base and path in base.legacy_mockups:
-                notice(path, 1, "이전 목록에 장면별 채택 범위가 없습니다. 작업본은 현재 스펙을 기준으로 "
-                       f"Draft만 검사합니다. 이전 채택본: {base.commit.decode()[:12]}.")
-            elif base:
-                # A Draft keeps mockups with recorded scene approvals as adopted.
-                expected = adopted_scenes(root, path, owners[path], base.commit, expected, history, error, notice)
+            if base:
+                # A Draft keeps mockups as adopted, so they still show the spec states of that commit.
+                expected = adopted_scenes(root, path, owners[path], base, expected, history, error, notice)
             parsed[path] = check_html(path, expected, error)
         if design in markdown or mockups:
             check_index(root, design, status, base, owners, parsed, history, error, notice)

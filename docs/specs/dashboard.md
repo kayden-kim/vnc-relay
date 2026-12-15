@@ -13,7 +13,7 @@
 | 디자인 원본 | 없음 |
 | HTML 시안 | [대시보드 시안](../design/mockups/dashboard.html) |
 | HTML 시안 원본 | 없음 |
-| 디자인 기준과 코드 적용 규칙 | [운영 대시보드 디자인 기준](../design/DESIGN.md), [프런트엔드 컨벤션](../conventions/frontend.md). 초안의 선택 ID는 기존 시각 구성을 분류하며, 구현 기준은 디자인 문서의 이전 채택본을 따른다. |
+| 디자인 기준과 코드 적용 규칙 | [운영 대시보드 디자인 기준](../design/DESIGN.md), [프런트엔드 컨벤션](../conventions/frontend.md) |
 | 관련 컴포넌트 예시 | 구성 요소는 `web/dashboard/app/components/`에 있다([대시보드 구성 요소 설계](../architectures/dashboard-components.md)). 미리보기 `web/dashboard/preview/`는 `cargo xtask dashboard-serve`로 연다(로컬 전용). 로그인 화면(SCR-003)은 `web/dashboard/login/`에 있다. `login/`과 `app/`은 파일을 공유하지 않으므로 구성 요소를 가져오지 않는다([프런트엔드 컨벤션 1.1절](../conventions/frontend.md)). |
 
 선택 기준·시나리오 소유·와이어프레임 판정은 [스펙 작성 규칙](AGENTS.md)을, HTML 시안 판정은 [디자인 문서 작성 규칙](../design/AGENTS.md#html-시안)을 따른다. 색·간격·글꼴 값은 디자인 기준을 연결한다. 시안 작성 순서는 `frontend-workflow` 스킬의 참고 문서 「화면별 HTML 시안 (4단계)」를 따른다.
