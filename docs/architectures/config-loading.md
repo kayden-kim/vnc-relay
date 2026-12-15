@@ -7,7 +7,7 @@
 | --- | --- |
 | 구조 시점 | Current |
 | 문서 상태 | Draft |
-| 구현 대조 | 소스 대조 범위는 [대조 기록](#대조-기록)을 따른다. |
+| 구현 대조 | Verified — 설정 실행 값과 생략 정보 수집에 한정한다. [대조 기록](#대조-기록)에서 대상과 한계를 확인한다. |
 | 코드 위치 | `crates/domain/src/{allow_list,entry_point,origin,target_policy}.rs`, `crates/app/src/settings.rs`, `crates/adapters/src/config_file.rs`, `crates/adapters/src/config_file/` |
 | 코드 지도 | [코드 지도 2절](code-map.md#2-코드-위치와-구성요소) |
 | 관련 스펙 | [운영 스펙 3.1절](../specs/operations.md#31-설정-검증과-시작), OPS-001(일부), OPS-038(일부), OPS-040(일부) |

@@ -5,6 +5,7 @@
 | 항목 | 값 |
 | --- | --- |
 | 상태 | Active |
+| 기존 채택 근거 | 사용자 확정(2026-11-07, Q150) — 설정·프로세스 수명·운영 보안 시나리오. 이후 [PRD에서 확정한 범위](../requirements/PRD.md#확정-기준)와 아래 기능별 결정을 적용한다. [미결정 사항](#8-미결정-사항)은 제외한다. |
 | 접속 ticket 범위 | OPS-R37~OPS-R40·OPS-070~OPS-073을 따른다. 결정 근거는 [ADR-0009](../decisions/ADR-0009-optional-relay-access-ticket.md), 형식은 [WebSocket 계약 1.9절](../contracts/websocket-relay-v2.md#19-접속-ticket)을 따른다. |
 | Windows 서비스 범위 | [3.7절](#37-windows-서비스-실행), OPS-R41~OPS-R46, OPS-074~OPS-081을 따른다. 수동 확인 범위와 남은 시험은 [Windows 서비스 시험](../how-to/set-up-and-verify.md#windows-서비스-시험)에 있다. 결정 근거는 [ADR-0010](../decisions/ADR-0010-windows-service-and-tray.md), 명령 형식은 [CLI 계약 1.9절](../contracts/cli-v1.md#19-windows-서비스-실행), 트레이 앱 동작은 [Windows 트레이 앱 스펙](windows-tray.md)을 따른다. |
 | 메트릭 범위 | [3.8절](#38-메트릭), OPS-R47~OPS-R51, OPS-082~OPS-094를 따른다. 이름·종류·속성·표현 형식은 [메트릭 계약](../contracts/metrics-v1.md), 결정 근거는 [ADR-0011](../decisions/ADR-0011-pull-metrics-on-status-listener.md)을 따른다. 관리 API와 화면은 [관리 기능 2.5절](management.md#25-메트릭)과 [화면 SCR-007](dashboard.md#scr-007-메트릭)을 따른다. |

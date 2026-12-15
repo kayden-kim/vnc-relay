@@ -5,6 +5,7 @@
 | 항목 | 값 |
 | --- | --- |
 | 상태 | Active |
+| 채택 근거 | 사용자 확정(2026-10-22, Q09·Q32~Q39) — 대시보드 구현과 검증 규칙. 성능 예산은 별도로 두지 않는다(2026-11-07, Q159). |
 | 적용 대상 | `web/dashboard/` 아래 HTML·CSS·JavaScript, 토큰 생성·대조 코드(`xtask/`), 테스트 페이지(`web/dashboard/tests/`), 미리보기(`web/dashboard/preview/`), 시안의 토큰 블록(`docs/design/mockups/dashboard.html`·`help-site.html`), 도움말 사이트의 테마와 사이트 루트(`web/help/theme/`·`web/help/site/`. 예외는 5절) |
 | 기준 버전 | Rust 1.99.1(`rust-toolchain.toml`). 대시보드 런타임 의존성 없음. 브라우저 검증에 쓴 Chromium 버전은 검증 기록에 적는다 |
 | 관련 디자인 기준 | [운영 대시보드 디자인 시스템](../design/DESIGN.md), [시안과 채택 이력](../design/README.md). 디자인 초안 작업 중 구현 기준은 DESIGN.md에 적은 이전 채택 커밋이다 |

@@ -7,6 +7,7 @@
 | 항목 | 값 |
 | --- | --- |
 | 상태 | Active |
+| 채택 근거 | 사용자 확정(2026-10-20) — Rust 코드와 테스트의 작성 규칙. 이름은 2026-11-24에 채택한 [공통 표준을 적용한 7절](#7-이름-짓기-규칙과-목록)을 따른다. |
 | 적용 대상 | 사람이 작성한 Rust 소스 코드와 테스트 코드, `Cargo.toml`, `clippy.toml` |
 | 기준 버전 | Rust 1.99.1(`rust-toolchain.toml`), edition 2024, [Rust API Guidelines](https://rust-lang.github.io/api-guidelines/naming.html), 이름 규칙은 위 공통 표준(2026-11-24 확정) |
 | 관련 아키텍처 문서 | [코드 지도](../architectures/code-map.md) |

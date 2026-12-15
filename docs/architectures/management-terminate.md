@@ -6,6 +6,7 @@
 | --- | --- |
 | 구조 시점 | Current |
 | 문서 상태 | Active |
+| 채택 근거 | 사용자 확정(2026-11-02, Q89~Q92) — 관리자 종료 요청의 검증 순서와 정리 완료까지의 응답 대기. [관리자 종료 규칙](../specs/management.md#32-관리자-종료) |
 | 구현 대조 | Verified — [현재 구조와 검증 범위](#8-현재-구조와-검증-범위) |
 | 코드 위치 | `crates/app/src/management/terminate.rs`, `crates/adapters/src/management_http/terminate_api.rs`, `crates/app/src/ports.rs`, `crates/app/src/relay.rs`, `crates/app/src/relay/session.rs`, `crates/app/src/events.rs`, `crates/adapters/src/ops_log.rs`, `crates/adapters/src/request_deadline.rs`, `src/serve.rs` |
 | 코드 지도 | [코드 지도](code-map.md#2-코드-위치와-구성요소) |

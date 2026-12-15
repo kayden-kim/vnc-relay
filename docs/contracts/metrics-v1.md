@@ -6,6 +6,7 @@ VNC Relay가 내보내는 메트릭의 이름·종류·단위·속성과 두 표
 | --- | --- |
 | 이름과 버전 | `vnc-relay-metrics` 1.2.0. 이전 버전과의 차이는 [3절 버전 표](#3-호환성-규칙)에 있다. |
 | 상태 | Active |
+| 채택 근거 | 사용자 확정 — [상태 리스너의 메트릭과 관리 API 추이](../decisions/ADR-0011-pull-metrics-on-status-listener.md)(2026-11-19), [출발지 IP 차단에 따른 값](../decisions/ADR-0013-relay-source-deny-list.md)(2026-11-20). |
 | 소유자 | vnc-relay 프로젝트 관리자 |
 | 만드는 쪽(Producer) | `vnc-relay` (`vnc-relay serve` 프로세스와 Windows 서비스로 실행한 `vnc-relay service run` 프로세스) |
 | 사용하는 쪽(Consumer) | 운영자의 메트릭 수집 도구(Prometheus, OpenTelemetry Collector의 Prometheus 수신기), 내장 대시보드 SCR-007([화면 스펙](../specs/dashboard.md#scr-007-메트릭)) |

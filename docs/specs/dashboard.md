@@ -5,6 +5,7 @@
 | 항목 | 값 |
 | --- | --- |
 | 상태 | Active |
+| 기존 채택 근거 | 사용자 확정(2026-11-07, Q150) — 로그인·운영 현황·세션 상세 시나리오. 이후 화면 동작은 [PRD의 확정 기준](../requirements/PRD.md#확정-기준)을, 시각 구성은 [시안별 채택 범위](../design/README.md)를 따른다. |
 | 관련 요구사항 | [PRD](../requirements/PRD.md) FR-06·FR-09, AC-09·AC-10·AC-36·AC-54·AC-56·AC-62·AC-65·AC-67·AC-68 |
 | 관련 시스템 스펙 | [관리 조회와 세션 종료](management.md). 메트릭 값의 뜻은 [관리 스펙 2.5절](management.md#25-메트릭)이 정한다. 접속 출처에서 무엇을 어느 주소로 세는지는 [운영 스펙 3.9절](operations.md#39-접속-출처-통계)과 [관리 스펙 2.6절](management.md#26-접속-출처)이 정한다. 주소 차단·해제는 설정 편집으로 하며, 규칙은 [운영 스펙 3.10절](operations.md#310-출발지-ip-차단-목록)과 [관리 스펙 3.3절](management.md#33-설정-보기와-동적-설정-편집)이 정하고 결정 근거는 [ADR-0013](../decisions/ADR-0013-relay-source-deny-list.md)이다. |
 | 용어 | [VNC Relay 용어집](../../GLOSSARY.md) |

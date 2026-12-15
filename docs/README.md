@@ -56,7 +56,7 @@
 | --- | --- |
 | 동작과 수용 기준 확인 | [스펙 목록](specs/README.md)에서 동작별 문서와 상태를 고르고 [요구사항과 시나리오 연결](specs/README.md#적용-범위와-추적)을 따른다. |
 | 데이터 형식과 호환성 확인 | [계약 목록](contracts/README.md)에서 주고받는 쪽을 찾는다. 선택 이유와 대체 관계는 [ADR 목록](decisions/README.md)에 있다. |
-| 구현 위치와 호출 순서 찾기 | [코드 지도](architectures/code-map.md)에서 진입점과 레이어를, [아키텍처 목록](architectures/README.md)에서 모듈 설계와 대조 범위를 찾는다. 업무 용어와 타입은 [도메인 모델](architectures/domain-model.md)과 [대조 한계](architectures/domain-model.md#대조-기록)를 확인한다. |
+| 구현 위치와 호출 순서 찾기 | [코드 지도](architectures/code-map.md)에서 진입점과 레이어를, [아키텍처 목록](architectures/README.md)에서 모듈 설계를 찾는다. 구현과 대조한 범위는 각 문서의 `구현 대조`에서 확인한다. 업무 용어와 타입은 [도메인 모델](architectures/domain-model.md)과 [대조 한계](architectures/domain-model.md#대조-기록)를 확인한다. |
 | 코드를 작성하거나 검토하기 | [컨벤션 목록](conventions/README.md)에서 적용 범위를 찾는다. [Rust](conventions/rust.md) · [테스트](conventions/testing.md) · [프런트엔드](conventions/frontend.md) |
 | 화면이나 문구 바꾸기 | [공통 원칙](../AGENTS.md#공통-원칙)으로 문구와 화면 작업을 구분한다. 화면은 [디자인 목록](design/README.md)에서 [기존 디자인 선택](design/AGENTS.md#기존-디자인-선택)과 [시안 채택 범위](design/AGENTS.md#시안-채택-범위)를 확인한다. |
 | 환경 준비·빌드·실행 | [개발 환경과 검증](how-to/set-up-and-verify.md). Cargo 대상 디렉터리, WSL의 `CARGO_TARGET_DIR`, 의존성 캐시와 정리는 [생성 파일과 정리](how-to/set-up-and-verify.md#9-생성-파일과-정리)를 따른다. |

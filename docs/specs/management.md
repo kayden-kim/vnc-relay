@@ -5,6 +5,7 @@
 | 항목 | 값 |
 | --- | --- |
 | 상태 | Active |
+| 기존 채택 근거 | 사용자 확정(2026-11-07, Q150) — 관리 세션·조회·종료 시나리오. 이후 설정 편집·최근 로그·메트릭·접속 출처·주소 차단은 [PRD의 확정 기준](../requirements/PRD.md#확정-기준)을 따른다. |
 | 관련 요구사항 | [PRD](../requirements/PRD.md) FR-06·FR-07·FR-08, 7절 보안 경계, AC-09·AC-10·AC-52·AC-56·AC-61·AC-64·AC-67·AC-68 |
 | 용어 | [VNC Relay 용어집](../../GLOSSARY.md) |
 | 관련 스펙 | [중계와 매칭](relay.md), [대시보드 화면](dashboard.md), [설정·운영](operations.md) |

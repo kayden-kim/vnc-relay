@@ -7,7 +7,7 @@
 | --- | --- |
 | 구조 시점 | Current |
 | 문서 상태 | Draft |
-| 구현 대조 | 소스 대조와 수동 로그 회전 관찰은 [대조 기록](#대조-기록)을 따른다. |
+| 구현 대조 | Verified — 설정 편집과 재로드 사건 직렬화에 한정한다. [대조 기록](#대조-기록)에서 대상과 한계를 확인한다. |
 | 코드 위치 | `crates/domain/src/peer_ip.rs`, `crates/app/src/events.rs`, `crates/app/src/ports.rs`, `crates/adapters/src/ops_log.rs`, `crates/adapters/src/crypto.rs`, `src/serve.rs`(사건 기록 위치) |
 | 코드 지도 | [코드 지도 2절](code-map.md#2-코드-위치와-구성요소) |
 | 관련 스펙 | [운영 스펙 3.5절](../specs/operations.md#35-운영-정보), OPS-012(일부) |

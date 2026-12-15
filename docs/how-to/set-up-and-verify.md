@@ -7,7 +7,7 @@ Windows 11 x64 또는 Ubuntu 24.04 LTS x64에서 고정된 Rust 툴체인으로 
 | 대상 독자 | 이 저장소의 코드를 바꾸는 개발자와 코딩 에이전트 |
 | 검증 상태 | Draft — rustup 설치와 Windows 서비스·트레이의 미실행 분기가 남아 있다. 자동 검사 결과는 3.4절의 보고서와 CI에서 확인한다. 수동 확인 범위는 [4절](#4-검증)을 따른다. |
 | 검증 환경·버전 | Ubuntu 24.04.4 LTS x86_64(WSL2), rustup 1.29.1, Rust 1.99.1, cc 13.3.0, git 2.43.0, cargo-deny 0.20.2. Windows 11 Pro 10.0.26200 x64, rustup 1.29.1, Rust 1.99.1, Visual Studio Build Tools 2022 17.14.37806.7, git 2.55.0.windows.3, cargo-deny 0.20.2, NASM 미설치 |
-| 최종 수동 검증일 | 2026-11-18 |
+| 최종 검증일 | 전체 절차는 미완료. 2026-11-18에 확인한 [Windows 서비스·트레이의 수동 검증 범위](#43-windows-서비스트레이-수동-근거)는 자동 검사와 구분한다. |
 | 관련 기준 문서 | [Rust 코드 컨벤션](../conventions/rust.md), [테스트 컨벤션](../conventions/testing.md), [코드 지도](../architectures/code-map.md), [의존성 라이선스 검사](check-dependency-licenses.md), [PRD 확정 기준](../requirements/PRD.md#확정-기준)의 지원 OS |
 
 ## 1. 대상과 영향

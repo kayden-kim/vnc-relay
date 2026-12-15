@@ -8,6 +8,7 @@ VNC Relay가 운영자에게 내보내는 두 가지 정보의 교환 형식을 
 | --- | --- |
 | 현재 이름과 버전 | `ops-info` 2.3.0. 이전 버전과의 차이와 `server_starting.log_contract` 값은 [3절 버전 표](#3-호환성-규칙)에 있다. |
 | 상태 | Active |
+| 채택 근거 | 사용자 확정(2026-10-16) — 운영 로그와 상태 응답. v2의 리스너·역할 구분과 전달 주소는 2026-11-08(Q181·Q182·Q187)에 채택했다. [버전별 적용 범위](#3-호환성-규칙)를 따른다. |
 | 소유자 | vnc-relay 프로젝트 관리자 |
 | 만드는 쪽(Producer) | `vnc-relay` (`vnc-relay serve` 프로세스와 Windows 서비스로 실행한 `vnc-relay service run` 프로세스) |
 | 사용하는 쪽(Consumer) | 운영자의 로그 수집 도구, 운영자의 상태 확인 도구(상태 점검·감시 도구), Windows 트레이 앱(`/readyz`만, [Windows 트레이 앱 스펙](../specs/windows-tray.md)) |

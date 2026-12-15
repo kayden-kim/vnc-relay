@@ -5,6 +5,7 @@
 | 항목 | 값 |
 | --- | --- |
 | 상태 | Active |
+| 기존 채택 근거 | 사용자 확정(2026-11-12) — 도움말 사이트 동작과 수용 시나리오(Q231), 사이트 문구(Q230). [시안과 디자인 확장](../design/README.md#이전-채택-이력)은 별도 결정(Q228)이다. |
 | 관련 요구사항 | [PRD](../requirements/PRD.md) FR-09, AC-53·AC-55 |
 | 관련 계약 | 없음. 이 사이트는 관리 API를 호출하지 않는다. |
 | 관련 아키텍처 문서 | [코드 지도](../architectures/code-map.md), [xtask 모듈 설계](../architectures/xtask.md) |

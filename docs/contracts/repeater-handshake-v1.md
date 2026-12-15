@@ -8,6 +8,7 @@ UltraVNC Viewer·Server와 외부 WebSocket 클라이언트가 VNC Relay에 접�
 | --- | --- |
 | 이름과 버전 | `repeater-handshake` 1.0.0. `duplicate_id`의 후발 거절, 빈 값·모드 검사 순서, 대상 연결 시간과 정상 EOF 뒤 종료의 명확화는 형식이나 허용 범위를 바꾸지 않는다. WS·WSS 서버에도 같은 초기 교환 바이트를 적용한다. 이 명확화와 적용 범위는 버전을 유지한다. |
 | 상태 | Active |
+| 채택 근거 | 사용자 확정(2026-11-01, Q68~Q73) — [관찰 근거](repeater-compat-record.md#3-관찰-증거)에 따른 초기 교환 형식과 관찰만으로 정할 수 없는 규칙. 같은 역할의 중복 ID는 후발 연결을 거절한다(Q74). |
 | 소유자 | vnc-relay 프로젝트 관리자 |
 | 만드는 쪽(Producer) | 초기 요청: UltraVNC Viewer, UltraVNC Server, 외부 WebSocket 클라이언트(검증 대상은 noVNC 1.7.0의 `repeaterID` 옵션). 시작 바이트: `vnc-relay` |
 | 사용하는 쪽(Consumer) | 초기 요청: `vnc-relay` (TCP 뷰어·TCP 서버·WS 뷰어·WS 서버·WSS 뷰어·WSS 서버 진입점). 시작 바이트: 뷰어와 외부 WebSocket 뷰어 클라이언트 |

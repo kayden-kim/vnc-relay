@@ -5,6 +5,7 @@
 | 항목 | 값 |
 | --- | --- |
 | 상태 | Active |
+| 기존 채택 근거 | 사용자 확정(2026-11-07, Q150) — TCP 중계·매칭·종료 시나리오. 이후 공유 리스너·ticket·주소 차단은 [PRD의 확정 기준](../requirements/PRD.md#확정-기준)을 따른다. |
 | 관련 요구사항 | [PRD](../requirements/PRD.md) FR-01·FR-02·FR-03·FR-04·7절 보안, AC-01~04·AC-06~08·AC-50·AC-66 |
 | 용어 | [VNC Relay 용어집](../../GLOSSARY.md) |
 | 관련 스펙 | [WS·WSS](websocket.md), [관리 기능](management.md), [설정·운영](operations.md) |

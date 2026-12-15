@@ -6,6 +6,7 @@
 | --- | --- |
 | 구조 시점 | Current |
 | 문서 상태 | Active |
+| 채택 근거 | 사용자 확정(2026-11-08, Q167~Q178) — 설정 보기와 동적 편집, 같은 파일의 서식 보존과 요청 안에서의 직접 적용. [ADR-0006](../decisions/ADR-0006-config-edit-through-file.md) |
 | 구현 대조 | Verified — [구조 대조](#8-current-구조-대조) |
 | 코드 위치 | `crates/app/src/management/config.rs`, `crates/app/src/management/config/items.rs`, `crates/adapters/src/config_edit.rs`, `crates/adapters/src/management_http/config_api.rs`, `src/serve.rs` |
 | 코드 지도 | [코드 지도](code-map.md) |

@@ -6,6 +6,7 @@
 | --- | --- |
 | 구조 시점 | Current |
 | 문서 상태 | Active |
+| 채택 근거 | [채택 당시의 범위](https://github.com/kayden-kim/vnc-relay/blob/6f0cbc2ac9f9bba09d04621c1cbf1b36647f50d9/docs/architectures/management-listener.md) — 기존 관리 접속 경계와 설정 v3의 조회·편집 경로. 설정 편집의 결정은 [ADR-0006](../decisions/ADR-0006-config-edit-through-file.md)을 따른다. |
 | 구현 대조 | Verified — [대조 기록](#대조-기록) |
 | 코드 위치 | `crates/adapters/src/admission.rs`(`AdmittingListener`, `Admitted`), `crates/adapters/src/tls_listener.rs`(`TlsListener`, `TlsIo`, `Handshake`, `Recorded`, `offers_no_tls12`), `crates/adapters/src/request_deadline.rs`(`DeadlineListener`, `Deadlined`), `crates/adapters/src/management_http.rs`(`ManagementListener`, `PeerAddr`, `answer`, `static_answer`, `static_file`), `crates/adapters/src/management_http/session_api.rs`(`answer`), `crates/adapters/src/status_http.rs`(`StatusListener`), `crates/adapters/src/dashboard_assets.rs`(`Asset`, `ASSETS`, `find_asset`), `crates/adapters/src/config_file.rs`(`read_management`), `crates/app/src/events.rs`(`Stage::Tls`, `RejectReason::TlsVersionUnsupported`), `crates/app/src/settings.rs`(`Settings::management_listener`, `Settings::other_listeners`), `src/serve.rs`(`listen_until_shutdown`, `stop_task`) |
 | 코드 지도 | [코드 지도 2절](code-map.md#2-코드-위치와-구성요소), [3절](code-map.md#3-진입점) |

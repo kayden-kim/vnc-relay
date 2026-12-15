@@ -5,6 +5,7 @@
 | 항목 | 값 |
 | --- | --- |
 | 상태 | Active |
+| 기존 채택 근거 | 사용자 확정(2026-11-07, Q150) — WS·WSS 접속·전송·종료 시나리오. 이후 역할별 경로·프록시·ticket·주소 차단은 [PRD의 확정 기준](../requirements/PRD.md#확정-기준)을 따른다. |
 | 관련 요구사항 | [PRD](../requirements/PRD.md) FR-05, 7절 보안 경계, AC-05~08·AC-49·AC-66 |
 | 용어 | [VNC Relay 용어집](../../GLOSSARY.md) |
 | 관련 스펙 | [중계와 매칭](relay.md), [설정·운영](operations.md) |

@@ -8,6 +8,7 @@
 | --- | --- |
 | 이름과 버전 | `vnc-relay-config` 4.4.0. 이전 버전과의 차이는 [3절 버전 표](#3-호환성-규칙)에 있다. |
 | 상태 | Active |
+| 채택 근거 | 사용자 확정(2026-10-16) — 설정 키·구조·값과 오류 처리. v4의 리스너·역할 분리는 2026-11-08(Q181·Q188)에 채택했다. 이후 항목은 [3절의 버전별 결정](#3-호환성-규칙)을 따른다. |
 | 소유자 | vnc-relay 프로젝트 관리자 |
 | 만드는 쪽(Producer) | 운영자(설정 파일 작성자), 편집 기능을 켰을 때의 관리 API |
 | 사용하는 쪽(Consumer) | `vnc-relay serve`(시작 검증·자동 재로드·관리 API 편집 적용). Windows의 `vnc-relay service run`도 `serve`와 같이 읽고, `vnc-relay service install`은 등록 전에 같은 검증을 한다([CLI 계약 1.9절](cli-v1.md#19-windows-서비스-실행)). `vnc-relay admin` 하위 명령은 `[admin]` 테이블만 읽는다. Windows 트레이 앱은 `management.listen`·`management.cert_file`·`status.listen`·`log.output`만 쓴다([Windows 트레이 앱 스펙](../specs/windows-tray.md)). |
