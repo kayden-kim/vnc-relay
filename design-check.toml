@@ -1,0 +1,20 @@
+# Rust/CDP tests cover rendered controls. Compare screenshots manually (frontend convention §3).
+only = "css"
+css_base = "5558e19a077c7ca1243a02c76d53fb2df0078b4c"
+css = [
+    "web/dashboard/app/app.css",
+    "web/dashboard/login/login.css",
+    "web/help/theme/help.css",
+    "web/help/site/assets/site.css",
+]
+
+# Dashboard components and the shared controls in the mdBook theme and static help pages.
+protected = [
+    "button", "button-primary", "button-destructive", "button-outline",
+    "button-ghost", "button-navbar", "text-field", "text-field-input", "text-field-label",
+    "text-field-help", "text-field-error", "badge", "alert", "alert-title", "alert-body",
+    "card", "card-head", "card-title", "card-heading", "card-body", "card-foot",
+    "dialog", "dialog-title", "dialog-actions", "navbar", "navbar-item", "data-table",
+    "language-select", "language-select-control", "link", "icon", "gauge", "stat",
+    "btn", "btn-outline", "input", "nav-item", "brand-mark", "ico",
+]

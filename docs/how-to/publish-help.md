@@ -134,7 +134,7 @@ Ubuntu(bash):
 
 ### 3.3 브라우저 시험
 
-도움말 사이트의 HELP 시나리오는 루트 통합 시험이 확인한다. 시험은 `cargo xtask help-site`로 사이트를 한 번 만들고, 시험 안의 정적 서버로 `/vnc-relay/` 아래에 제공한 뒤 헤드리스 Chromium을 조작한다.
+도움말 사이트의 HELP 시나리오는 루트 통합 시험이 확인한다. 시험은 `cargo xtask help-site`로 사이트를 한 번 만들고, 시험 안의 정적 서버로 `/vnc-relay/` 아래에 제공한 뒤 헤드리스 Chromium을 조작한다. 언어 선택·404 화면의 두 언어 링크와 책의 상단 막대·코드 복사·검색 요소에 공통 클래스가 있는지, 인라인 스타일로 덮어쓰지 않았는지도 확인한다. [전체 화면 구현 검사](set-up-and-verify.md#332-화면-구현-검사)를 실행할 때 이 시험은 한 번만 실행한다.
 
 ```shell
 cargo test --test help_site

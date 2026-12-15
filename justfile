@@ -20,8 +20,16 @@ design-mockups:
 design-catalog:
     @uv run --script scripts/design_catalog.py
 
-# 디자인 선택, 시안 채택 범위와 시각 카탈로그 대조
-design-check: docs-check _design-docs _design-catalog
+# 디자인 선택·시안·카탈로그를 대조한 뒤 제품 CSS 검사
+design-check: docs-check _design-docs _design-catalog design-implementation
+
+# 화면 CSS 검사. 실제 브라우저 시험은 cargo xtask gate에서 한 번 실행한다.
+design-implementation:
+    @uv run --script scripts/design_implementation.py
+
+# 디자인과 제품의 전체 로컬 자동 검사
+verify: design-check
+    @cargo xtask gate
 
 _design-docs:
     @uv run --script scripts/design_check.py

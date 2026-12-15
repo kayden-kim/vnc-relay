@@ -33,6 +33,7 @@ Windows 11 x64 또는 Ubuntu 24.04 LTS x64에서 고정된 Rust 툴체인으로 
 
 - [ ] 운영체제가 Windows 11 x64 또는 Ubuntu 24.04 LTS x64다.
 - [ ] git이 설치되어 있고 저장소를 내려받았다.
+- [ ] 문서나 웹 화면을 검사할 때는 두 OS 모두 `just`와 `uv`가 필요하다. `uv`가 Python 3.11 이상과 검사 패키지를 준비한다. `just design-check`와 `just verify`에는 [CSS 기준 커밋](../../design-check.toml)까지의 Git 기록이 필요하다.
 - [ ] 인터넷에 연결되어 있다. rustup과 Cargo가 툴체인과 crate를 내려받는다.
 - [ ] Chromium(Chrome 또는 Edge)이 설치되어 있다. Windows와 Ubuntu 모두 필수이며, 브라우저 테스트에 쓴다. 실행 파일 경로는 환경 변수 `DASHBOARD_BROWSER`로 준다(이 문서의 기본값). Ubuntu에 없으면 Google Chrome 안정판 .deb를 설치한다.
 
@@ -206,13 +207,13 @@ Linux 전용 `tests/relay_dead_peer_linux.rs`는 사용자·네트워크 네임�
    | Rust 코드·테스트 | `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` | 모두 종료 코드 0, clippy 경고 없음 |
    | 시나리오 테스트(표식 추가·변경), 스펙 수용 테스트 표 | `cargo xtask scenarios` | 종료 코드 0, 보고서에 `오류`·`실패` 없음([테스트 컨벤션 5절](../conventions/testing.md#5-검증-명령과-통과-기준)) |
    | `Cargo.toml` 의존성, crate 추가 | `cargo xtask layers`, `cargo deny check licenses`([의존성 라이선스 검사](check-dependency-licenses.md)) | `레이어 검사: 통과`, `licenses ok` |
-   | `docs/design/DESIGN.md` YAML, `web/dashboard/` | `cargo xtask tokens --check`, 브라우저 테스트는 `cargo xtask scenarios`가 함께 실행한다([대시보드 프런트엔드 검증 how-to](verify-dashboard-frontend.md)) | `tokens --check: 통과`, 종료 코드 0 |
-   | `docs/help/`, `web/help/`, 도움말 도구(`xtask/src/help_site.rs`·`help_site/`·`help_serve.rs`·`static_server.rs`), `.github/workflows/help.yml` | `cargo xtask help-site`, `cargo test --test help_site`, `web/help/` CSS를 바꾸면 `cargo xtask tokens --check`. 워크플로를 바꾸면 push 뒤 `help` 실행 결과를 확인한다([도움말 게시 how-to](publish-help.md)) | `help-site: 통과`, 시험 17개 통과, `help` 결론 `success` |
+   | `docs/design/DESIGN.md` YAML, `web/dashboard/`, `web/help/` | [6단계의 `just verify`](#34-전체-완료-검증)로 디자인·제품 CSS·토큰·실제 브라우저 시험을 함께 실행한다. [화면 구현 검사](#332-화면-구현-검사)에 따라 변경한 화면과 상태도 대조한다. | `just verify` 종료 코드 0. 설명하지 못한 화면 차이가 없다. |
+   | `docs/help/`, 도움말 도구(`xtask/src/help_site.rs`·`help_site/`·`help_serve.rs`·`static_server.rs`), `.github/workflows/help.yml` | `cargo xtask help-site`, `cargo test --test help_site`. `just verify`를 실행하면 그 안에서 사이트를 빌드하고 시험하므로 따로 실행하지 않는다. 워크플로를 바꾸면 push 뒤 `help` 실행 결과를 확인한다([도움말 게시 how-to](publish-help.md)) | `help-site: 통과`, 시험 17개 통과, 워크플로 변경 시 `help` 결론 `success` |
    | 배포 묶음(`xtask/src/package.rs`), GitHub Actions 워크플로(`.github/workflows/`), 작업 공간 버전 | `cargo xtask package`, `cargo test --package xtask`. 워크플로를 바꾸면 push 뒤 `ci` 실행 결과를 확인한다([릴리스 how-to](release.md)) | 종료 코드 0, `package:`·`sha256:` 줄, `ci` 결론 `success` |
    | 라인 커버리지 도구(`xtask/src/coverage.rs`), `scenarios` 시험 실행(`xtask/src/scenarios/test_run.rs`) | `cargo test --package xtask`, 이어 [라인 커버리지 측정 how-to](measure-coverage.md) 3절 3단계의 `cargo xtask coverage` | 종료 코드 0, `라인 커버리지:` 줄과 `coverage: 통과` |
    | 시험용 접속 ticket 도구(`xtask/src/ticket.rs`) | `cargo test --package xtask`. 실제 VNC Relay로 확인할 때는 [수동 운영 안내 3.10.1절](operate-relay.md#3101-시험용-키와-ticket으로-확인하기)을 따른다 | 종료 코드 0, 3.10.1절의 기대 결과 |
    | 문서 링크·목록, PRD 요구사항과 스펙 수용 테스트의 연결, 문서 검사 도구 | `just docs-check`([문서 검사](#331-문서-검사)) | 종료 코드 0, `오류 0개` |
-   | `docs/design/`(DESIGN.md, 시각 카탈로그 원본, HTML 시안, 디자인 목록), 화면 스펙의 선택 표·화면 상태, 디자인 검사 도구 | `just design-catalog`로 카탈로그를 다시 만든 뒤 `just design-check`([문서 검사](#331-문서-검사)) | 종료 코드 0, 세 줄 모두 오류 없음: `docs-check: … 오류 0개`, `design-check: … 오류 0개`, `design-catalog: … 대조` |
+   | `docs/design/`(DESIGN.md, 시각 카탈로그 원본, HTML 시안, 디자인 목록), 화면 스펙의 선택 표·화면 상태, 디자인 검사 도구 | `just design-catalog`로 카탈로그를 다시 만든 뒤 `just design-check`를 실행한다. CSS 검사기를 바꾸면 `uv run --script scripts/test_design_implementation.py`도 실행한다. | [문서와 카탈로그](#331-문서-검사) 대조, [제품 CSS](#332-화면-구현-검사) 검사와 해당 회귀 시험이 모두 통과한다. |
 
    한 crate만 빠르게 확인할 때는 `cargo test --package <패키지 이름>`을 쓸 수 있다. Rust 코드 변경의 완료를 보고하기 전에는 6단계를 실행해야 한다.
 
@@ -225,23 +226,42 @@ Windows에서는 `just 1.59.0`, `uv 0.12.2`로 확인했다.
 
 저장소 루트에서 `just docs-check`를 실행한다. 이 명령은 Git이 관리하거나 무시하지 않는 Markdown의 로컬 링크·이미지 경로·제목 앵커와 `docs/`의 유형별 목록을 검사한다. PRD 요구사항 표의 `관련 스펙 시나리오`와 스펙 수용 테스트 표의 `요구사항 ID`가 양쪽에서 맞는지도 검사한다([요구사항과 시나리오 연결](../AGENTS.md#요구사항과-시나리오-연결)). 문서를 수정하지 않는다.
 
-디자인 문서·시안·화면 스펙의 선택 표를 바꾸면 `just design-catalog`로 `docs/design/catalog/`를 다시 만든 뒤 `just design-check`를 실행한다. `design-check`는 `docs-check`를 먼저 실행하므로 따로 반복하지 않는다. 이어 디자인 선택·시안 채택 범위(`design-check:` 줄)와 카탈로그·원본 일치(`design-catalog:` 줄)를 대조한다. 검사 통과는 디자인 채택이 아니다. 채택은 [디자인 목록](../design/README.md)의 기록을 따른다.
+디자인 문서·시안·화면 스펙의 선택 표를 바꾸면 `just design-catalog`로 `docs/design/catalog/`를 다시 만든 뒤 `just design-check`를 실행한다. `design-check`는 `docs-check`를 먼저 실행하므로 따로 반복하지 않는다. 이어 디자인 선택·시안 채택 범위(`design-check:` 줄)와 카탈로그·원본 일치(`design-catalog:` 줄)를 대조하고 [제품 CSS](#332-화면-구현-검사)를 검사한다. 검사 통과는 디자인 채택이 아니다. 채택은 [디자인 목록](../design/README.md)의 기록을 따른다.
 
 오류가 없으면 `오류 0개`를 출력하고 종료 코드 0을 반환한다. 오류가 있으면 파일과 줄 번호를 출력하고 종료 코드 1을 반환한다. 도움말의 글꼴 라이선스 링크는 [저장소 원본](../../web/dashboard/fonts/LICENSE.txt)으로 대조한다. 게시 결과의 링크는 [도움말 빌드 검사](publish-help.md)에서 확인한다.
 
 문서 링크·목록 검사만 해당하면 `cargo xtask gate`는 실행하지 않는다. 스펙의 수용 테스트 표나 도움말 원본처럼 위 표의 다른 범위도 바뀌면 해당 검사도 실행한다.
 
+#### 3.3.2 화면 구현 검사
+
+대시보드(`web/dashboard/`)나 도움말 사이트(`web/help/`)의 구현을 바꿨으면 저장소 루트에서 `just verify`를 실행한다. 이 명령은 `just design-check`와 [6단계의 `cargo xtask gate`](#34-전체-완료-검증)를 순서대로 한 번씩 실행한다. 둘 중 하나라도 실패하면 멈춘다. 같은 검사를 따로 반복하지 않는다. 문서·CSS 검사만 통과했다면 브라우저 시험과 화면 대조는 미실행이다.
+
+| 확인 항목 | 검사 범위와 실패 조건 |
+| --- | --- |
+| 색상·간격과 공통 스타일 | `just design-check`의 마지막 단계인 `just design-implementation`은 [설정](../../design-check.toml)의 대시보드·로그인 CSS와 도움말 책·사이트 루트 CSS를 읽는다. 색상 리터럴, `margin`·`padding`·`gap` 계열의 0이 아닌 길이·백분율, `!important`, 공통 클래스 규칙과 토큰 재정의가 새로 생기면 실패한다. 설정·대상 파일·기준 커밋을 읽지 못해도 실패한다. |
+| 토큰·생성 복사본 | `gate`의 `cargo xtask tokens --check`가 [토큰·글꼴·공통 원본과 생성물](../conventions/frontend.md#2-토큰-적용과-재사용)을 대조하고 두 제품의 CSS를 검사한다. 이 명령은 CI의 `check`에서도 실행한다. |
+| 공통 요소 | `gate`의 `cargo xtask scenarios`가 Chromium으로 [대시보드](verify-dashboard-frontend.md#33-브라우저-테스트와-보고서)와 [도움말](publish-help.md#33-브라우저-시험)을 연다. 필수 요소가 없거나 공통 클래스가 빠졌거나 해당 요소에 인라인 스타일이 있으면 실패한다. |
+| 화면 차이 | [대시보드](verify-dashboard-frontend.md#34-폭별-스크린샷과-시안-대조-수동)와 [도움말](publish-help.md#41-시안-대조)의 화면을 같은 OS·브라우저·글꼴·폭·언어·상태·데이터에서 수동 대조한다. 새 화면의 기준은 채택 시안, 기존 화면의 기준은 변경 전 구현이다. 변경 전 화면이 없으면 이전 버전에서 재현한다. 재현도 못 하면 대체 근거를 채택받기 전까지 판정을 보류한다. |
+
+`only = "css"`는 기본 검사기에서 CSS만 쓴다는 뜻이다. 공통 스타일 원본과 생성 복사본은 기존 토큰 검사에서 확인한다. `css_base`는 검사 도입 전 커밋의 전체 해시다. 로컬 Git에 그 커밋이 있어야 한다. 같은 파일·선택자·선언이 기준에 있던 횟수만큼은 `기존 선언`으로 따로 센다. 값·범위를 바꾸거나 같은 선언을 더 복제하면 새 선언이다. 기준을 현재 작업본으로 덮거나 기존 선언을 승인 예외로 간주하지 않는다.
+
+클래스가 같아도 공통 코드의 재사용이 입증되지는 않는다. 변경한 화면에서 컴포넌트 호출과 공통 스타일 원본까지 따라간다. 예를 들어 최근 로그의 자동 갱신·상세 버튼은 `logs.js`가 직접 만들므로 `createButton` 호출로 세지 않는다. 시안과 다른 부분은 [채택 범위](../design/README.md) 및 실제 사용처와 대조한다. CSS 예외는 [DESIGN.md](../design/DESIGN.md#예외)의 ID·화면·범위와 일치하고 실제 사용처의 대조 근거가 있는 선언만 허용한다.
+
+Windows 트레이는 운영체제의 메뉴·아이콘을 쓰므로 웹 검사 대신 [트레이 확인 목록](#83-트레이-확인-목록)을 따른다. 중계 서비스와 CLI에는 웹 화면 검사를 추가하지 않는다.
+
 ### 3.4 전체 완료 검증
 
 `Cargo.lock`이 바뀌었으면 6단계 전에 각 호스트에서 [의존성 라이선스 검사 3.1절](check-dependency-licenses.md#31-배포-고지-생성과-대조) 1단계로 두 대상의 crate를 받는다. `cargo xtask scenarios`가 실행하는 고지 시험(`tests/dependency_notices.rs`)은 네트워크 없이 실행되므로, 받지 않은 crate가 있으면 실패한다.
 
-6. 저장소 루트에서 다음 명령을 실행한다. 이 명령은 여섯 검사를 차례로 실행하고, 검사 하나라도 실패하면 거기서 멈춘다. 멈추면 [5절](#5-중단-조건)을 따른다.
+6. 저장소 루트에서 변경 범위에 맞는 명령 하나를 실행한다. **디자인 토큰 원본이나 대시보드·도움말 화면을 바꿨으면** 다음 명령을 쓴다.
 
    ```shell
-   cargo xtask gate
+   just verify
    ```
 
-   검사는 다음 순서다. 같은 명령을 따로 실행해도 결과는 같다.
+   [디자인 문서·카탈로그](#331-문서-검사)와 [제품 CSS](#332-화면-구현-검사)를 먼저 검사한다. 통과해야 `cargo xtask gate`를 실행한다. 화면과 토큰을 바꾸지 않은 Rust 작업은 `cargo xtask gate`만 실행한다. 어느 단계든 실패하면 멈추고 [5절](#5-중단-조건)을 따른다.
+
+   `cargo xtask gate`의 여섯 검사는 다음 순서다. 같은 명령을 따로 실행해도 결과는 같다.
 
    | 검사 | 명령 |
    | --- | --- |

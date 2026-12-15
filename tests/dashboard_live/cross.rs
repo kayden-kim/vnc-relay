@@ -62,6 +62,58 @@ fn open_detail(browser: &mut Browser, id: &str) {
     settled(browser);
 }
 
+/// Visit the real routes, not the component preview. A missing group must not
+/// pass just because no controls matched the selector.
+pub(super) fn controls_use_shared_styles() {
+    let server = Server::start_with_config("shared-controls", Some(5), true);
+    let active = server.pair(&server.login(), "II", "7417101");
+    let mut browser = Browser::start("shared-controls", &["ko-KR"]);
+    browser.navigate(&server.url("/login/"));
+    browser.wait("!!document.querySelector('#login-submit')");
+    assert_shared_controls(&mut browser, "login", "input");
+    browser.login(&server);
+    browser.wait("!!document.querySelector('.data-table')");
+    assert_shared_controls(&mut browser, "overview", "table");
+    open_detail(&mut browser, &active.sid);
+    browser.click("#session-terminate");
+    browser.wait("!!document.querySelector('dialog[open]')");
+    assert_shared_controls(&mut browser, "session", "dialog");
+    browser.click(".dialog-actions button:first-child");
+    for (route, ready, control) in [
+        ("settings", "#settings-edit", "nav"),
+        (
+            "settings/edit",
+            "#settings-review",
+            "input[data-config-key]",
+        ),
+        ("logs", "#logs-refresh", "#logs-q"),
+        ("metrics", "#metrics-refresh", "main select"),
+        ("sources", "#sources-refresh", "main select"),
+    ] {
+        browser.navigate(&server.url(&format!("/#/{route}")));
+        browser.wait(&format!("!!document.querySelector('{ready}')"));
+        assert_shared_controls(&mut browser, route, control);
+    }
+}
+
+fn assert_shared_controls(browser: &mut Browser, route: &str, control: &str) {
+    let issues = browser.eval(&format!(
+        r#"(() => {{
+            const required = ['button', 'select', '{control}'];
+            const missing = required.filter(selector => !document.querySelector(selector));
+            const invalid = [...document.querySelectorAll(
+                'button, [role=button], select, input, textarea, nav, dialog, table'
+            )].filter(e => e.style.length || !e.matches(
+                'button.button, select:is(.language-select-control, .text-field-input), ' +
+                'input.text-field-input, label.check > input[type=checkbox], textarea.text-field-input, ' +
+                'nav.navbar-nav, dialog.dialog, table.data-table'
+            ));
+            return {{ missing, invalid: invalid.map(e => e.localName + '#' + e.id) }};
+        }})()"#,
+    ));
+    assert_eq!(issues, json!({"missing": [], "invalid": []}), "{route}");
+}
+
 fn screen_paths(detail: bool, id: &str) -> Vec<String> {
     if detail {
         vec![format!("/api/v1/sessions/{id}")]

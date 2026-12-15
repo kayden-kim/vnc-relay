@@ -189,6 +189,7 @@ fn root_prefers_the_saved_language_and_offers_links_without_scripts() {
             json!({"value": true}),
         );
         browser.navigate(&site.url(""));
+        browser.assert_language_buttons();
         let text = browser.text();
         for expected in [
             "VNC Relay 도움말",
@@ -636,6 +637,23 @@ fn keyboard_reaches_every_control_with_a_ring_and_moves_between_chapters() {
         browser.press("/");
         browser.wait("document.activeElement?.id === 'help-search-input'");
         assert_eq!(
+            browser.eval(
+                "(() => {
+                    const rules = [
+                      ['.help-top button, .help-lang', '.nav-item'],
+                      ['.help-code-bar button, #help-search button', '.btn.btn-outline'],
+                      ['#help-search input', '.input']
+                    ];
+                    return rules.filter(([target, marker]) => {
+                      const controls = [...document.querySelectorAll(target)];
+                      return !controls.length || controls.some(e => !e.matches(marker) || e.style.length);
+                    });
+                })()",
+            ),
+            json!([]),
+            "help controls must use shared styles"
+        );
+        assert_eq!(
             browser.focus()["ring"],
             json!(true),
             "no focus ring on the search input"
@@ -822,6 +840,7 @@ fn missing_paths_show_the_styled_not_found_page_with_both_home_links() {
                     failed: resources.filter((r) => r.responseStatus !== 200).map((r) => r.name) }; })()",
             );
             assert_eq!(page["status"], json!(404), "{path}: status");
+            browser.assert_language_buttons();
             let text = page["text"].as_str().unwrap_or_default();
             for expected in [
                 "페이지를 찾을 수 없습니다",
@@ -1152,6 +1171,17 @@ impl HelpBrowser {
             }),
         );
         self.command("Input.dispatchKeyEvent", event("keyUp"));
+    }
+
+    fn assert_language_buttons(&mut self) {
+        assert_eq!(
+            self.eval(
+                "[...document.querySelectorAll('.help-choices a')].map(a =>
+                  a.matches('.btn.btn-outline') && !a.style.length ? a.lang : null)",
+            ),
+            json!(["ko", "en"]),
+            "both language links must use the shared button style"
+        );
     }
 
     /// Where focus is: its page area, whether a focus ring shows, and a name for messages.

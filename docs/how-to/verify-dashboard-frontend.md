@@ -84,7 +84,7 @@
 
    폭 매트릭스(1440·1280·1024·1023·768·390·320px)의 1440px 실행은 활성 세션·최근 종료 표의 카드 배치다. 헤드리스 Chromium의 화면 폭이 `--window-size`보다 약 22px 작기 때문이다. 두 표의 표 배치(화면 폭 1440px 이상)는 `operations_shows_the_session_tables_in_table_layout_in_browser`가 1600px에서 따로 확인한다.
 
-   실제 VNC Relay·CDP 수용 시험도 실행한다.
+   실제 VNC Relay·CDP 수용 시험도 실행한다. `dashboard_controls_use_shared_styles`는 실제 로그인부터 운영 현황, 세션 종료 확인, 설정 보기·편집, 최근 로그, 메트릭, 접속 출처까지 연다. 화면별 필수 요소와 버튼·선택·입력·탐색·대화상자·표의 공통 클래스와 인라인 스타일을 확인한다. 이 검사만 실행하려면 `cargo test --test dashboard_live dashboard_controls_use_shared_styles`를 쓴다.
 
    ```shell
    cargo test --test dashboard_live
@@ -121,7 +121,7 @@
 
    기대 결과: 페이지에 가로 스크롤이 없다. 화면 상태는 [화면 스펙 4절](../specs/dashboard.md#4-화면-상태와-갱신)의 SCR-001·SCR-002·SCR-003이다.
 
-3. 구현 스크린샷과 시안 스크린샷을 나란히 두고 차이를 적는다. 자동 픽셀 비교는 하지 않는다.
+3. [화면 구현 검사](set-up-and-verify.md#332-화면-구현-검사)의 조건을 맞춰 변경 전·후 구현을 나란히 본다. 새 화면과 의도한 변경은 채택된 시안과 대조한다. 차이와 기준 버전을 적는다. 자동 픽셀 비교는 하지 않는다.
 
    영향: 없음.
 

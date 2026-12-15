@@ -61,7 +61,7 @@
 | 화면이나 문구 바꾸기 | [공통 원칙](../AGENTS.md#공통-원칙)으로 문구와 화면 작업을 구분한다. 화면은 [디자인 목록](design/README.md)에서 [기존 디자인 선택](design/AGENTS.md#기존-디자인-선택)과 [시안 채택 범위](design/AGENTS.md#시안-채택-범위)를 확인한다. |
 | 환경 준비·빌드·실행 | [개발 환경과 검증](how-to/set-up-and-verify.md). Cargo 대상 디렉터리, WSL의 `CARGO_TARGET_DIR`, 의존성 캐시와 정리는 [생성 파일과 정리](how-to/set-up-and-verify.md#9-생성-파일과-정리)를 따른다. |
 | 변경 검증 | [변경 범위별 검사](how-to/set-up-and-verify.md#33-변경-범위별-검증)와 [전체 완료 검증](how-to/set-up-and-verify.md#34-전체-완료-검증)에서 필요한 명령을 고른다. [시나리오 보고서](conventions/testing.md#7-테스트와-스펙-시나리오-연결)와 [수동 확인 범위](how-to/set-up-and-verify.md#42-수동-근거-위치와-판정-범위)를 구분한다. |
-| 문서·디자인 검사 | [문서 검사](how-to/set-up-and-verify.md#331-문서-검사). 명령을 추가하거나 바꾸면 [공통 just 타깃](conventions/AGENTS.md#공통-just-타깃)을 확인한다. |
+| 문서·디자인 검사 | [문서 검사](how-to/set-up-and-verify.md#331-문서-검사)와 [화면 구현 검사](how-to/set-up-and-verify.md#332-화면-구현-검사). 명령을 추가하거나 바꾸면 [공통 just 타깃](conventions/AGENTS.md#공통-just-타깃)을 확인한다. |
 | 배포·운영 | [실행파일 묶음과 수동 운영](how-to/operate-relay.md) · [Windows 서비스 시험](how-to/set-up-and-verify.md#windows-서비스-시험) · [의존성 라이선스](how-to/check-dependency-licenses.md) · [라인 커버리지](how-to/measure-coverage.md) · [릴리스](how-to/release.md) |
 | 운영자 도움말 | [도움말 목록](help/README.md) · [작성 규칙](help/AGENTS.md) · [화면 스펙](specs/help-site.md) · [빌드와 게시](how-to/publish-help.md) · [공개 사이트](https://kayden-kim.github.io/vnc-relay/) |
 

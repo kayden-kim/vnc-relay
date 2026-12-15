@@ -12,7 +12,7 @@
 | 관련 아키텍처 문서 | [코드 지도](../architectures/code-map.md), [xtask 모듈 설계](../architectures/xtask.md) |
 | 관련 계약 | [관리 API 계약 1.11절](../contracts/management-api-v1.md) (정적 경로·비인증 범위·응답 헤더) |
 | 관련 ADR | 없음 |
-| 규칙 준수 확인 방법 | `cargo xtask tokens --check`, 제공 표 대조 테스트(`tests/dashboard_assets.rs`), 브라우저 테스트, [검증 how-to](../how-to/verify-dashboard-frontend.md)의 수동 검토. 변경 범위별 명령과 통과 조건은 [6절](#6-검증-명령과-통과-기준) |
+| 규칙 준수 확인 방법 | `just design-check`, `cargo xtask tokens --check`, 제공 표 대조 테스트(`tests/dashboard_assets.rs`), 브라우저 테스트, [검증 how-to](../how-to/verify-dashboard-frontend.md)의 수동 검토. 변경 범위별 명령과 통과 조건은 [6절](#6-검증-명령과-통과-기준) |
 
 이 문서가 다루는 항목은 다음과 같다.
 
@@ -113,7 +113,7 @@ web/dashboard/
 | --- | --- | --- | --- |
 | 공통 시각 값 | DESIGN.md의 YAML 머리말을 원본으로 쓰고, 생성된 토큰 CSS의 변수로 참조한다. | 같은 색·간격 값을 화면 CSS마다 따로 적는다. | 화면 CSS 검사(2.2절)와 `cargo xtask tokens --check` |
 | 생성된 스타일 | 원본을 고치고 `cargo xtask tokens`로 다시 쓴다. | 생성 파일을 손으로 고쳐 원본과 다르게 만든다. | `cargo xtask tokens --check`의 차이 출력 |
-| 공통 컴포넌트 | `app/components/`의 기존 컴포넌트와 변형을 먼저 쓴다. | 같은 용도의 컴포넌트를 화면마다 복제한다. | 호출 위치 검토와 미리보기 |
+| 공통 컴포넌트 | `app/components/`의 기존 컴포넌트와 변형을 먼저 쓴다. | 같은 용도의 컴포넌트를 화면마다 복제한다. | [실제 화면의 공통 요소 검사](../how-to/set-up-and-verify.md#332-화면-구현-검사)와 호출 위치 검토 |
 | 새 공통 스타일 | DESIGN.md에 사용 조건을 적은 뒤 변형을 추가한다. | 기존 변형을 설명 없이 덮어쓴다. | 문서와 미리보기 대조 |
 | 화면별 예외 | DESIGN.md의 [예외 절](../design/DESIGN.md#예외)에 범위와 근거를 연결한다. | 추적할 수 없는 개별 스타일을 쌓는다. | 예외 ID와 적용 범위 검토 |
 
@@ -156,6 +156,8 @@ web/dashboard/
 - 정의되지 않은 `var(--…)`
 
 `url(`이 필요한 `@font-face`는 생성 토큰 파일에만 있다. 화면 CSS에는 계속 `url(`을 쓰지 않는다.
+
+`just design-implementation`은 화면 CSS의 직접 지정 값과 공통 클래스·토큰 덮어쓰기를 추가로 검사한다. 검사할 경로와 공통 클래스는 [design-check.toml](../../design-check.toml)에 둔다. 새 화면 CSS나 공통 요소를 추가할 때 검사 대상도 함께 갱신한다. [구현 검사 절차](../how-to/set-up-and-verify.md#332-화면-구현-검사)에서 기존 선언과 승인 예외의 구분, 브라우저와 수동 확인의 경계를 확인한다.
 
 ### 2.3 로그인 화면의 공통 복사본
 
@@ -224,7 +226,7 @@ just design-catalog
 
 - HTML 시안은 디자인 기준과 화면 구성을 보여 주는 산출물이다([디자인 문서 작성 규칙](../design/AGENTS.md#html-시안)). 시안은 동작·상태·검증의 기준이 아니다([화면 스펙 서문](../specs/dashboard.md)).
 - 시안과 스펙 문장이 다르면 스펙 문장을 따른다.
-- 대조는 같은 화면 상태와 같은 폭에서 구현 스크린샷과 시안 스크린샷을 나란히 두고 한다. 자동 픽셀 비교는 쓰지 않는다. 비교 페이지를 사용하면 사용자가 차이를 판정한다. 에이전트의 대조는 사람의 비교 판정을 대신하지 않는다. 절차와 스크린샷 위치는 [검증 how-to 3.4절](../how-to/verify-dashboard-frontend.md#34-폭별-스크린샷과-시안-대조-수동), 결과를 남기는 곳과 허용한 차이는 [검증 how-to 4절](../how-to/verify-dashboard-frontend.md#4-검증)을 따른다.
+- 새 화면은 채택한 시안과, 기존 화면은 변경 전 구현과 같은 상태·폭에서 나란히 대조한다. 의도한 차이는 채택된 시안의 범위와도 맞아야 한다. 자동 픽셀 비교는 쓰지 않는다. 비교 페이지를 사용하면 사용자가 차이를 판정한다. 에이전트의 대조는 사람의 비교 판정을 대신하지 않는다. 절차와 스크린샷 위치는 [검증 how-to 3.4절](../how-to/verify-dashboard-frontend.md#34-폭별-스크린샷과-시안-대조-수동), 결과를 남기는 곳과 허용한 차이는 [검증 how-to 4절](../how-to/verify-dashboard-frontend.md#4-검증)을 따른다.
 - `docs/design/mockups/`의 기존 두 시안은 직접 작성한 독립 HTML이다. 스펙의 「HTML 시안 원본」을 `없음`으로 두며 `just design-mockups`로 다시 쓰지 않는다. 스펙의 한 화면·상태마다 대표 장면 하나에 `id`, `data-screen`, `data-state`를 붙인다. 같은 상태의 한국어·영어·세부 변형은 기존 `id`와 별도 목차를 유지한다. 기존 표시와 토큰 블록은 그대로 두고 추가 상태에만 기존 표식을 재사용한다.
 - 시안의 토큰 블록은 시작·끝 표식으로 감싸고, 생성 결과와 같아야 한다. `cargo xtask tokens --check`가 이 표식 사이를 대조한다. 시안은 저장소 안의 기존 글꼴 원본을 상대 경로로 읽는다. CDN이나 네트워크 요청은 필요하지 않다.
 
@@ -273,7 +275,7 @@ just design-catalog
 | 사용자 동작 | 브라우저 테스트와 `cargo xtask scenarios` | 시나리오의 모든 기대 결과를 확인해야 비부분 표식을 붙인다. 실제 VNC Relay 시험은 실제 로그인·조회·중계·종료 경로를 연결한다. 실패·지연·응답 유실은 시험용 전달 프록시로 만든다. 관리 세션 Si 만료는 실제 300초를 기다린다. 일반 데이터는 실제 VNC Relay 응답을 쓰며, 주입한 오류 응답을 제품에서 발생한 오류로 보고하지 않는다. 설정 화면 시험은 정상 화면 흐름에서 실제 VNC Relay가 만들 수 없는 계약 모양 4xx 응답도 주입할 수 있다. DASH-040의 PATCH 진단 코드와 DASH-043의 `409`·`403`이 해당한다. DASH-043은 같은 VNC Relay 인스턴스에 원시 요청을 보내 얻은 실제 본문을 재생한다. 주입 수를 기록하고 제품에서 발생한 증거로 세지 않는다. 정상 응답 본문은 바꾸지 않는다. 브라우저별 호환성과 사람의 접근성 확인은 DASH-015·DASH-023의 별도 확인 범위다 | [테스트 컨벤션 7절](testing.md#7-테스트와-스펙-시나리오-연결), `.work/reports/scenario-report.md` |
 | 시각 결과·접근성 | 폭별 스크린샷, 시안과 나란히 대조, 키보드·스크린 리더 수동 확인 | 스펙과 DESIGN.md 기준을 만족한다. 검토자가 기록한다 | [검증 how-to 3.4~3.7절](../how-to/verify-dashboard-frontend.md#34-폭별-스크린샷과-시안-대조-수동), 판정 주체와 미실행 범위는 [4절](../how-to/verify-dashboard-frontend.md#4-검증) |
 | 도움말 사이트 | `cargo xtask help-site`(mdBook 0.5.4, 환경 변수 `MDBOOK` 또는 `PATH`)와 브라우저 시험(`tests/help_site.rs`), 시안 대조 | 빌드·검사의 종료 코드 0. HELP-001~012·014~018 시험 통과. 시안과의 차이는 기준에 맞게 고치거나 기록한다 | [도움말 게시 how-to 3절](../how-to/publish-help.md#3-절차)·[4절](../how-to/publish-help.md#4-검증) |
-| 전체 완료 | [개발 환경·검증 how-to 3.4절](../how-to/set-up-and-verify.md)의 명령과 위 명령 | 모든 필수 검사가 종료 코드 0이다 | [개발 환경·검증 how-to](../how-to/set-up-and-verify.md) |
+| 전체 완료 | `just verify`와 변경 범위의 수동 확인 | 필수 자동 검사와 해당 화면·상태의 수동 대조를 모두 통과한다 | [화면 구현 검사](../how-to/set-up-and-verify.md#332-화면-구현-검사) |
 
 시행하지 않은 검사는 성공으로 표시하지 않는다. 미실행 사유와 영향을 검증 기록에 적는다.
 

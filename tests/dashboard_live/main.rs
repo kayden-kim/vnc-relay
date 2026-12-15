@@ -33,6 +33,11 @@ fn run(scenario: fn()) {
     scenario();
 }
 
+#[test]
+fn dashboard_controls_use_shared_styles() {
+    run(cross::controls_use_shared_styles);
+}
+
 /// spec: dashboard.md:DASH-001
 #[test]
 fn dashboard_001_real_overview_data_and_unavailable_values() {
