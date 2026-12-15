@@ -2,15 +2,11 @@
 
 VNC Relay가 운영자에게 내보내는 두 가지 정보의 교환 형식을 정한다. 하나는 JSON Lines 운영 로그이고, 다른 하나는 상태 리스너의 `/livez`·`/readyz` 응답이다. 로그 수집 도구와 상태 확인 도구가 이 문서의 표를 형식의 기준으로 쓴다. 외부 동작은 [운영 스펙](../specs/operations.md#35-운영-정보)이 소유하며, 이 문서는 그 동작을 바꾸지 않는다. 같은 상태 리스너의 `/metrics`는 [메트릭 계약](metrics-v1.md)이 정한다.
 
-현재 계약은 `ops-info` 2.3.0이다. 파일 이름의 v2는 major 버전을 뜻한다.
+파일 이름의 v2는 major 버전을 뜻한다. 현재 버전은 아래 표에 있다.
 
 | 항목 | 값 |
 | --- | --- |
-| 현재 이름과 버전 | `ops-info` 2.3.0. 출발지 IP 차단 목록의 거절·끊김 원인 값 `ip_denied`와 설정 오류 코드 `config_deny_overlaps_proxy`는 3절의 호환 추가 범위다. 2.2.0의 IP 정보 DB 사건(`ip_db_loaded`·경고 `ip_db_unavailable`)과 그 필드·원인 값, 2.1.0의 접속 ticket 사건·필드·원인 값·설정 경고도 같은 범위다. |
-| 2.0.0과 1.x의 차이 | `listener`는 소켓 단위이며 WS·WSS의 경로 판정 전 `role`은 생략한다. 필드 의미와 필수 여부가 다른 major 변경이다. 전달 주소·Mode II `server_transport`·새 거절 원인·v4 설정 키 이름을 포함한다. |
-| 1.x 버전 차이 | 1.1.0은 `startup_failed.reason`에 `runtime_unavailable`을 추가한다. 1.2.0은 `log_file_unavailable`, 로그 쓰기 실패 처리와 진단마다 한 줄인 `startup_failed`를 포함한다. 1.3.0은 `connection_aborted.stage=register`와 강제 정리 중 기존 `close_cause` 보존 규칙을 포함한다. 모두 호환 변경이다. |
-| 1.3.0의 호환 추가 범위 | 수락 소켓의 keepalive·`TCP_NODELAY` 설정 실패 기록, `admin_terminate.result=already_closed`, 관리자 E 만료의 `side`·계정 표기, `internal_error`, Windows 콘솔 창 닫기 조건, `log_reopen_failed`, 필수 리스너 장애 종료, `config_edited`·`config_edit_rejected`·`revision`·`reload_applied.trigger`, 재로드 대상 27개와 `allow_all_target.phase=reload`가 포함된다. |
-| Windows 서비스 종료·출력 | 서비스 중지 요청은 `shutdown_started(trigger=requested)`이며 G를 적용한다. 서비스 실행 중 시스템 종료 알림은 `requested`이며 G 없이 남은 세션을 강제 정리한다. 로그 출력은 파일만이다. 새 사건·필드·값은 없다. |
+| 현재 이름과 버전 | `ops-info` 2.3.0. 이전 버전과의 차이와 `server_starting.log_contract` 값은 [3절 버전 표](#3-호환성-규칙)에 있다. |
 | 상태 | Active |
 | 소유자 | vnc-relay 프로젝트 관리자 |
 | 만드는 쪽(Producer) | `vnc-relay` (`vnc-relay serve` 프로세스와 Windows 서비스로 실행한 `vnc-relay service run` 프로세스) |
@@ -447,18 +443,23 @@ Lm 상한에서 거절한 연결은 HTTP 응답을 받지 못하고 연결이 �
 - 소비자는 알 수 없는 필드를 무시해야 한다. 알 수 없는 `event` 줄은 버리지 않고 알 수 없는 사건으로 보존하거나 건너뛴다. 알 수 없는 `level`·`reason`·`close_cause`·`error_kind` 값도 오류로 처리하지 않는다.
 - 소비자는 `event`, `level`, 사건별 필수 필드로 분기해야 한다. `detail` 문자열로 분기하지 않는다.
 - 상태 도구는 HTTP 상태 코드로 생존·준비를 판정해야 한다. 200은 정상이고, 503은 준비 안 됨이다. 본문은 보조 정보다. 본문의 알 수 없는 `reason` 값을 오류로 처리하지 않는다.
-- 호환 변경: 사건 추가, 기존 사건에 선택 필드 추가, `reason`·`close_cause`·`error_kind`·`stage`·`result` 값 추가, 상태 응답 본문에 선택 필드 추가. 수락 소켓의 keepalive 설정 실패 기록, `already_closed`, 관리자 E 만료의 `side`·계정 표기, `internal_error`는 호환 변경이다.
+- 호환 변경: 사건 추가, 기존 사건에 선택 필드 추가, `reason`·`close_cause`·`error_kind`·`stage`·`result` 값 추가, 상태 응답 본문에 선택 필드 추가.
 - 호환성을 깨는 변경(Breaking change): 사건·필드 이름 변경이나 삭제, 필드 자료형·단위·의미 변경, 필수 필드 삭제, 기존 `reason`·`close_cause` 값의 삭제나 의미 변경, `ts` 형식 변경, 줄 구분·인코딩 변경, `level` 값의 의미 변경, 상태 엔드포인트의 경로·상태 코드·`/readyz` 준비 판정 의미 변경. 이런 변경은 새 major 버전(`ops-info` 2.0.0)과 함께 한다. 마이그레이션은 소비자를 새 형식에 먼저 맞춘 뒤 `vnc-relay`를 올리는 순서로 한다. 소비자는 `server_starting`의 `log_contract`로 버전을 구분한다. 롤백은 이전 버전의 `vnc-relay`를 다시 시작하는 것이다. 영속 상태가 없으므로(ADR-0003) 데이터 되돌림은 필요 없다. 마이그레이션·롤백 계획은 major 변경 때 별도로 작성한다.
+- 상태 리스너의 `/metrics`는 [메트릭 계약](metrics-v1.md)이 소유한다. 메트릭의 속성 값은 이 계약의 원인 값을 그대로 쓰므로, 원인 값의 이름을 바꾸는 major 변경은 메트릭 계약의 major 변경과 함께 한다.
 
-2.0.0은 `listener`의 의미와 허용 값을 바꾸고 WS·WSS의 수락 시점 필수 `role`을 없앤 major 변경이다. 전달 주소 필드, Mode II의 필수 `server_transport`와 새 거절 원인을 이 major에 함께 반영한다.
+소비자는 `server_starting.log_contract`(아래 표의 `ops-info/<버전>`)로 파서를 고른다. 호환 추가가 버전을 꼭 올려야 하는 것은 아니다. 1.3.0의 호환 추가는 버전을 유지했고, 2.x의 기능 추가는 minor를 올렸다.
 
-2.1.0의 접속 ticket 사건·선택 필드·원인 값·설정 경고는 호환 변경이다. 1.3.0의 호환 추가는 버전을 유지하지만 호환성 규칙이 버전 유지를 요구하지는 않는다. 접속 ticket 범위는 minor 버전 2.1.0이며 그때 `server_starting.log_contract`는 `ops-info/2.1.0`이었다. 소비자는 2.x의 알 수 없는 필드·사건·값 처리 규칙을 따른다.
-
-2.2.0의 IP 정보 DB 사건 `ip_db_loaded`·`ip_db_unavailable`, 필드 `database_type`·`build_time`, `ip_db_unavailable`의 원인 값은 호환 변경이다. `reload_change_detected`의 감지 대상에 IP 정보 DB 파일이 더해졌으며 필드는 같다. WSS의 TLS 단계 `connection_rejected`에 선택 필드 `conn_id`를 쓰기 시작한 것도 호환 변경이다. `server_starting.log_contract`는 `ops-info/2.2.0`이다.
-
-2.3.0의 `ip_denied` 값은 호환 변경이다. 이 값은 `connection_rejected.reason`(`stage`는 `accept`·`upgrade`·`register`), `waiting_removed.reason`, `session_closed.close_cause`에 더해진다. 설정 오류 코드 `config_deny_overlaps_proxy`는 `startup_failed`·`reload_rejected`의 `reason`에 더해지며, `relay.deny.sources` 키는 `reload_applied.applied`와 `config_edited.config_keys`의 허용 값에 더해진다. `server_starting.log_contract`는 `ops-info/2.3.0`이다.
-
-상태 리스너의 `/metrics`는 [메트릭 계약](metrics-v1.md)이 소유하며 기본으로 꺼져 있다. 이 경로를 더해도 로그 형식과 `/livez`·`/readyz`의 경로·상태 코드·본문은 바뀌지 않는다. 그래서 메트릭을 더할 때 이 계약은 2.1.0을 유지했고 `log_contract`도 바꾸지 않았다. 메트릭의 속성 값은 이 계약의 원인 값을 그대로 쓰므로, 원인 값의 이름을 바꾸는 major 변경은 메트릭 계약의 major 변경과 함께 한다.
+| 버전 | 바뀐 점 | 같은 기능으로 바뀐 다른 계약·결정 |
+| --- | --- | --- |
+| 1.1.0 | `startup_failed.reason`에 `runtime_unavailable` | 없음 |
+| 1.2.0 | `log_file_unavailable`, 로그 쓰기 실패 처리, 진단마다 한 줄인 `startup_failed` | 없음 |
+| 1.3.0 | `connection_aborted.stage=register`와 강제 정리 중 기존 `close_cause` 보존 규칙. 버전을 유지한 호환 추가: 수락 소켓의 keepalive·`TCP_NODELAY` 설정 실패 기록, `admin_terminate.result=already_closed`, 관리자 E 만료의 `side`·계정 표기, `internal_error`, Windows 콘솔 창 닫기 조건, `log_reopen_failed`, 필수 리스너 장애 종료, `config_edited`·`config_edit_rejected`·`revision`·`reload_applied.trigger`, 재로드 대상 27개와 `allow_all_target.phase=reload` | 없음 |
+| 2.0.0(major) | `listener`는 소켓 단위가 되고 허용 값이 바뀌었다. WS·WSS의 수락 시점 필수 `role`을 없앴다. 전달 주소 필드, Mode II의 필수 `server_transport`, 새 거절 원인, v4 설정 키 이름을 함께 반영했다. 이전 방법은 아래 마이그레이션 표 | 설정 4.0.0, [ADR-0008](../decisions/ADR-0008-shared-ws-listener-path-roles.md) |
+| 2.1.0 | 접속 ticket 사건·선택 필드·원인 값·설정 경고 | 설정 4.1.0, WebSocket 중계 2.1.0, CLI 1.7.0, 관리 API 1.1.0, [ADR-0009](../decisions/ADR-0009-optional-relay-access-ticket.md) |
+| 2.1.0 유지 | 메트릭: `/metrics`는 기본으로 꺼져 있고, 로그 형식과 `/livez`·`/readyz`의 경로·상태 코드·본문은 바뀌지 않아 `log_contract`도 그대로다 | 메트릭 1.0.0, 설정 4.2.0, 관리 API 1.2.0, [ADR-0011](../decisions/ADR-0011-pull-metrics-on-status-listener.md) |
+| 2.1.0 유지 | Windows 서비스: 서비스 중지 요청은 `shutdown_started(trigger=requested)`이며 G를 적용한다. 서비스 실행 중 시스템 종료 알림은 `requested`이며 G 없이 남은 세션을 강제 정리한다(1.5절). 로그 출력은 파일만이다. 새 사건·필드·값은 없다 | CLI 1.8.0, [ADR-0010](../decisions/ADR-0010-windows-service-and-tray.md) |
+| 2.2.0 | IP 정보 DB 사건 `ip_db_loaded`·`ip_db_unavailable`, 필드 `database_type`·`build_time`, `ip_db_unavailable`의 원인 값. `reload_change_detected`의 감지 대상에 IP 정보 DB 파일(필드는 같다). WSS의 TLS 단계 `connection_rejected`의 선택 필드 `conn_id` | 설정 4.3.0, 관리 API 1.4.0, [ADR-0012](../decisions/ADR-0012-local-ip-info-databases.md) |
+| 2.3.0 | `ip_denied`를 `connection_rejected.reason`(`stage`는 `accept`·`upgrade`·`register`), `waiting_removed.reason`, `session_closed.close_cause`에 추가. 설정 오류 코드 `config_deny_overlaps_proxy`를 `startup_failed`·`reload_rejected`의 `reason`에, `relay.deny.sources` 키를 `reload_applied.applied`와 `config_edited.config_keys`의 허용 값에 추가 | 설정 4.4.0, 메트릭 1.2.0, WebSocket 중계 2.2.0, 관리 API 1.5.0, [ADR-0013](../decisions/ADR-0013-relay-source-deny-list.md) |
 
 ### 로그 소비자 마이그레이션
 
@@ -564,7 +565,14 @@ Producer 계약 테스트는 다음 위치에서 관리한다. 현재 시나리�
 | 출발지 IP 차단 목록의 거절·끊김 사건과 원인 | `tests/serve.rs`, `tests/reload.rs`, `crates/adapters/tests/ops_info_contract.rs` |
 | 로그인·관리자 종료·정상 종료·리스너 장애 | `tests/management_session.rs`, `tests/management_terminate.rs`, `tests/unix_shutdown.rs`, `tests/windows_console.rs`, `src/serve/listener_tests.rs` |
 
-외부 수집 도구·상태 확인 도구는 저장소에 없으므로 Consumer 시험은 해당 없음이다. 3절은 외부 소비자를 위한 지침이다. Windows 트레이 앱의 `/readyz` 소비 동작은 [트레이 앱 스펙](../specs/windows-tray.md)의 수용 테스트를 따른다.
+지원 조합별 근거는 다음과 같다.
+
+| 지원 조합 | 주체·테스트 위치 | 확인할 계약 규칙 | 검증 근거 |
+| --- | --- | --- | --- |
+| `vnc-relay`(`log_contract = ops-info/2.3.0`) ↔ 2.x 규칙을 따르는 외부 로그 수집·상태 확인 도구 | Producer: 위 표의 시험 | 1·2절 | Producer 결과는 시나리오 보고서와 CI. 외부 수집 도구·상태 확인 도구는 저장소에 없으므로 Consumer 시험은 해당 없음이다. 3절은 외부 소비자를 위한 지침이다 |
+| 같은 릴리스의 상태 리스너 ↔ Windows 트레이 앱(`/readyz`만) | [트레이 앱 스펙](../specs/windows-tray.md)의 수용 테스트 | 1.12절 | 시나리오 보고서. 실제 503 표시 등 수동 결과와 미실행 분기는 [개발 환경·검증 how-to 4절](../how-to/set-up-and-verify.md#4-검증)에 있다 |
+| 같은 릴리스의 로그 ↔ 관리 API 최근 로그·내장 대시보드 | [관리 API 계약 5절](management-api-v1.md#5-예제와-계약-테스트) | 1.2~1.6절 | 시나리오 보고서와 CI |
+| 1.x 로그 소비자 → 2.x Producer 이전 | 3절 마이그레이션 표 | 3절 | 이전 소비자와의 조합 시험은 없다. 소비자는 `log_contract`로 1.x와 2.x를 구분해야 한다 |
 
 `waiting_expired`의 W 만료를 직접 검증하는 독립 스펙 시나리오는 없다. 이 계약의 사건 정의는 그대로 적용한다. 로그 형식 단위 시험의 통과는 실제 접속·매칭·자원 회수나 OS 신호를 검증했다는 뜻이 아니다.
 
@@ -577,7 +585,7 @@ Producer 계약 테스트는 다음 위치에서 관리한다. 현재 시나리�
 | 2026-11-05, 제품 수명·리스너·중계 구성요소를 조립한 임시 `listener_smoke` 실행파일 | Windows x64, Linux(WSL) | 임시 `crates/adapters/examples/listener_smoke.rs`를 `cargo run -p vnc-relay-adapters --example listener_smoke`로 실행하고 제거했다. 비수신 소켓(Windows)과 바인드한 리스너의 안전한 shutdown(Linux)으로 실제 수락 오류를 발생시켰다. | Windows OS 오류 10022, Linux OS 오류 22가 감독자에게 전달됐다. `shutdown_started(error,fatal_error,G=2,active=1)` 뒤 `/readyz` 503 `{"reason":"listener_failed","status":"not_ready"}`와 `/livez` 200을 확인했다. 실제 5바이트 `smoke`가 중계됐다. 강제 정리·`session_closed(server_shutdown)`·`server_stopped`를 확인했고 최종 L=0·Lm=0이었다. 제품 바이너리 소켓의 외부 손상이나 CLI stderr 진단의 증거는 아니다. |
 | 2026-11-02, `bf27d30`의 끊긴 연결 조건 | Ubuntu 24.04 LTS x64(WSL2), nftables v1.0.9 | 응답을 DROP하는 조건과 같은 조건의 커널 탐침에서 실제 소켓 오류를 관찰했다. | 실제 오류는 `ETIMEDOUT`(`Connection timed out`)이었다. `EHOSTUNREACH`·`ENETUNREACH`는 실제 오류로 관찰하지 않았다. 자동 시험의 통과 결과와는 구분한다. |
 
-release 실행파일의 로그 파일 이름 변경·회전 수동 기록은 [CLI 계약 실행 기록](cli-v1.md#계약-테스트-실행-기록)을 따른다.
+release 실행파일의 로그 파일 이름 변경·회전 수동 기록은 [수동 운영 안내 4절](../how-to/operate-relay.md#4-검증)을 따른다.
 
 ## 6. 초안을 확정하기 전에 해결할 사항
 

@@ -7,7 +7,7 @@ Windows 11 x64와 Ubuntu 24.04 LTS x64용 배포 묶음을 만들고, 버전 태
 | 대상 독자 | 릴리스 담당자 |
 | 검증 상태 | Verified — 두 OS Release 묶음의 해시·내용·버전은 4절의 수동 기록으로 확인했다. 로컬 묶음 생성과 CI의 현재 결과는 3.1·3.2절로 확인한다. 6절 롤백은 미실행이다. |
 | 검증 환경·버전 | Windows 11 10.0.26300 x64(PowerShell 7.6.10, Python 3), WSL2 Ubuntu 24.04.4 LTS x64(GNU coreutils `sha256sum` 9.4), Rust 1.99.1, GitHub Actions 호스팅 러너 `windows-2025`·`ubuntu-24.04` |
-| 최종 검증일 | 2026-11-27 |
+| 최종 검증일 | 2026-11-30 — [두 OS의 Release 묶음](#4-검증) |
 | 관련 기준 문서 | [PRD 확정 기준](../requirements/PRD.md#확정-기준)의 "배포 산출물"·"버전 규칙" 행, [수동 운영 안내 3.1절](operate-relay.md#31-release-빌드와-묶음), [xtask 모듈 설계](../architectures/xtask.md), [개발 환경·검증 how-to](set-up-and-verify.md) |
 
 ## 1. 대상과 영향
@@ -160,13 +160,13 @@ Windows 11 x64와 Ubuntu 24.04 LTS x64용 배포 묶음을 만들고, 버전 태
 
 [검증 기록](../AGENTS.md#검증-기록)에 따라 실제 결과와 성공 조건을 대조한다.
 
-빌드·시험·CI의 현재 결과는 3.1·3.2절과 `cargo xtask scenarios`가 만드는 `scenario-report.md`로 확인한다. 다음 표는 Release 묶음을 직접 내려받아 확인한 최신 수동 기록이다.
+릴리스마다 3.3절의 기대 결과(전체 완료 검증·`ci`·`release` 작업·`gh release view`)를 확인한다. 빌드·시험·CI의 결과는 3.1·3.2절의 출력, `cargo xtask scenarios`가 만드는 `scenario-report.md`, GitHub Actions 실행 결과에서 확인한다. 다음 표는 `Verified` 상태의 근거로, Release 묶음을 직접 내려받아 확인한 최신 수동 기록이다.
 
 | 대상·날짜 | 환경·방법 | 실제 결과 |
 | --- | --- | --- |
 | Release `v2026.11.12`, 커밋 `c72688e`, 2026-11-30 | [Release](https://github.com/kayden-kim/vnc-relay/releases/tag/v2026.11.12)에서 두 묶음과 `.sha256` 두 개를 받았다. SHA-256·파일 구성·Linux 권한과 소유자·두 OS의 `--version`을 확인했다. `docs/` 파일은 태그의 `git archive` 결과와 대조했다. | 통과. Linux SHA-256 `b899e172a80df31fce6a03ee87a6c26b2b341924529a79e3e8cc3f5f01b8f172`, Windows `d2dac12a9ff385a375113c6a31b618060bc654d699efe7ed81729b7913669504`가 각 `.sha256`과 일치했다. Linux 소유자는 `0/0`이고, 실행파일과 디렉터리는 `0755`, 일반 파일은 `0644`였다. 두 묶음의 `docs/` 파일은 각각 157개다. 줄 끝을 맞춘 뒤 태그 내용과 모두 일치했다. 두 실행파일은 `vnc-relay 2026.11.12`를 출력했다. |
 
-`c72688e`에서 Windows와 WSL Ubuntu의 `cargo xtask gate`가 각각 55분 25초와 49분 37초에 통과했다. 두 실행 모두 [개발 환경·검증 안내](set-up-and-verify.md#3-절차)의 10분 중단 기준을 적용하지 않았다. `cargo xtask coverage`도 두 OS에서 통과했다. 라인 커버리지는 Windows 92.2%, Ubuntu 96.4%다. [main CI](https://github.com/kayden-kim/vnc-relay/actions/runs/46284322251), [도움말 게시](https://github.com/kayden-kim/vnc-relay/actions/runs/46284322173), [태그 CI와 릴리스 게시](https://github.com/kayden-kim/vnc-relay/actions/runs/46285223550)도 통과했다.
+같은 릴리스 커밋 `c72688e`에서 Windows와 WSL Ubuntu의 `cargo xtask gate`가 통과했다. 각각 약 55분·50분 걸려 [개발 환경·검증 안내](set-up-and-verify.md#3-절차)의 10분 중단 기준은 적용하지 않았다. `cargo xtask coverage`도 두 OS에서 통과했다. 라인 커버리지는 Windows 92.2%, Ubuntu 96.4%다. [main CI](https://github.com/kayden-kim/vnc-relay/actions/runs/46284322251), [도움말 게시](https://github.com/kayden-kim/vnc-relay/actions/runs/46284322173), [태그 CI와 릴리스 게시](https://github.com/kayden-kim/vnc-relay/actions/runs/46285223550)도 통과했다.
 
 Windows에서는 PowerShell 7의 `Get-FileHash`나 `certutil -hashfile <파일> SHA256`으로 해시를 확인하기를 권장한다. Git Bash의 `sha256sum 0.8.0`은 CR 바이트가 든 해시 파일을 `-c`로 확인할 때 실제 해시가 같아도 `FAILED`로 보고할 수 있다. Ubuntu의 GNU coreutils `sha256sum`을 쓰거나 해시 값을 직접 비교한다.
 

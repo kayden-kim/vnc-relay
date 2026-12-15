@@ -65,8 +65,7 @@
 
 ### 후속 작업
 
-- `crates/adapters/src/websocket_stream/`에 자체 스트리밍 코덱 및 `RelayStream` 어댑터를 구현한다.
-- WS-007~WS-011, WS-018, WS-019에 대한 단위·통합 테스트를 작성한다.
+자체 코덱과 `RelayStream`의 처리 순서는 [WebSocket 스트림 어댑터 설계](../architectures/websocket-stream.md)를 따른다. WS-007~011·018·019의 단위·통합 시험 결과는 [시나리오 보고서](../conventions/testing.md#7-테스트와-스펙-시나리오-연결)에서 확인한다.
 
 ## 7. 검증
 
@@ -74,7 +73,7 @@
 | --- | --- | --- | --- |
 | 요인 1: B보다 큰 단일 프레임을 B 안에서 스트리밍한다 | 단위 테스트 | 방향별 보유 페이로드 합계 ≤ B, 프레임 전달 성공 | [WS-011](../specs/websocket.md#7-수용-테스트) |
 | 요인 2: 분할 프레임 누적 M 초과 시 1009로 닫는다 | 단위 테스트 | M 크기는 허용, M+1은 1009 Close | [WS-010](../specs/websocket.md#7-수용-테스트) |
-| 요인 3: 새 의존성을 추가하지 않는다 | `cargo tree`, `cargo deny` | 잠금 의존성 외 추가 없음, 라이선스 통과 | 작업 3.3 검증 |
+| 요인 3: 새 의존성을 추가하지 않는다 | `cargo tree`, `cargo deny` | 잠금 의존성 외 추가 없음, 라이선스 통과 | [결정 당시 검증 항목](https://github.com/kayden-kim/vnc-relay/blob/b09f196d17e33a5a825503ad7ccf5b04845c6954/docs/decisions/ADR-0005-in-house-ws-streaming-frame-codec.md#7-검증). 재검사 방법은 [의존성 라이선스 검사](../how-to/check-dependency-licenses.md) 참조 |
 
 ## 8. 재검토 조건
 

@@ -6,9 +6,8 @@
 
 | 항목 | 값 |
 | --- | --- |
-| 이름과 버전 | `vnc-relay-config` 4.4.0. 출발지 IP 차단 목록을 담는 선택 표 `[relay.deny]`와 키 `sources`, 차단 항목과 신뢰 프록시 항목의 겹침 검사(1.6절), 재로드·편집 대상 키 추가(1.8절)를 더한 호환 변경이다. |
+| 이름과 버전 | `vnc-relay-config` 4.4.0. 이전 버전과의 차이는 [3절 버전 표](#3-호환성-규칙)에 있다. |
 | 상태 | Active |
-| 이전 버전 이력 | 4.3.0: 국가·ASN 조회용 IP 정보 DB 파일 경로를 담는 선택 표 `[ip_info]`와 그 파일 형식(1.12절) 추가. 호환 변경이다. 4.2.0: 기본으로 꺼진 `[metrics] enabled` 선택 키 추가. 호환 변경이다. 4.1.0: 기본으로 꺼진 역할별 접속 ticket 표와 공개 키 파일 형식, 재로드·편집 구분 추가. 호환 변경이다. 4.0.0: WS·WSS 리스너 표와 역할 표 분리, 서버 역할·신뢰 프록시·최근 로그 보관과 재로드·편집 구분 추가. 호환성을 깨는 변경이다. 3.0.0: 재로드 대상 8개에서 27개로 확대, `management.config_edit`와 관리 API 파일 쓰기 추가. 2.0.0: `limits.initial_message_bytes`(I)와 관계 I ≤ B 삭제. B와 M 사이에는 대소 제약이 없다. 1.1.0: `log_file_unavailable` 추가. 1.2.0: 관리 TLS·첫 요청 머리 읽기에 U 적용, 감시 대상 명확화. |
 | 소유자 | vnc-relay 프로젝트 관리자 |
 | 만드는 쪽(Producer) | 운영자(설정 파일 작성자), 편집 기능을 켰을 때의 관리 API |
 | 사용하는 쪽(Consumer) | `vnc-relay serve`(시작 검증·자동 재로드·관리 API 편집 적용). Windows의 `vnc-relay service run`도 `serve`와 같이 읽고, `vnc-relay service install`은 등록 전에 같은 검증을 한다([CLI 계약 1.9절](cli-v1.md#19-windows-서비스-실행)). `vnc-relay admin` 하위 명령은 `[admin]` 테이블만 읽는다. Windows 트레이 앱은 `management.listen`·`management.cert_file`·`status.listen`·`log.output`만 쓴다([Windows 트레이 앱 스펙](../specs/windows-tray.md)). |
@@ -536,9 +535,21 @@ UTF-8이 아닌 파일도 `config_file_unreadable` 진단에 해당한다. 관�
 ## 3. 호환성 규칙
 
 - VNC Relay는 알 수 없는 테이블·키를 `config_unknown_key` 오류로 거절해야 한다. 허용 형식 밖의 값(예: 허용하지 않는 Origin 스킴)은 해당 값의 오류 코드(`config_origin_invalid` 등)로 거절해야 한다. 무시하거나 경고만 하지 않는다.
-- 호환 변경(minor 올림): 기본값이 있고 생략해도 기존 동작이 같은 새 선택 키 추가, 유효 범위 넓힘, 오류 메시지 문구 변경. 새 키를 쓴 파일은 그 키를 모르는 이전 VNC Relay가 거절한다. 그래서 새 키를 쓰려면 VNC Relay를 먼저 올린다. 4.1.0의 `[relay.ticket.*]` 표는 이 범위다. 이 표를 쓴 파일은 4.0.0 VNC Relay가 `config_unknown_key`로 거절하므로, 실행파일을 되돌리기 전에 표를 지운다. 4.2.0의 `[metrics]` 표도 이 범위다. 이 표를 쓴 파일은 4.1.0 이하 VNC Relay가 `config_unknown_key`로 거절하므로, 되돌리기 전에 표를 지운다. 4.3.0의 `[ip_info]` 표도 이 범위다. 이 표를 쓴 파일은 4.2.0 이하 VNC Relay가 `config_unknown_key`로 거절하므로, 되돌리기 전에 표를 지운다. DB 파일은 남겨도 된다. 4.4.0의 `[relay.deny]` 표도 이 범위다. 이 표를 쓴 파일은 4.3.0 이하 VNC Relay가 `config_unknown_key`로 거절하므로, 되돌리기 전에 표를 지운다. 표를 지우면 그 차단도 없어진다.
+- 호환 변경(minor 올림): 기본값이 있고 생략해도 기존 동작이 같은 새 선택 키 추가, 유효 범위 넓힘, 오류 메시지 문구 변경. 새 키를 쓴 파일은 그 키를 모르는 이전 VNC Relay가 `config_unknown_key`로 거절한다. 그래서 새 키를 쓰려면 VNC Relay를 먼저 올리고, 실행파일을 되돌리기 전에는 그 버전이 더한 표를 지운다. 버전마다 지울 표는 아래 버전 표에 있다.
 - 호환성을 깨는 변경(새 major 버전): 키 이름·자료형·단위 변경이나 삭제, 필수 키 추가, 기본값 변경, 유효 범위 좁힘, 재로드 구분 변경, 항목 문법 변경, 보안 검사 완화. major를 올리고 마이그레이션(이전 파일을 새 형식으로 바꾸는 방법)과 롤백(새 형식 파일을 이전 VNC Relay로 되돌리는 방법) 계획을 함께 작성한다. 2.0.0의 계획은 3.1절, 3.0.0은 3.2절, 4.0.0은 3.3절에 있다.
 - 모든 값의 의미는 키 표에 있다. 키 순서와 주석은 의미가 없다.
+
+| 버전 | 바뀐 점 | 이전 VNC Relay로 되돌릴 때 | 같은 기능으로 바뀐 다른 계약·결정 |
+| --- | --- | --- | --- |
+| 1.1.0 | `log_file_unavailable` 추가 | 해당 없음 | 없음 |
+| 1.2.0 | 관리 TLS·첫 요청 머리 읽기에 U 적용, 감시 대상 명확화 | 해당 없음 | 없음 |
+| 2.0.0(major) | `limits.initial_message_bytes`(I)와 관계 I ≤ B 삭제. B와 M 사이에는 대소 제약이 없다 | 3.1절 | 없음 |
+| 3.0.0(major) | 재로드 대상 8개에서 27개로 확대, `management.config_edit`와 관리 API 파일 쓰기 추가 | 3.2절 | 관리 API의 설정 보기·편집(1.1.0 범위), [ADR-0006](../decisions/ADR-0006-config-edit-through-file.md) |
+| 4.0.0(major) | WS·WSS 리스너 표와 역할 표 분리, 서버 역할·신뢰 프록시·최근 로그 보관과 재로드·편집 구분 추가 | 3.3절 | 운영 정보 2.0.0([3절](ops-info-v2.md#로그-소비자-마이그레이션)), [ADR-0008](../decisions/ADR-0008-shared-ws-listener-path-roles.md) |
+| 4.1.0 | 기본으로 꺼진 역할별 접속 ticket 표 `[relay.ticket.*]`와 공개 키 파일 형식(1.11절), 재로드·편집 구분 | 4.0.0 VNC Relay 전에 `[relay.ticket.*]`를 지운다 | WebSocket 중계 2.1.0, 운영 정보 2.1.0, CLI 1.7.0, 관리 API 1.1.0, [ADR-0009](../decisions/ADR-0009-optional-relay-access-ticket.md) |
+| 4.2.0 | 기본으로 꺼진 `[metrics] enabled` | 4.1.0 이하 VNC Relay 전에 `[metrics]`를 지운다 | 관리 API 1.2.0, 메트릭 1.0.0. 운영 정보는 2.1.0 유지. [ADR-0011](../decisions/ADR-0011-pull-metrics-on-status-listener.md) |
+| 4.3.0 | 국가·ASN 조회용 IP 정보 DB 파일 경로를 담는 `[ip_info]`와 그 파일 형식(1.12절) | 4.2.0 이하 VNC Relay 전에 `[ip_info]`를 지운다. DB 파일은 남겨도 된다 | 관리 API 1.4.0, 운영 정보 2.2.0, [ADR-0012](../decisions/ADR-0012-local-ip-info-databases.md) |
+| 4.4.0 | 출발지 IP 차단 목록 `[relay.deny]`와 키 `sources`, 신뢰 프록시 항목과의 겹침 검사(1.6절), 재로드·편집 대상 추가(1.8절) | 4.3.0 이하 VNC Relay 전에 `[relay.deny]`를 지운다. 지우면 그 차단도 없어진다 | WebSocket 중계 2.2.0, 운영 정보 2.3.0, 메트릭 1.2.0, 관리 API 1.5.0, [ADR-0013](../decisions/ADR-0013-relay-source-deny-list.md) |
 
 ### 3.1 v1 파일을 v2로 옮기기
 
@@ -695,6 +706,17 @@ sources = ["198.51.100.7", "203.0.113.64/26", "2001:db8:bad::/48"]
 ```
 
 설정 로더의 시험은 `crates/adapters/tests/config_contract.rs`와 domain 단위 시험에 있다. 현재 자동 시험 결과는 `cargo xtask scenarios`가 만드는 `scenario-report.md`와 CI에서 확인한다. 실행 방법과 판정 기준은 [테스트 규칙](../conventions/testing.md)을 따른다.
+
+지원 조합별 근거는 다음과 같다. 자동 시험은 모두 현재 작업 트리의 실행파일과 로더를 쓴다.
+
+| 지원 조합 | 주체·테스트 위치 | 확인할 계약 규칙 | 검증 근거 |
+| --- | --- | --- | --- |
+| 운영자가 쓴 4.4.0 파일 ↔ 같은 릴리스의 `serve`·`service run`, Windows 11 x64·Ubuntu 24.04 LTS x64 | Consumer: `crates/adapters/tests/config_contract.rs`, domain 단위 시험, `tests/serve.rs`, `tests/reload.rs` | 1·2절 | 각 OS의 시나리오 보고서와 CI |
+| 관리 API 편집(Producer) ↔ 같은 실행파일의 재로드(Consumer) | 아래 "확대 재로드·설정 편집"·"v4 재로드·편집" 계약 시험 | 1.8·1.10절 | 시나리오 보고서와 CI |
+| 배포 예시 [`examples/relay.toml`](../../examples/relay.toml) ↔ 같은 릴리스 실행파일 | `tests/distribution.rs`, `tests/windows_console.rs` | 1.2절, 5절 예시 규칙 | 시나리오 보고서와 CI. release 묶음은 [수동 운영 안내 4절](../how-to/operate-relay.md#4-검증) |
+| v3 파일 → 4.x VNC Relay 이관과 v4 → v3 롤백(3.3절) | 아래 "v3 마이그레이션·롤백" 계약 시험(현재 실행파일이 v3 표를 거절하는지와 대응표로 옮긴 파일의 동작) | 3.3절 | 자동 결과는 시나리오 보고서. Windows의 실제 이관은 [수동 운영 안내 4절](../how-to/operate-relay.md#4-검증)에 있다. 관리 재로그인, 실제 v3 실행파일로의 롤백, Ubuntu 이관은 미실행이다. 따라서 롤백 조합은 3.3절 규칙으로만 뒷받침된다 |
+| 4.1.0~4.4.0 표를 쓴 파일 ↔ 그 표를 모르는 이전 4.x VNC Relay | 이전 릴리스 실행파일을 쓰는 시험은 저장소에 없다 | 3절 버전 표 | 미실행. 시험은 현재 실행파일만 쓰기 때문이다. 되돌릴 때는 버전 표대로 표를 지워야 하며, 남기면 이전 VNC Relay가 `config_unknown_key`로 시작하지 않는다 |
+| Windows 트레이 앱이 읽는 네 키 | [Windows 트레이 앱 스펙](../specs/windows-tray.md)의 수용 테스트 | 사용하는 쪽 행 | 시나리오 보고서. 수동 결과는 [개발 환경·검증 how-to 4절](../how-to/set-up-and-verify.md#4-검증) |
 
 | 주체·테스트 위치 | 확인할 계약 규칙 |
 | --- | --- |

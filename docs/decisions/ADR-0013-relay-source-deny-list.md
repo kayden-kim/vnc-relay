@@ -7,7 +7,7 @@
 | 결정자 | 프로젝트 소유자(사용자) |
 | 관련 요구사항 | [PRD 확정 기준](../requirements/PRD.md#확정-기준)의 "출발지 IP 차단 목록"·"출발지 IP 허용 목록 규칙" 행, [FR-01](../requirements/PRD.md#fr-01-tcp-접속과-프로토콜-처리), [FR-05](../requirements/PRD.md#fr-05-wswss-프록시), [FR-06](../requirements/PRD.md#fr-06-관리-api와-대시보드), [FR-07](../requirements/PRD.md#fr-07-설정과-프로세스-수명), [7절 보안 및 신뢰 경계](../requirements/PRD.md#7-보안-및-신뢰-경계), [AC-66~68](../requirements/PRD.md#10-검증-및-수용-기준) |
 | 관련 스펙·계약 | [운영 스펙](../specs/operations.md#7-수용-테스트) OPS-100~101, [중계와 매칭 스펙](../specs/relay.md#7-수용-테스트) RLY-033~034, [WS·WSS 전송 스펙](../specs/websocket.md#7-수용-테스트) WS-047~048, [관리 스펙](../specs/management.md#7-수용-테스트) MGT-065~066, [화면 스펙](../specs/dashboard.md#7-수용-테스트) DASH-089~091, [설정 계약](../contracts/config-v4.md), [운영 정보 계약](../contracts/ops-info-v2.md), [메트릭 계약](../contracts/metrics-v1.md), [WebSocket 중계 계약](../contracts/websocket-relay-v2.md), [관리 API 계약](../contracts/management-api-v1.md) |
-| 관련 아키텍처 문서 | 없음 |
+| 관련 아키텍처 문서 | [중계 수명](../architectures/relay-session.md), [설정 보기·편집](../architectures/config-edit.md), [대시보드 운영 현황](../architectures/dashboard-operations-overview.md) |
 | 이 ADR이 대체하는 이전 ADR | [ADR-0002](ADR-0002-source-ip-allowlist.md) |
 | 이 ADR을 대체한 새 ADR | 없음 |
 
@@ -91,14 +91,13 @@
 
 ### 후속 작업
 
-- 설정 계약 4.4.0, 운영 정보 계약 2.3.0, 메트릭 계약 1.2.0, WebSocket 중계 계약 2.2.0, 관리 API 계약 1.5.0에 차단 목록의 키·원인 값·close 코드·응답 필드를 반영한다.
-- PRD AC-66~68과 각 스펙 시나리오를 구현·테스트에 연결한다.
-- 도움말과 운영 how-to에 차단 목록과 허용 목록의 `[]` 차이를 싣는다.
-- 대시보드 SCR-004·005·008의 차단 화면은 화면 스펙을 따라 구현한다.
+차단 목록의 키·원인 값·close 코드·응답 필드를 처음 지원한 계약은 설정 4.4.0, 운영 정보 2.3.0, 메트릭 1.2.0, WebSocket 중계 2.2.0, 관리 API 1.5.0이다. 빈 목록 `[]`의 효과는 [허용 목록](../help/ko/src/configure.md#출발지-ip-허용-목록)과 [차단 목록](../help/ko/src/configure.md#출발지-ip-차단-목록)에서 다르다. SCR-004·005·008의 차단 화면은 [시안 채택 근거](../design/README.md#이전-채택-이력)를 따른다.
 
 ## 7. 검증
 
-| 가설·결정 요인 | 검증 방법 | 합격 기준 | 증거 |
+결정 당시 아래 네 항목은 미실행이었다. [AC-66~68](../requirements/PRD.md#10-검증-및-수용-기준)의 대상 버전별 결과는 [시나리오 보고서](../conventions/testing.md#7-테스트와-스펙-시나리오-연결)와 [대시보드 대조 기록](../how-to/verify-dashboard-frontend.md#41-시각-대조-기록)에서 확인한다.
+
+| 가설·결정 요인 | 검증 방법 | 합격 기준 | 결정 당시 상태 |
 | --- | --- | --- | --- |
 | 요인 1: 교체 직후 열린 활성 세션·대기 연결이 끊긴다 | [RLY-034](../specs/relay.md#7-수용-테스트), [WS-048](../specs/websocket.md#7-수용-테스트), [OPS-101](../specs/operations.md#7-수용-테스트) | 차단된 주소의 활성 세션·대기 연결만 끊기고 다른 주소는 유지됨 | 미실행 |
 | 요인 3: 차단이 허용보다 우선하고 새 접속이 거절된다 | [RLY-033](../specs/relay.md#7-수용-테스트), [WS-047](../specs/websocket.md#7-수용-테스트) | 수락·업그레이드·등록 단계에서 `ip_denied`로 거절됨 | 미실행 |

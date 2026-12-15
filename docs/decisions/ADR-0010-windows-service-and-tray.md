@@ -87,15 +87,15 @@ Windows 11에서는 VNC Relay를 Windows 서비스로 실행할 수 있게 한�
 ### 후속 작업
 
 - `service` 하위 명령과 서비스 실행 경로, 트레이 실행파일은 커밋 `9c2a78b`에 구현했다. OPS-074~081과 TRAY-001~013의 확인 범위와 남은 시험은 [Windows 서비스 시험](../how-to/set-up-and-verify.md#windows-서비스-시험)을 따른다.
-- 현재 코드 위치와 흐름은 [코드 지도](../architectures/code-map.md), [Windows 서비스 모듈 설계](../architectures/windows-service.md), [Windows 트레이 앱 모듈 설계](../architectures/windows-tray.md)에 연결한다.
 - 두 `unsafe` 예외 파일은 `crates/adapters/src/windows_service/security.rs`와 `crates/tray/src/message_loop.rs`로 구현했다. 적용 범위는 [Rust 코드 컨벤션](../conventions/rust.md)을 따른다.
-- `cargo xtask layers`에 트레이 패키지의 계층 규칙을 더했다. `cargo xtask package`의 Windows 묶음에 트레이 실행파일을 더했다.
+- 트레이는 `cargo xtask layers`의 의존 방향 검사와 `cargo xtask package`의 Windows 묶음에 포함한다.
 - tray-icon은 `default-features = false`로 사용해 Linux 전용 하위 의존성을 그래프에 넣지 않는다. 통합 `cargo deny check licenses`가 통과하므로 [의존성 라이선스 검사](../how-to/check-dependency-licenses.md)·CI·로컬 게이트를 대상별 검사로 바꾸지 않는다. 실제 작업 트리의 결과에 따른 판단이며 라이선스 허용 목록은 바꾸지 않는다(이 문서의 판단, 사용자 결정 없음). `cargo xtask notices`의 수집 대상을 VNC Relay·트레이 두 패키지의 의존성으로 넓혔다. 이 도구는 각 의존성 디렉터리의 `LICENSE*`·`NOTICE*` 텍스트를 모아 배포 고지에 넣는다. 도구로 고지를 갱신했고 검사가 통과했다. 사람이 원문을 한 줄씩 대조하지는 않았다.
 - 서비스 설치·파일 권한·트레이 사용은 [운영 안내](../how-to/operate-relay.md)와 운영 도움말(한국어·영어)에 연결한다.
 - 트레이 앱의 `/readyz` 조회는 표준 라이브러리 TCP로 구현했다. HTTP 라이브러리를 더하지 않았다(이 문서의 판단, 사용자 결정 없음).
 - 서비스 실행(`service run`)의 종료 요청은 windows-service의 서비스 제어 처리기가 받은 중지·시스템 종료 제어로만 만들도록 구현했다. 터미널 `serve`의 콘솔 종료 신호(Ctrl+C·Ctrl+Break·콘솔 창 닫기)는 서비스 실행에서 종료 요청으로 쓰지 않는다. 사용자 로그오프로 서비스가 멈추지 않는지는 재시작이 필요한 OPS-078의 확인 범위에 남아 있다([CLI 계약 1.9절](../contracts/cli-v1.md#19-windows-서비스-실행), 이 문서의 판단, 사용자 결정 없음).
 - Windows 표시 언어는 windows-registry로 읽도록 구현했다. 새 `unsafe`는 없다. HKCU `Control Panel\Desktop`의 `PreferredUILanguages`, HKCU `Control Panel\Desktop\MuiCached`의 `MachinePreferredUILanguages` 순서로 읽는다. 각 다중 문자열 값은 첫 항목만 본다. 값을 읽지 못하거나 첫 항목이 없거나 비어 있으면 다음 값으로 넘어간다. 선택한 첫 항목의 기본 언어가 `ko`이면 한국어, 그 밖에는 영어다. 두 값에서 언어를 얻지 못하면 HKLM `SYSTEM\CurrentControlSet\Control\Nls\Language`의 `InstallLanguage`가 `0412`일 때만 한국어를 쓴다. 이 값도 읽지 못하면 영어다. 기존 레지스트리 의존성을 재사용하고 `unsafe` 범위를 늘리지 않기 위한 구현 판단이다(이 문서의 판단, 사용자 결정 없음).
-- 미결정: 트레이 문구([TRAY-TBD-001](../specs/windows-tray.md#8-미결정-사항)), 시스템 종료 때의 시간 한도([OPS-TBD-014](../specs/operations.md#8-미결정-사항)), CLI 이름과 오류 코드의 채택([CLI 계약 6절](../contracts/cli-v1.md#6-초안을-확정하기-전에-해결할-사항)). 중지 중 두 번째 중지 요청은 SCM의 1061 거절로 서비스에 전달되지 않으므로 OPS-TBD-013을 해소했다. 트레이 아이콘(TRAY-TBD-002)은 사용자 결정 2026-11-18(Q258)으로 대시보드 브랜드 표식과 같은 그림 하나로 정했다.
+- [중지 중 두 번째 요청](../specs/operations.md#37-windows-서비스-실행)은 SCM이 1061로 거절한다(OPS-TBD-013). 트레이 아이콘(TRAY-TBD-002)은 사용자 결정 2026-11-18(Q258)으로 대시보드 브랜드 표식과 같은 그림 하나로 정했다.
+- 미결정: 트레이 문구([TRAY-TBD-001](../specs/windows-tray.md#8-미결정-사항)), 시스템 종료 때의 시간 한도([OPS-TBD-014](../specs/operations.md#8-미결정-사항)), CLI 이름과 오류 코드의 채택([CLI 계약 6절](../contracts/cli-v1.md#6-초안을-확정하기-전에-해결할-사항)).
 
 ## 7. 검증
 

@@ -5,7 +5,7 @@
 | 항목 | 값 |
 | --- | --- |
 | 대상 독자 | 개발·검증 담당자 |
-| 검증 상태 | Draft. 정식 측정과 판정 기준의 근거는 4절에서 확인한다. |
+| 검증 상태 | Draft. 설정 v4로는 정식 측정을 하지 않았다. [4절](#4-검증-기록)의 합격 수치는 `509ca52`에만 해당한다. |
 | 검증 환경·버전 | Windows 11 x64·WSL2 Ubuntu 24.04 LTS x64, 저장소의 Rust 도구 체인 |
 | 최종 검증일 | 미기록 — 최신 정식 측정과 확인 범위는 4절에 있다. |
 | 관련 기준 문서 | [운영 스펙 6절](../specs/operations.md#6-비기능호환성출처-수용-조건), [운영 정보 계약 1.5절](../contracts/ops-info-v2.md#15-사건-목록), [WebSocket 바이트 스트림 계약](../contracts/websocket-relay-v2.md#14-데이터-메시지와-제어-프레임), [설정 계약 v4](../contracts/config-v4.md) |
@@ -117,7 +117,7 @@ OPS-018은 직접 TCP 루프백 100쌍을 먼저 측정한다. 그 뒤 TCP·WS·
 | OPS-017 | 최대 RSS − 유휴 RSS ≤ 200 × (B + 64 KiB) | `server_ready` 뒤 5초 유휴 상태에서 기준 RSS를 얻는다. 200은 100세션의 양쪽 중계 연결 수다. |
 | OPS-017·AC-08 | 정상 스트림 오류 0, 양방향 각 1 Mbit/s 유지 | 60초 구간에서 각 정상 방향의 송신 바이트가 `floor(60 × 125000 / 4096) × 4096 − 4096` 이상이고, 상대의 수신 바이트가 그 값에서 4096을 더 뺀 값 이상이어야 한다. 송신 쪽 한 단위는 구간 경계, 수신 쪽 추가 한 단위는 전송 중인 바이트로 허용한다. |
 | OPS-017 | 느린 스트림도 수신 재개·소진 뒤 오류 0 | 느린 수신자 부하에서 데이터 무결성을 확인한다. WS·WSS의 느린 뷰어는 크기가 정확히 M인 바이너리 메시지를 4 KiB씩 스트리밍한다. M 크기 부하에도 같은 메모리 한계를 적용한다. |
-| OPS-017 | 라운드마다 대기·활성 0. 2~15라운드의 Linux fd 수 = 1라운드 값. Windows는 Event가 아닌 핸들 수 = 1라운드 값, Event 핸들 수 ≤ 1라운드 값 + 2 × 논리 코어 수 | 느린 수신자 부하가 끝나면 그 VNC Relay를 종료하고 새 VNC Relay를 시작한다. Linux에서는 이 VNC Relay를 `MALLOC_ARENA_MAX=1`로 실행한다. 5초 유휴 뒤 JSON `lifecycle_idle_baseline`을 기록한다. 이어서 100세션을 열고 양방향 각 1 Mbit/s로 10초 보낸 뒤 닫아 예열하고, 1,000회 × 15라운드를 실행한다. 라운드의 동시 수명은 최대 50개다. 각 수명은 양방향 1 KiB를 비교한 뒤 양쪽을 닫는다. 로그가 정리를 확인하면 5초 기다린 뒤 표본을 얻는다. Linux fd와 Windows의 Event가 아닌 핸들은 1라운드 값과의 엄격한 동등 비교를 완화하지 않는다. Windows Event만 Winsock의 스레드별 Event 때문에 상한을 둔다(근거는 [운영 스펙 6절](../specs/operations.md#6-비기능호환성출처-수용-조건)과 4절 진단 기록). JSON 기준 이름은 Linux `round_N_handles_or_fds`, Windows `round_N_non_event_handles`·`round_N_event_handles`다. |
+| OPS-017 | 라운드마다 대기·활성 0. 2~15라운드의 Linux fd 수 = 1라운드 값. Windows는 Event가 아닌 핸들 수 = 1라운드 값, Event 핸들 수 ≤ 1라운드 값 + 2 × 논리 코어 수 | 느린 수신자 부하가 끝나면 그 VNC Relay를 종료하고 새 VNC Relay를 시작한다. Linux에서는 이 VNC Relay를 `MALLOC_ARENA_MAX=1`로 실행한다. 5초 유휴 뒤 JSON `lifecycle_idle_baseline`을 기록한다. 이어서 100세션을 열고 양방향 각 1 Mbit/s로 10초 보낸 뒤 닫아 예열하고, 1,000회 × 15라운드를 실행한다. 라운드의 동시 수명은 최대 50개다. 각 수명은 양방향 1 KiB를 비교한 뒤 양쪽을 닫는다. 로그가 정리를 확인하면 5초 기다린 뒤 표본을 얻는다. Linux fd와 Windows의 Event가 아닌 핸들은 1라운드 값과의 엄격한 동등 비교를 완화하지 않는다. Windows Event만 Winsock의 스레드별 Event 때문에 상한을 둔다(근거는 [운영 스펙 6절](../specs/operations.md#6-비기능호환성출처-수용-조건)과 [판정 방법을 정한 근거](#판정-방법을-정한-근거)). JSON 기준 이름은 Linux `round_N_handles_or_fds`, Windows `round_N_non_event_handles`·`round_N_event_handles`다. |
 | OPS-017 | max(11~15라운드 RSS) − max(1~10라운드 RSS) ≤ 2 MiB | 새 VNC Relay의 수명 라운드로 판정한다. Windows의 개인 커밋 메모리가 아무 라운드에서나 수 MB 늘거나 줄므로, 두 라운드 값의 차이 대신 새 최고점만 증가로 본다. |
 
 직접 연결 기준선은 세 전송 모두 평문 TCP다. WS 프레이밍·WSS 처리의 클라이언트 비용도 중계 경로의 지연에 포함된다. 기준선은 한 번 실행하며 직접 연결 p99와 중계 p99를 뺀다. 이 차이는 개별 패킷의 지연 차이를 모아 구한 p99와 같지 않다. p50·p99는 10 µs 너비의 히스토그램 상한이며, 1초 초과 구간은 최댓값으로 보수적으로 계산한다. 최대 지연은 원래 표본값이다.
@@ -136,16 +136,40 @@ JSON에는 OS·아키텍처·전송·L/Lw/B/M, 실제 요청 기간, 원시 자�
 
 ## 4. 검증 기록
 
-[측정 결과](../AGENTS.md#검증-기록)에는 스모크와 정식 측정을 구분하고 대상 커밋·미커밋 범위, 하드웨어, 환경, 명령, 종료 코드, 전송별 관찰값·실패 기준, JSON·로그 경로를 남긴다. 이 절에는 현재 검증 상태나 성능 한도·판정 방법의 근거가 되는 측정만 남긴다. 수용 판정에 쓴 원본은 임시 경로와 별도로 보존한다.
+정식 측정은 **OS별로 두 시험이 모두 통과하고 TCP·WS·WSS 각각의 JSON에서 모든 기준이 통과**해야 한다. 스모크는 실행 절차만 확인한다. `cargo xtask gate`의 성공이나 과거 버전의 수치로 현재 성능을 판정하지 않는다.
 
-| 대상·환경·하드웨어 | 명령·측정 기간 | 실제 결과 | 실행 증거 위치 |
-| --- | --- | --- | --- |
-| 커널 메모리 진단, WSL2 Ubuntu. `tcp_mem` = 190395 253863 380790페이지. 실행일·대상 커밋 미기록 | `D:/vr-tools/tmp/perf-diag/drain.py`(100세션 양방향 무제한 쓰기, 30초 정지 뒤 수신 재개)와 `nstat` | 클라이언트 버퍼 자동 조정: 소켓 메모리 최대 381,593페이지로 상한 초과, `TcpExtTCPRcvQDrop` 5,262, `TcpExtTCPTimeouts` 3,243, 멈춘 흐름 78개. 50세션과 클라이언트 64 KiB: 최대 233,317페이지, 멈춘 흐름 0. | 대화 기록. 결과 파일 없음 |
-| 할당기·핸들 진단, 작업 트리(`d0b8637` + 수명 시험용 VNC Relay 분리). 두 OS. 실행일 미기록 | `bounds_slow_receivers_and_lifecycle_residue`를 여러 번 실행. Windows는 `D:/vr-tools/tmp/perf-diag/handle_types.py`(종류별 핸들 수)와 `regions.py`(1 MiB 이상 개인 커밋 영역)를 함께 실행. Ubuntu는 같은 시험을 `MALLOC_ARENA_MAX=1`로도 실행 | Windows 핸들 증가는 Thread·Event 핸들 16쌍이었고 File(소켓) 핸들은 매번 30으로 돌아왔다. 100세션과 트래픽이 있으면 몇 초 안에 상한에 도달했다. Windows RSS의 약 8 MB 두 수준은 1 MiB 이상 개인 커밋 영역 7~10 MB가 생겼다 사라지는 것과 맞았다. 이 영역이 힙이라는 것은 추정이다. 표본 10개 최솟값으로는 없어지지 않았다. Ubuntu 기본 할당기의 수명 RSS는 15라운드 동안 계속 늘었고(WSS 41.3→67.8 MB), 단일 arena에서는 라운드 10→15 증가가 0~1.4 MB였다. | `target/perf-win-ops017-q124*/`, `perf-win-ops017-q126/`, `perf-win-ops017-q125b/`, `~/vnc-relay-target/perf-ubuntu-ops017-q124/`, `perf-ubuntu-ops017-arena1/` |
-| Winsock Event 진단, 커밋 `d4c5678`. Windows, 2026-11-07 | OPS-017만 4회 반복(`D:/vr-tools/tmp/perf-diag/win-perf.ps1`), 종류별 핸들 표본(`handle_types.py`). 시험을 임시로 TCP만·60라운드로 바꿔 5회 더 실행하고 되돌렸다. WinDbg 1.2611.4001.0의 `cdb`로 중계 프로세스에 붙어 `!htrace`와 `ntdll!NtCreateEvent`·`ws2_32!DoWaitForReaders` 중단점의 호출 스택을 남겼다(`htrace_watch.py`, `createevent_capture.py`) | 반복 4회 중 2회 실패, 모두 TCP였다. 늘어난 핸들은 매번 Event 1개였고 Thread 33·File 30은 그대로였다. 60라운드 5회 중 3회 실패했고, `cdb`를 처음부터 붙인 2회는 통과했다. 첫 60라운드 실행에서 4라운드에 Event 36→37이 된 뒤 5~60라운드(5.7만 수명) 동안 늘지 않았다. 실패 실행의 생성 스택은 연결 종료의 `PollEvented<TcpStream>` drop → `ws2_32!closesocket` → `DoWaitForReaders` → `CreateEventA`였다. 처음부터 붙은 실행에서는 예열 시작 때 `mswsock!MSAFD_SockThreadInitialize`가 스레드의 첫 `accept`·`recv`에서 Event 11개를 만들었고, 작업자 16개 가운데 약 10개만 만들었다. `DoWaitForReaders` 4회 호출에서는 새 Event가 없었다. Winsock이 스레드별 Event를 처음 쓸 때 만들어 유지한다는 것은 추정이다(Winsock 내부는 보지 않았다). | `target/perf-win-ops017-d4c5678-r2~r5/`, `target/perf-win-diag-60r/`, `target/perf-win-htrace-1~4/`, `D:/vr-tools/tmp/perf-diag/handles-d4c5678-*.txt`, `htrace-1.txt`, `createevent-2~4.txt` |
-| 정식, 커밋 `509ca52`. Windows 11 Pro 10.0.26200, AMD Ryzen 7 5700X 8코어 16스레드, RAM 31.9 GB, Rust 1.99.1. 실행일 미기록 | Windows 3.1절 명령(`win-perf.ps1`, 600초). 종료 코드 0(2건 통과, 2,977.61초) | OPS-018 세 전송 통과: 늘어난 p99 TCP 670 µs, WS 1,250 µs, WSS 1,710 µs. CPU 0.38·0.43·0.63코어. 최대 RSS 41.5·42.5·46.7 MB. RSS 증가율 1.004·1.003·1.008. OPS-017 세 전송 통과: 오버헤드 27,746,304·28,700,672·36,524,032 B(한계 39,321,600 B), 정상 흐름 100, 소진 오류 0, 1~15라운드 Event가 아닌 핸들 176·Event 핸들 36 고정(상한 68), 최고점 증가 172,032·−69,632·−73,728 B, 수명 오류 0. | `target/perf-windows-formal-509ca52/` |
-| 상한 판정 확인, 커밋 `509ca52`. Windows, 위 정식 측정과 같은 환경. 실행일 미기록 | OPS-017만 반복, Event가 늘 때까지 최대 3회. 2회 실행, 각각 종료 코드 0 | 1회차는 세 전송 모두 Event 36 고정. 2회차 WS에서 4라운드부터 Event 36→37이 된 뒤 15라운드까지 37이었다. 같은 실행의 Event가 아닌 핸들은 176 고정이었고 OPS-017은 통과했다(상한 68). Winsock의 스레드별 Event 1개를 허용하고 나머지 핸들은 그대로 엄격히 비교함을 확인했다. | `target/perf-win-ops017-509ca52-cap1/`, `cap2/` |
-| 정식, 커밋 `509ca52`. WSL2 Ubuntu 24.04, 커널 6.6.87.2-microsoft-standard-WSL2, 같은 하드웨어·Rust, `CLK_TCK=100`. 실행일 미기록 | WSL 3.2절 절차, 600초, 전체 출력을 `/tmp/perf-formal.log`에 저장. 종료 코드 0(2건 통과, 3,106.60초) | OPS-018 세 전송 통과: 늘어난 p99 TCP 170 µs, WS 380 µs, WSS 490 µs. CPU 0.13·0.21·0.25코어. 최대 RSS 34.7·35.3·37.2 MB. RSS 증가율 1.000·1.000·1.000. OPS-017 세 전송 통과: 오버헤드 27,656,192·28,311,552·33,423,360 B, 정상 흐름 100, 소진 오류 0, fd 1~15라운드 20 고정, 최고점 증가 0·0·0 B, 수명 오류 0. | `~/vnc-relay-target/perf-ubuntu-formal-509ca52/` |
+| 확인 대상 | 판정 방법 | 결과 확인 위치 |
+| --- | --- | --- |
+| OPS-017·AC-08 | [3.3절](#33-측정값과-판정)의 역압·정상 전송·소진·RSS·수명 라운드 기준을 모두 대조한다. | `VNC_RELAY_PERF_OUT`의 `ops017-*.json`과 전송별 로그 |
+| OPS-018 | 600초 이상 측정하고 직접 연결 기준선과 중계 경로의 전송량·오류·추가 지연·CPU·RSS를 대조한다. | 같은 디렉터리의 `ops018-*.json`. `judgeable`과 `pass`가 모두 `true`여야 한다. |
+
+[실행 결과](../AGENTS.md#검증-기록)에 측정 종류, 대상 커밋과 미커밋 범위, 2절의 환경·하드웨어, 명령·종료 코드, 전송별 관찰값과 실패 기준을 남긴다. 수용 판정에 쓴 [JSON과 로그](#34-결과-파일)는 다음 실행이나 빌드 정리로 지워지지 않는 곳에 보존하고 결과에서 연결한다. 계정 파일과 개인키는 제외한다.
+
+### 정식 측정의 적용 범위
+
+커밋 `509ca52`에서 두 OS 모두 OPS-017·018을 통과했다. 같은 PC(Ryzen 7 5700X, 8코어 16스레드, RAM 31.9 GB), Rust 1.99.1, 서버 TCP, OPS-018 구간당 600초 조건이다. Windows 11 Pro 10.0.26200과 WSL2 Ubuntu 24.04(커널 6.6.87.2-microsoft-standard-WSL2, `CLK_TCK=100`)에서 실행했다. 실행일은 기록되지 않았다.
+
+| OS | 뷰어 | OPS-017 부하 중 RSS 증가(B) | 수명 라운드 RSS 최고점 차이(B) | OPS-018 추가 p99(µs) | 평균 CPU(코어) | 최대 RSS(MB) | 최대/시작 RSS |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Windows | TCP | 27,746,304 | 172,032 | 670 | 0.38 | 41.5 | 1.004 |
+| Windows | WS | 28,700,672 | −69,632 | 1,250 | 0.43 | 42.5 | 1.003 |
+| Windows | WSS | 36,524,032 | −73,728 | 1,710 | 0.63 | 46.7 | 1.008 |
+| Ubuntu | TCP | 27,656,192 | 0 | 170 | 0.13 | 34.7 | 1.000 |
+| Ubuntu | WS | 28,311,552 | 0 | 380 | 0.21 | 35.3 | 1.000 |
+| Ubuntu | WSS | 33,423,360 | 0 | 490 | 0.25 | 37.2 | 1.000 |
+
+OPS-017의 부하 중 RSS 증가 한도는 39,321,600 B였다. 두 OS에서 정상 흐름 100개를 유지했고 소진·수명 오류는 없었다. 15라운드 동안 Ubuntu fd는 20개, Windows는 Event 외 176개, Event 36개(상한 68개)로 일정했다. **설정 v4, WS·WSS 서버 역할, 신뢰 프록시의 성능은 이 결과로 판단할 수 없다.**
+
+### 판정 방법을 정한 근거
+
+| 선택 | 관찰과 한계 |
+| --- | --- |
+| 시험 클라이언트 버퍼를 64 KiB로 제한 | WSL2에서 100세션의 수신을 멈추고 버퍼를 자동 조정하자 TCP 메모리 381,593페이지가 커널 상한 380,790페이지를 넘었다. 수신 큐 폐기 5,262건, TCP 시간 초과 3,243건, 멈춘 흐름 78개를 관찰했다. 50세션·64 KiB 조건에서는 최대 233,317페이지, 멈춘 흐름 0개였다. 세션 수도 달라 버퍼 크기만의 효과로 보지 않는다. |
+| Linux 수명 시험에만 `MALLOC_ARENA_MAX=1` 적용 | `d0b8637` 위에서 수명 시험 프로세스를 분리했다. 기본 할당기에서는 WSS RSS가 15라운드 동안 41.3→67.8 MB로 늘었다. 단일 arena에서는 10~15라운드 증가가 0~1.4 MB였다. |
+| Windows RSS는 두 구간의 최고점으로 비교 | 7~10 MB 크기의 개인 커밋 영역이 생겼다 사라지면서 RSS가 약 8 MB씩 달라졌다. 표본 10개의 최솟값으로도 차이가 남았다. 이 영역이 힙인지는 확인하지 못했다. |
+| Windows Event만 별도 상한 적용 | `d4c5678`에서 TCP 연결을 닫을 때 `closesocket` → `DoWaitForReaders` → `CreateEventA`를 관찰했다. 4라운드에 Event가 36→37개로 늘고 60라운드까지 유지됐다. 첫 소켓 호출에서도 `MSAFD_SockThreadInitialize`가 Event를 만들었다. 두 경로가 스레드별로 하나씩 유지한다는 설명은 추정이다. `509ca52`의 별도 WS 측정에서 Event 36→37개, 나머지 핸들 176개 고정으로 판정 경계를 확인했다. |
+
+[당시 정식 측정과 진단 기록](https://github.com/kayden-kim/vnc-relay/blob/b09f196d17e33a5a825503ad7ccf5b04845c6954/docs/how-to/measure-performance.md#4-검증-기록)에는 측정 조건·관찰값과 원본을 두었던 위치가 있다. 이 링크는 기록의 보존본이지 원시 JSON이나 디버거 출력이 아니다. 커널 메모리 진단은 결과 파일이 없었고, 나머지 로컬 원본의 보존 여부는 확인되지 않았다.
 
 ## 5. 중단 조건
 

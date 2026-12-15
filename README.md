@@ -51,7 +51,7 @@
 
 ### Contract versions
 
-The current source implements configuration [vnc-relay-config 4.4.0](docs/contracts/config-v4.md), operations log [ops-info 2.3.0](docs/contracts/ops-info-v2.md), WebSocket [websocket-relay 2.2.0](docs/contracts/websocket-relay-v2.md), management API [management-api 1.5.0](docs/contracts/management-api-v1.md), and metrics [vnc-relay-metrics 1.2.0](docs/contracts/metrics-v1.md). Access tickets and `/metrics` are off by default.
+For the current version and compatibility rules, see the contract for [configuration](docs/contracts/config-v4.md), [operations logs](docs/contracts/ops-info-v2.md), [WebSocket](docs/contracts/websocket-relay-v2.md), the [management API](docs/contracts/management-api-v1.md), or [metrics](docs/contracts/metrics-v1.md). When upgrading, check the [v3 to v4 configuration migration](docs/contracts/config-v4.md#33-v3-파일을-v4로-옮기기) and the [WebSocket Viewer URL change](docs/contracts/websocket-relay-v2.md#31-1x-클라이언트를-200으로-옮기기).
 
 The noVNC client is not included. noVNC can connect as an external client and is used only for interoperability tests.
 

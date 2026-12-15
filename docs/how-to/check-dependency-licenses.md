@@ -117,7 +117,7 @@ Rust 의존성이 승인된 라이선스 허용 목록을 지키는지 검사하
 
 [검증 기록](../AGENTS.md#검증-기록)에 따라 실제 결과와 성공 조건을 대조한다.
 
-자동 검사의 현재 결과는 3·3.1절 명령과 `cargo xtask scenarios`가 만드는 `scenario-report.md`, CI에서 확인한다. 수동 출처·LICENSE·암호 모듈 검토는 아래 절에 보존한다.
+자동 검사는 의존성을 바꿀 때마다 다시 실행한다. 현재 결과는 3·3.1절 명령과 `cargo xtask scenarios`가 만드는 `scenario-report.md`, CI에서 확인한다. 다시 실행해도 당시 사실을 증명할 수 없는 수동 검토는 감사 근거로 아래에 보존한다. OPS-021의 출처·라이선스 수동 증거는 4.1절의 출처 검토, 4.2절의 LICENSE 검토, 4.3절의 의존성·암호 모듈 검토다. 아래 표는 그 뒤 개별 crate를 추가할 때 한 수동 확인이다.
 
 | 검토 대상·날짜 | 환경·방법 | 실제 결과 |
 | --- | --- | --- |
@@ -170,8 +170,6 @@ Rust 의존성이 승인된 라이선스 허용 목록을 지키는지 검사하
 | 저작권 고지 | `Copyright (c) 2026 vnc-relay contributors` | 같음 | 통과. `LICENSE` 3행이 기준 값과 같다 | [`LICENSE`](../../LICENSE) |
 | 패키지 라이선스 | `license = "MIT"` | 같음 | 통과. 루트 LICENSE와 패키지 메타데이터가 일치한다 | [`Cargo.toml`](../../Cargo.toml) `[workspace.package]` |
 | 고지 머리말 | 프로젝트 자체 MIT LICENSE를 별도 파일로 안내한다 | Windows 11, 2026-11-07. 소스 수동 대조 | 통과. 루트 LICENSE를 별도로 배포하는 절차와 일치한다 | [`xtask/src/notices.rs`](../../xtask/src/notices.rs) `render`의 `The project's own MIT LICENSE is separate and is not supplied here.` |
-
-OPS-021의 출처·라이선스 수동 증거는 4.1절의 출처 검토, 이 절의 LICENSE 검토와 4.3절의 의존성·암호 모듈 검토다. 자동 고지 대조 결과는 `cargo xtask scenarios`의 `scenario-report.md`에서 확인한다. 배포 묶음에는 `LICENSE`와 의존성 고지 전체를 넣어야 한다.
 
 ### 4.3 배포 의존성·암호 모듈 검토 (2026-11-04)
 

@@ -10,8 +10,7 @@
 
 | 항목 | 값 |
 | --- | --- |
-| 이전 버전 이력 | 2.1.0: 명시적으로 켠 역할의 접속 ticket 확인 추가. 호환 변경이다. 2.0.0: 뷰어 경로 `/relay`를 `/relay/viewer`로 변경. `/relay`는 HTTP 404다. 서버 경로와 나머지 규칙은 1.2.0과 같다. 호환성을 깨는 변경이다. 1.2.0: 기존 뷰어 경로를 유지하며 서버 경로 `/relay/server`와 신뢰 프록시 `X-Forwarded-For` 처리 추가. 1.1.0: close 4011 `relay_connection_limit` 추가, 클라이언트 Close 수신 시 전송 중 프레임 마무리와 강제 정리의 1001·최초 종료 원인 보존 명시. 같은 버전에서 예약 코드 1011, 요청 머리 16 KiB 상한과 HTTP 400 경계, 종료 시 TCP 접속 거절·101 전 HTTP 무응답을 명확히 한다. 1.0.0: H 시작점·검사 순서, Repeater 초기 교환 시작 바이트와 4008 의미를 정의한다. |
-| 이름과 버전 | `websocket-relay` 2.2.0. 출발지 IP 차단 목록의 검사 순서, 업그레이드 HTTP 403의 차단 거절, close 4014 `ip_denied`를 추가한 3절의 호환 변경이다. |
+| 이름과 버전 | `websocket-relay` 2.2.0. 이전 버전과의 차이는 [3절 버전 표](#3-호환성-규칙)에 있다. |
 | 상태 | Active |
 | 소유자 | vnc-relay 프로젝트 관리자 |
 | 만드는 쪽(Producer) | 외부 WebSocket 클라이언트(요청·바이너리 메시지·Close 송신), `vnc-relay` WS·WSS 리스너(응답·바이너리 메시지·ping·Close 송신). 방향마다 만드는 쪽이 다르며, 각 절에 방향을 적는다. |
@@ -371,8 +370,17 @@ VNC Relay가 Running일 때 세션 소유 작업이 panic 등 버그로 끝났�
 
 - VNC Relay는 알 수 없는 요청 헤더와 확장 요청을 무시하며 업그레이드를 막지 않는다. 필수 헤더의 잘못된 값은 거절한다.
 - 클라이언트는 알 수 없는 4000번대 코드를 받으면 중계 사유를 알 수 없는 종료로 처리해야 한다. reason 문자열은 사람이 읽는 문장이 아니므로 화면 문구로 쓰지 않는다.
-- 호환 변경: 새 4000번대 코드·reason 추가, 새 선택 요청 헤더 처리, 기존 경로를 유지하는 새 역할 경로 추가, 명시적으로 설정한 신뢰 프록시의 전달 헤더 처리, VNC Relay 메시지 분할 크기 조정, 명시적으로 켠 역할의 접속 ticket 확인(그 역할의 서브프로토콜 규칙, HTTP 401과 `WWW-Authenticate`, close 4012·4013을 포함한다), 출발지 IP 차단 목록의 검사 순서와 close 4014. 이때 minor 버전(`2.x.0`)을 올린다. 기존 코드의 번호나 뜻은 바꾸지 않는다. 1.2.0의 `/relay/server`와 `trusted_proxies`는 이 범위였다. 기본 `trusted_proxies = []`에서는 기존 뷰어 클라이언트의 판정이 바뀌지 않았다. 2.1.0의 접속 ticket 확인은 이 범위다. 기본 `enabled = false`에서는 기존 클라이언트의 판정이 바뀌지 않는다. 2.2.0의 차단 목록 검사도 이 범위다. 기본 `relay.deny.sources = []`에서는 기존 클라이언트의 판정이 바뀌지 않는다.
-- 호환성을 깨는 변경(Breaking change): 업그레이드 경로 변경, 서브프로토콜 규칙 변경(위 호환 항목의 ticket 확인은 제외), 기존 close 코드의 번호·뜻 변경, Origin 비교 규칙 변경, 종료 의미(1.6절) 변경. 새 major 버전과 마이그레이션·롤백 계획이 필요하다. 2.0.0의 뷰어 경로 변경이 이 범위이며, 계획은 3.1절이다.
+- 호환 변경: 새 4000번대 코드·reason 추가, 새 선택 요청 헤더 처리, 기존 경로를 유지하는 새 역할 경로 추가, 명시적으로 설정한 신뢰 프록시의 전달 헤더 처리, VNC Relay 메시지 분할 크기 조정, 명시적으로 켠 역할의 접속 ticket 확인(그 역할의 서브프로토콜 규칙, HTTP 401과 `WWW-Authenticate`, close 4012·4013을 포함한다), 출발지 IP 차단 목록의 검사 순서와 close 4014. 이때 minor 버전(`2.x.0`)을 올린다. 기존 코드의 번호나 뜻은 바꾸지 않는다.
+- 호환성을 깨는 변경(Breaking change): 업그레이드 경로 변경, 서브프로토콜 규칙 변경(위 호환 항목의 ticket 확인은 제외), 기존 close 코드의 번호·뜻 변경, Origin 비교 규칙 변경, 종료 의미(1.6절) 변경. 새 major 버전과 마이그레이션·롤백 계획이 필요하다.
+
+| 버전 | 바뀐 점 | 기존 클라이언트에 대한 영향 | 같은 기능으로 바뀐 다른 계약·결정 |
+| --- | --- | --- | --- |
+| 1.0.0 | H 시작점·검사 순서, Repeater 초기 교환 시작 바이트와 4008 의미 정의 | 처음 버전 | 없음 |
+| 1.1.0 | close 4011 `relay_connection_limit`, 클라이언트 Close 수신 시 전송 중 프레임 마무리, 강제 정리의 1001·최초 종료 원인 보존 명시. 예약 코드 1011, 요청 머리 16 KiB 상한과 HTTP 400 경계, 종료 시 TCP 접속 거절·101 전 HTTP 무응답 명확화 | 호환 변경 | 없음 |
+| 1.2.0 | 기존 뷰어 경로를 유지하며 서버 경로 `/relay/server`와 신뢰 프록시 `X-Forwarded-For` 처리 | 호환 변경. 기본 `trusted_proxies = []`에서는 기존 뷰어 클라이언트의 판정이 바뀌지 않았다 | 설정 4.0.0, 운영 정보 2.0.0, [ADR-0007](../decisions/ADR-0007-proxy-tls-termination.md), [ADR-0008](../decisions/ADR-0008-shared-ws-listener-path-roles.md) |
+| 2.0.0(major) | 뷰어 경로 `/relay`를 `/relay/viewer`로 변경. `/relay`는 HTTP 404다. 서버 경로와 나머지 규칙은 1.2.0과 같다 | 클라이언트 URL 변경이 필요하다. 계획은 3.1절 | 없음 |
+| 2.1.0 | 명시적으로 켠 역할의 접속 ticket 확인 | 호환 변경. 기본 `enabled = false`에서는 판정이 바뀌지 않는다. 켜고 끄는 순서는 3.2절 | 설정 4.1.0, 운영 정보 2.1.0, CLI 1.7.0, 관리 API 1.1.0, [ADR-0009](../decisions/ADR-0009-optional-relay-access-ticket.md) |
+| 2.2.0 | 출발지 IP 차단 목록의 검사 순서, 업그레이드 HTTP 403의 차단 거절, close 4014 `ip_denied` | 호환 변경. 기본 `relay.deny.sources = []`에서는 판정이 바뀌지 않는다 | 설정 4.4.0, 운영 정보 2.3.0, 메트릭 1.2.0, 관리 API 1.5.0, [ADR-0013](../decisions/ADR-0013-relay-source-deny-list.md) |
 
 ### 3.1 1.x 클라이언트를 2.0.0으로 옮기기
 
@@ -400,7 +408,7 @@ VNC Relay가 Running일 때 세션 소유 작업이 panic 등 버그로 끝났�
 | 상태 | 조건 | 지원 종료·대체 |
 | --- | --- | --- |
 | Draft | 채택 전 상태. | 해당 없음 |
-| Active | 현재 2.2.0. 계약 시험과 현재 결과 확인 방법은 5절을 따른다. | 1.x는 2.0.0이 대체한다. 지원 기간은 두지 않는다(3.1절). 2.1.0 이하 2.x는 호환 추가인 2.2.0으로 대체한다. 2.1.0의 ticket 확인과 2.2.0의 차단 목록 검사는 호환 변경이다(3.2절, 3절). |
+| Active | 현재 2.2.0. 계약 시험과 현재 결과 확인 방법은 5절을 따른다. | 1.x는 2.0.0이 대체한다. 지원 기간은 두지 않는다(3.1절). 2.1.0 이하 2.x는 호환 추가인 2.2.0으로 대체한다(3절 버전 표). |
 
 ## 5. 예제와 계약 테스트
 
@@ -470,6 +478,16 @@ Content-Length: 0
 
 계약 시험은 아래 표에 연결한다. 현재 자동 시험 결과는 `cargo xtask scenarios`가 만드는 `scenario-report.md`와 CI에서 확인한다. 실행 방법과 판정 기준은 [테스트 규칙](../conventions/testing.md)을 따른다.
 
+지원 조합별 근거는 다음과 같다.
+
+| 지원 조합 | 주체·테스트 위치 | 확인할 계약 규칙 | 검증 근거 |
+| --- | --- | --- | --- |
+| RFC 6455 클라이언트 ↔ `vnc-relay` 2.2.0 WS·WSS 리스너, Windows 11 x64·Ubuntu 24.04 LTS x64 | 아래 표의 시험 클라이언트와 Chromium 내장 WebSocket(WS-020) | 1·2·3절 | 각 OS의 시나리오 보고서와 CI |
+| noVNC 1.7.0(`repeaterID`) ↔ `vnc-relay` 2.2.0 WS·WSS 뷰어 | `tests/websocket_browser.rs`의 WS-025 시험. 상대 TCP 서버는 시험 코드의 최소 RFB 3.8 서버다 | 1.2절, 초기 교환 연동 | 고정 noVNC 압축 파일이 필요해 `#[ignore]`다. 기본 보고서에서는 `미실행`이며, 아래 실행 기록의 명령으로 따로 실행한 결과로 판정한다 |
+| noVNC 1.7.0·UltraVNC Viewer 1.8.3.0 ↔ Windows VNC Relay ↔ 실제 UltraVNC Server 1.8.3.0 | 수동 상호운용([호환성 검증 기록 6절](repeater-compat-record.md#6-모드전송-조합-검증)) | WS·WSS Mode I·II | 아래 실행 기록. 대상은 `websocket-relay` 1.x(뷰어 경로 `/relay`)를 구현한 커밋 `70ff541`이다. 2.x 실행파일과 실제 끝점의 수동 조합은 다시 실행하지 않았다. 2.0.0의 차이는 뷰어 경로뿐이며(3.1절) 현재 버전은 이 표의 자동 시험으로 확인한다 |
+| 실제 UltraVNC와 Ubuntu VNC Relay, 실제 클라이언트와 WS·WSS 서버 역할 | 없음 | 1.7절 | 미실행. Ubuntu는 분리 실행 환경이 없다. 실제 UltraVNC의 WebSocket 관찰은 뷰어 진입점만 했다([Repeater 초기 교환 계약 3.1절](repeater-handshake-v1.md#31-대상-버전-repeater와-다르게-처리하는-입력)). 이 조합은 자동 시험으로만 확인한다 |
+| 실제 발급 쪽·noVNC·VNC 서버 클라이언트의 ticket 연결 | 없음. 시험용 키·ticket의 켜기·키 교체·끄기는 [수동 운영 안내 4절](../how-to/operate-relay.md#4-검증)에 있다 | 1.9절 | 미실행. 자동 시험의 ticket 클라이언트 결과로 판정한다 |
+
 | 주체·테스트 위치 | 확인할 계약 규칙 |
 | --- | --- |
 | Producer: WS·WSS 뷰어·서버 시험 클라이언트 / Consumer: WS·WSS 리스너. `crates/adapters/tests/websocket_ticket.rs`의 `disabled_ticket_roles_keep_the_previous_subprotocol_behavior`·`role_specific_issuers_keys_and_audiences_cannot_cross_paths`와 `tests/ticket_system/main.rs`의 `viewer_ws_wss_tickets_match_and_all_observable_surfaces_keep_secrets_private` | 1.2·1.9.1절 기본 꺼짐, 유효한 역할별 ticket, `binary`만 선택, ticket 원문 비기록. WS-037·038·045 |
@@ -508,10 +526,9 @@ Close 예: 대기 시간이 W를 넘으면 VNC Relay는 코드 `4001`과 reason 
 
 ### 계약 테스트 실행 기록
 
-현재 자동 시험 결과는 `cargo xtask scenarios`가 만드는 `scenario-report.md`와 CI에서 확인한다. 실행 방법과 판정 기준은 [테스트 규칙](../conventions/testing.md)을 따른다. 고정 noVNC 압축 파일을 사용하는 추가 시험은 [noVNC 상호운용 시험 준비](../how-to/set-up-and-verify.md#novnc-상호운용-시험-준비)에 따라 `cargo test --test websocket_browser -- --include-ignored`로 실행한다. 수동 상호운용 증거는 아래와 같다.
-| 날짜 | 대상 | 환경 | 방법 | 실제 결과 |
-| --- | --- | --- | --- | --- |
-| 2026-11-06 | `70ff541` Windows release 실행파일(SHA-256 `d94e4dd3…b5fc`) | Hyper-V VM 3대, UltraVNC Server·Viewer 1.8.3.0, noVNC 1.7.0, Edge 152.0.4191.66 | VM의 Viewer·브라우저 UI를 자동 조작했다. [호환성 검증 기록](repeater-compat-record.md) 6절의 절차와 캡처를 사용했다. | 실제 Server를 상대로 WS·WSS Mode I(UltraVNC Viewer·시험용 바이트 중계 스크립트), WS·WSS Mode II(noVNC, 두 접속 순서)의 화면·입력을 확인했다. 프로젝트 소유자가 캡처를 검토했다. |
+현재 자동 시험 결과는 `cargo xtask scenarios`가 만드는 `scenario-report.md`와 CI에서 확인한다. 실행 방법과 판정 기준은 [테스트 규칙](../conventions/testing.md)을 따른다. 고정 noVNC 압축 파일을 사용하는 추가 시험은 [noVNC 상호운용 시험 준비](../how-to/set-up-and-verify.md#novnc-상호운용-시험-준비)에 따라 `cargo test --test websocket_browser -- --include-ignored`로 실행한다.
+
+수동 상호운용의 원본은 [호환성 검증 기록 6절](repeater-compat-record.md#6-모드전송-조합-검증)이다. 2026-11-06, 커밋 `70ff541`의 Windows release 실행파일(SHA-256 `d94e4dd3…b5fc`)을 Hyper-V VM 3대에서 UltraVNC Server·Viewer 1.8.3.0, noVNC 1.7.0, Edge 152.0.4191.66과 함께 썼다. 판정 조건은 회차마다 서버 시험 창 기록, 뷰어 화면 캡처의 서버 화면과 입력 결과, VNC Relay 로그의 해당 전송 `session_started`가 모두 맞는 것이다. 실제 Server를 상대로 WS·WSS Mode I(UltraVNC Viewer·시험용 바이트 중계 스크립트)과 WS·WSS Mode II(noVNC, 두 접속 순서)가 통과했고, 프로젝트 소유자가 캡처를 검토했다.
 
 ## 6. 초안을 확정하기 전에 해결할 사항
 

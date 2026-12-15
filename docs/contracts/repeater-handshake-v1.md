@@ -15,7 +15,7 @@ UltraVNC Viewer·Server와 외부 WebSocket 클라이언트가 VNC Relay에 접�
 | 스키마 기준 파일 | 없음. 1절의 표가 형식의 기준이다. |
 | 기준 스펙 | [TCP 중계와 연결 매칭](../specs/relay.md), [WS·WSS 전송](../specs/websocket.md) |
 | 관련 요구사항 | [PRD](../requirements/PRD.md) FR-01·FR-02·FR-03·FR-05, 9절·9.1절 |
-| 호환성 범위 | UltraVNC Server·Viewer 1.8.3.0, UltraVNC Repeater(Windows) 1.6.0.0, noVNC 1.7.0이다([호환성 검증 기록](repeater-compat-record.md) 2절). Windows VNC Relay의 실제 클라이언트 조합과 비교 캡처는 [기록 6절](repeater-compat-record.md#6-모드전송-조합-검증)·[7절](repeater-compat-record.md#7-계약-64-비교-캡처)을 따른다. Ubuntu의 자동 시험 결과는 5절의 방법으로 확인한다. 자동 시험을 실제 UltraVNC 시나리오 RLY-006·010·011의 Ubuntu 지원 근거로 쓰는 것은 제안이다. 실제 UltraVNC와 Ubuntu VNC Relay의 조합·비교 캡처는 미실행이다. 대상 버전 Repeater와 일부러 다르게 처리하는 입력은 [3.1절](#31-대상-버전-repeater와-다르게-처리하는-입력)에 있다. |
+| 호환성 범위 | UltraVNC Server·Viewer 1.8.3.0, UltraVNC Repeater(Windows) 1.6.0.0, noVNC 1.7.0이다([호환성 검증 기록](repeater-compat-record.md) 2절). 조합별 검증 근거와 미실행 범위는 5절에 있다. 대상 버전 Repeater와 일부러 다르게 처리하는 입력은 [3.1절](#31-대상-버전-repeater와-다르게-처리하는-입력)에 있다. |
 | 관련 테스트 | [RLY-001~005, RLY-010~015, RLY-022](../specs/relay.md#7-수용-테스트), [WS-003~006, WS-018, WS-025](../specs/websocket.md#7-수용-테스트). 계약 테스트는 5절을 따른다. |
 
 관련 계약: [WebSocket 중계](websocket-relay-v2.md)(WS·WSS 쪽 전송 규칙과 종료 코드), [운영 정보](ops-info-v2.md)(로그에서 중계 ID 노출 방식과 오류 코드의 로그 이름), [설정](config-v4.md)(`handshake_secs`·`mode1`·`mode2`·`allow_targets` 키). 관련 결정: [ADR-0002 출발지 IP 허용 목록](../decisions/ADR-0002-source-ip-allowlist.md), [ADR-0013 출발지 IP 차단 목록](../decisions/ADR-0013-relay-source-deny-list.md).
@@ -157,6 +157,16 @@ TCP 진입점은 오류를 알리는 바이트를 보내지 않고 정상 종료
 | 요청과 후속 바이트를 함께 보냄 | 뷰어가 250바이트 요청 바로 뒤에 `56 3E 61`(`V>a`)을 같은 쓰기로 보냄 | 매칭 직후 서버가 받는 첫 바이트가 `V>a`다. 250바이트 요청은 서버에 전달하지 않는다. |
 
 형식의 증거는 [호환성 검증 기록 3절](repeater-compat-record.md#3-관찰-증거)이다. 아래 계약 시험은 `vnc-relay`를 대상으로 한다. 현재 자동 시험 결과는 `cargo xtask scenarios`가 만드는 `scenario-report.md`와 CI에서 확인한다. 실행 방법과 판정 기준은 [테스트 규칙](../conventions/testing.md)을 따른다.
+
+이 계약은 머리말의 명확화를 거치면서도 1.0.0을 유지했다. 그래서 수동 기록의 VNC Relay 실행파일(커밋 `70ff541`·`ceb6a7c`)도 같은 형식 버전을 대상으로 한다. 다른 계약의 버전은 그 기록 당시의 것이다. 지원 조합별 근거는 다음과 같다.
+
+| 지원 조합 | 주체·테스트 위치 | 확인할 계약 규칙 | 검증 근거 |
+| --- | --- | --- | --- |
+| 시험 클라이언트 ↔ `vnc-relay`, Windows 11 x64·Ubuntu 24.04 LTS x64 | 아래 표의 단위·통합 시험 | 1·2절 | 각 OS의 시나리오 보고서와 CI |
+| UltraVNC Server·Viewer 1.8.3.0 ↔ Windows VNC Relay(TCP Mode I·II) | 수동 | RLY-006·010·011 | [실제 UltraVNC 수동 확인 기록](../how-to/verify-ultravnc-manually.md#41-수동-실행-기록)과 [기록 6절](repeater-compat-record.md#6-모드전송-조합-검증) |
+| noVNC 1.7.0 ↔ VNC Relay WS·WSS 뷰어 | 자동 WS-025(`#[ignore]`)와 수동 [기록 6절](repeater-compat-record.md#6-모드전송-조합-검증) | WS-025, 1.1절 F | 자동 결과는 별도 실행 결과([WebSocket 계약 5절](websocket-relay-v2.md#5-예제와-계약-테스트)). 수동은 기록 6절 |
+| Repeater 1.6.0.0과 Windows VNC Relay의 같은 입력 비교 | 수동 비교 캡처 | 3.1절 | [기록 7절](repeater-compat-record.md#7-계약-64-비교-캡처) |
+| UltraVNC ↔ Ubuntu VNC Relay, 실제 UltraVNC ↔ WS·WSS 서버 진입점 | 없음 | RLY-006·010·011, 1.1절 A | 미실행. Ubuntu VM(분리 실행 환경)이 없다. Ubuntu 쪽은 자동 시험으로 확인하며, 이 자동 시험을 RLY-006·010·011의 Ubuntu 지원 근거로 쓰는 것은 제안이다. WS·WSS 서버 조합도 자동 시험으로만 확인한다 |
 
 | 주체·테스트 위치 | 확인할 계약 규칙 |
 | --- | --- |

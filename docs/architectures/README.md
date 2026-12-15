@@ -29,7 +29,7 @@
 | [메트릭 모듈 설계](metrics.md) | 메트릭 값을 어디에서 기록하고, 응답할 때 현재 값과 프로세스 값을 어떻게 읽으며, 추이를 어떻게 보관하고, 상태 리스너와 관리 API가 같은 값을 어떻게 내보내는가 | Current | Draft | Verified — [대조 기록](metrics.md#대조-기록) |
 | [접속 출처 모듈 설계](source-stats.md) | 중계 연결 사건을 클라이언트 주소마다 어떻게 세어 보관하고, 국가·ASN을 로컬 IP 정보 DB에서 어떻게 찾으며, DB 파일을 어떻게 읽고 다시 읽고, 관리 API가 기간별 집계를 어떻게 만드는가 | Target | Draft | 미대조 |
 | [대시보드 공통 컴포넌트 모듈 설계](dashboard-components.md) | 대시보드 공통 조각(버튼·입력·배지·경고·카드·지표·게이지·상단 메뉴·언어 선택·데이터 표·링크·대화상자)과 아이콘을 어떤 DOM·옵션·상태 속성으로 만들고, 색과 크기를 토큰 CSS에서 가져오는가 | Current | Draft | Verified — [대조 기록](dashboard-components.md#대조-기록) |
-| [대시보드 운영 현황 앱 구조](dashboard-operations-overview.md) | 운영 현황 화면(SCR-001)의 파일 배치, 모듈 책임, 조회·갱신 흐름, 실패 처리, 로그아웃, 표시 형식을 어떻게 나누는가 | Current | Draft | Partial — [대조 기록](dashboard-operations-overview.md#대조-기록) |
+| [대시보드 운영 현황 앱 구조](dashboard-operations-overview.md) | 운영 대시보드 화면(SCR-001·002·004~008)의 파일 배치, 모듈 책임, 조회·갱신 흐름, 실패 처리, 로그아웃, 표시 형식을 어떻게 나누는가 | Current | Draft | Partial — [대조 기록](dashboard-operations-overview.md#대조-기록) |
 | [파일 변경 감지 모듈 설계](file-watch.md) | 설정 파일과 인증서·개인키 파일의 변경을 어떻게 감지하고, 안정된 후보를 어떻게 한 번에 검증해 교체하며, 실패와 재시작 필요를 어떻게 알리는가 | Current | Draft | Verified — [대조 기록](file-watch.md#대조-기록). 편집기 공유 모드·디렉터리 삭제와 Ubuntu 알림의 미검증 범위는 해당 문서를 따른다. |
 | [설정 보기·편집 모듈 설계](config-edit.md) | GET/PATCH가 실행 값·파일 상태를 읽고, 같은 TOML을 보존 편집하며, 재로드와 직렬화해 파일·실행 값·감사를 연결하는가 | Current | Active | Verified — [대조 기록](config-edit.md#8-current-구조-대조) |
 

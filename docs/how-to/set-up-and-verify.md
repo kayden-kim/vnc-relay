@@ -264,14 +264,14 @@ Windows에서는 `just 1.59.0`, `uv 0.12.2`로 확인했다.
 
 ## 4. 검증
 
-자동 검사 결과는 `cargo xtask scenarios`가 `.work/reports/scenario-report.md`에 만드는 보고서와 CI에서 확인한다. 이 절에는 자동 검사로 다시 얻을 수 없는 최신 수동 근거와 미실행 범위만 둔다. 기록 방법은 [검증 기록](../AGENTS.md#검증-기록)을 따른다.
+반복할 검증은 3.3절(변경 범위별), 3.4절(전체 완료), 8절(Windows 서비스·트레이)이다. 자동 검사 결과는 `cargo xtask scenarios`가 `.work/reports/scenario-report.md`에 만드는 보고서와 CI에서 확인하고, 이번 실행의 결과는 작업 보고에 남긴다. 이 절에는 자동 검사로 다시 얻을 수 없는 수동 근거와 미실행 범위만 둔다. 4.1절은 도구 설치, 4.2절은 다른 문서에 둔 수동 근거의 위치, 4.3절은 Windows 서비스·트레이의 근거와 남은 확인이다. 기록 방법은 [검증 기록](../AGENTS.md#검증-기록)을 따른다.
 
 ### 4.1 도구 설치 확인
 
 | 확인 대상 | 날짜·대상 | 환경·방법 | 실제 결과 |
 | --- | --- | --- | --- |
 | Windows Build Tools 설치 | 2026-10-20, 커밋 `e1cfc4f` 기반 작업 트리 | Windows 11 Pro 10.0.26200 x64. 3.1절의 winget 설치 명령을 UAC 승인 뒤 실행하고 `vswhere`로 확인했다 | 통과. VCTools 작업 부하가 있는 Build Tools 2022 17.14.37806.7을 찾았다. NASM 없이 `AWS_LC_SYS_PREBUILT_NASM=1`을 사용했다 |
-| Ubuntu Chrome 설치 | 2026-10-22, 커밋 `df3b5b2` | Ubuntu 24.04.4 LTS x86_64(WSL2, 커널 6.6.87.2-microsoft-standard-WSL2). Windows의 root 셸에서 아래 명령으로 설치했다 | 통과. `command -v google-chrome`은 `/usr/bin/google-chrome`, `dpkg-query -W google-chrome-stable`은 `156.0.8078.47-1`이었다. 내려받은 .deb는 설치 뒤 지웠다 |
+| Ubuntu Chrome 설치 | 2026-10-22, 커밋 `df3b5b2` | Ubuntu 24.04.4 LTS x86_64(WSL2, 커널 6.6.87.2-microsoft-standard-WSL2). Windows의 root 셸에서 아래 명령으로 설치했다 | 통과. `command -v google-chrome`은 `/usr/bin/google-chrome`, `dpkg-query -W google-chrome-stable`은 `156.0.8078.47-1`이었다 |
 | rustup 설치 | 두 OS의 3.1절 설치 절차 | 검증 환경에 rustup이 이미 설치되어 있었다 | 미실행. 설치 명령 자체는 확인하지 않았다 |
 
 Chrome 설치에 사용한 명령은 다음과 같다.
@@ -314,7 +314,7 @@ OPS-050의 Windows 시험은 수락·대상 소켓의 K 값을 다시 읽어 대
 
 | 확인 대상 | 실제 결과·증거 |
 | --- | --- |
-| 관리자 권한의 실제 SCM 시험(OPS-074~077·080) | 통과. 사용자 승인으로 실행한 `--ignored --test-threads=1 --nocapture` 결과는 `4 passed; 0 failed`, 13.73초다. 등록 속성·운영자 권한·설치 실패 정리·SCM 시작과 유예 종료·시작 실패 종료 코드를 확인했다. 시작 실패의 서비스 종료 코드는 3·3·4·5였다. 실행 중 전 상태는 `[StartPending]`, 중지 중 두 번째 요청은 `exit Some(1061)`이었다 |
+| 관리자 권한의 실제 SCM 시험(OPS-074~077·080) | 통과. 사용자 승인으로 `--ignored --test-threads=1 --nocapture`로 실행한 관리자 권한 시험 4개가 모두 통과했다(정리 가드 강화 전). 등록 속성·운영자 권한·설치 실패 정리·SCM 시작과 유예 종료·시작 실패 종료 코드를 확인했다. 시작 실패의 서비스 종료 코드는 3·3·4·5였다. 실행 중 전 상태는 `[StartPending]`, 중지 중 두 번째 요청은 `exit Some(1061)`이었다 |
 | 최종 정리 가드의 관리자 실행 | 미실행. 위 실행 뒤 fixture 정리 가드를 실행파일 토큰 정확 일치 조건으로 강화했다. 최종 가드로 등록·정리하는 관리자 실행 결과는 없다 |
 | 서비스 운영자(OPS-079) | 통과. `--operator`로 지정한 사용자의 실제 일반 터미널에서 `sc.exe stop`은 0 뒤 STOPPED, `sc.exe start`는 0 뒤 RUNNING이었다. UAC 창은 없었다 |
 | 일반 세션 설치(OPS-075) | 통과. `vnc-relay.exe service install --config relay.toml`은 종료 코드 1과 `error[service_access_denied]: 서비스를 다룰 권한이 없다. 관리자 권한 터미널에서 실행한다.`였다 |

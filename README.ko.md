@@ -51,7 +51,7 @@
 
 ### 계약 버전
 
-현재 소스가 구현한 버전은 설정 [vnc-relay-config 4.4.0](docs/contracts/config-v4.md), 운영 로그 [ops-info 2.3.0](docs/contracts/ops-info-v2.md), WebSocket [websocket-relay 2.2.0](docs/contracts/websocket-relay-v2.md), 관리 API [management-api 1.5.0](docs/contracts/management-api-v1.md), 메트릭 [vnc-relay-metrics 1.2.0](docs/contracts/metrics-v1.md)이다. 접속 ticket과 `/metrics`는 기본으로 꺼져 있다.
+현재 버전과 호환성 규칙은 [설정](docs/contracts/config-v4.md)·[운영 로그](docs/contracts/ops-info-v2.md)·[WebSocket](docs/contracts/websocket-relay-v2.md)·[관리 API](docs/contracts/management-api-v1.md)·[메트릭](docs/contracts/metrics-v1.md) 계약에서 확인한다. 업그레이드할 때는 [설정 v3에서 v4로 이전](docs/contracts/config-v4.md#33-v3-파일을-v4로-옮기기)과 [WebSocket 뷰어 URL 변경](docs/contracts/websocket-relay-v2.md#31-1x-클라이언트를-200으로-옮기기)을 확인한다.
 
 noVNC 클라이언트는 포함하지 않는다. noVNC는 외부 클라이언트로 접속할 수 있고, 상호운용 시험에만 쓴다.
 

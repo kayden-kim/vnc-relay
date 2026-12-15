@@ -16,38 +16,15 @@
 
 ## 적용 범위와 추적
 
-- [PRD 확정 기준](../requirements/PRD.md#확정-기준)을 적용한다. 각 스펙의 상태와 적용 범위를 구분하며, 채택 여부를 검증 완료로 간주하지 않는다.
-- 각 문서의 규칙 ID는 독립적인 동작을, 시나리오 ID는 그 동작의 수용 조건을 가리킨다. PRD FR ID와 AC ID는 유지한다.
-- PRD의 각 요구사항 행([기능](../requirements/PRD.md#6-기능-요구사항), [보안](../requirements/PRD.md#보안-시나리오-연결), [비기능](../requirements/PRD.md#8-비기능-요구사항), [호환성](../requirements/PRD.md#9-호환성-조사와-독립-구현-원칙), [수용 기준](../requirements/PRD.md#10-검증-및-수용-기준))은 수용 시나리오를 링크한다. 스펙의 `요구사항 ID`는 같은 링크를 역방향으로 기록하며, `관련 규칙`은 세부 기준을 가리킨다.
-- 업무 용어는 루트 [용어집](../../GLOSSARY.md)을 따른다.
-- 수용 테스트 표는 시나리오와 기대 결과만 정의한다. 시나리오와 테스트의 연결은 테스트 소스 코드의 메타 정보로, 커버리지·결과는 메타 정보에서 생성한 보고서로 관리한다([검증 기록](../AGENTS.md#검증-기록)). 메타 정보 문법과 보고 명령은 [테스트 컨벤션](../conventions/testing.md)이 정한다. 보고서는 `cargo xtask scenarios`가 저장소 루트의 `.work/reports/scenario-report.md`로 만든다. 시나리오별 연결과 결과는 이 보고서에서 확인하며 이 문서에는 적지 않는다. 테스트와 연결되지 않은 시나리오는 보고서에 `미연결`로 나온다. 문서 검증을 통신·UI·호환성 테스트 통과로 간주하지 않는다.
-- 교환 계약 7건은 [계약 목록](../contracts/README.md)에 Active로 등록되어 있다. 정확한 형식과 호환성은 각 계약이 정한다. 계약 테스트의 연결과 실행 방법도 각 계약에서 관리한다. 기본값·유효 범위·기본 포트는 [설정 계약](../contracts/config-v4.md), Rust 라이브러리는 [PRD 확정 기준](../requirements/PRD.md#확정-기준)의 "구현 기술" 행이 기준이다. rustls 암호 모듈은 aws-lc-rs이며 허용 암호 스위트는 그 모듈의 rustls 기본 목록이다. 시각 기준은 [디자인 기준](../design/DESIGN.md)을 따른다.
-- v4 설정을 쓰는 VNC Relay는 v3 설정 파일을 거절한다. 설정 이전·롤백은 [설정 계약 3.3절](../contracts/config-v4.md#33-v3-파일을-v4로-옮기기)을 따른다. 고정 상호운용 대상과 관찰 결과는 [호환성 검증 기록](../contracts/repeater-compat-record.md), 성능 합격 기준은 [운영 스펙 6절](operations.md#6-비기능호환성출처-수용-조건), 출처·MIT 고지는 [라이선스 검토 기록](../how-to/check-dependency-licenses.md)을 따른다.
+[PRD 확정 기준](../requirements/PRD.md#확정-기준)과 위 표의 상태를 함께 확인한다. Windows 서비스는 [운영 스펙 3.7절](operations.md#37-windows-서비스-실행)과 [CLI 계약 1.9절](../contracts/cli-v1.md#19-windows-서비스-실행)을 따른다. 트레이 앱은 [메뉴·상태 문구](windows-tray.md#8-미결정-사항)가 미결정인 초안이며 AC-59는 미채택이다.
 
-| 수용 범위 | 시나리오 | PRD 연결 |
-| --- | --- | --- |
-| 공유 리스너·서버·신뢰 프록시 | [WS-028~036](websocket.md#7-수용-테스트), [RLY-028](relay.md#7-수용-테스트) | AC-44~45 |
-| 설정 v4·신뢰 목록 재로드·최근 로그 보관·로그 v2 | [OPS-065~069](operations.md#7-수용-테스트) | AC-13·AC-45~47 |
-| 최근 로그 API·양쪽 전송 경로·전달 주소 | [MGT-046~051](management.md#7-수용-테스트) | AC-45~46·AC-48 |
-| 최근 로그 화면·기존 화면의 양쪽 전송 경로 | [DASH-054~063](dashboard.md#7-수용-테스트) | AC-46·AC-48 |
-| 역할별 접속 ticket 확인 | [WS-037~046](websocket.md#7-수용-테스트) | AC-49 |
-| ticket 연결의 중계 ID 대조와 세션 만료 | [RLY-029~032](relay.md#7-수용-테스트) | AC-50 |
-| ticket 설정 검증·경고·재로드·비노출 | [OPS-070~073](operations.md#7-수용-테스트) | AC-51 |
-| 종료 원인 `session_expired`와 ticket 설정 보기·편집 | [MGT-052~053](management.md#7-수용-테스트) | AC-52 |
-| 도움말 사이트 | [HELP-001~012·014~018](help-site.md#7-수용-테스트) | AC-53·AC-55 |
-| 대시보드 도움말 링크 | [DASH-064](dashboard.md#7-수용-테스트) | AC-54 |
-| 대기·최근 종료 목록의 주소·전송 경로·지속 시간 API | [MGT-054~055](management.md#7-수용-테스트) | AC-56 |
-| 대기·최근 종료 목록의 열과 세션 로그 링크 | [DASH-065~066](dashboard.md#7-수용-테스트) | AC-56 |
-| 접속 출처: IP 정보 DB 읽기·통계 API·화면 | [OPS-095~099](operations.md#7-수용-테스트), [MGT-062~064](management.md#7-수용-테스트), [DASH-082~088](dashboard.md#7-수용-테스트) | AC-63~65 |
-| 출발지 IP 차단 목록: 판정·끊기·설정·API·화면 | [OPS-100~101](operations.md#7-수용-테스트), [RLY-033~034](relay.md#7-수용-테스트), [WS-047~048](websocket.md#7-수용-테스트), [MGT-065~066](management.md#7-수용-테스트), [DASH-089~091](dashboard.md#7-수용-테스트) | AC-66~68 |
-
-Windows 서비스 명령은 [CLI 계약 1.9절](../contracts/cli-v1.md#19-windows-서비스-실행), 서비스 동작은 [운영 스펙 3.7절](operations.md#37-windows-서비스-실행), 트레이 동작은 [Windows 트레이 앱 스펙](windows-tray.md)을 따른다. 수동 확인 범위와 남은 시험은 [Windows 서비스 시험](../how-to/set-up-and-verify.md#windows-서비스-시험)에 있다. 트레이 앱 스펙은 메뉴·상태 문구가 미결정이므로 Draft다.
-
-| 수용 범위 | 시나리오 | PRD 연결 |
-| --- | --- | --- |
-| 서비스 설치·해제·설정 검사·명령 오용 | [OPS-074~075](operations.md#7-수용-테스트), [OPS-080~081](operations.md#7-수용-테스트) | AC-57 |
-| 서비스 시작·중지·시스템 종료·시작·중지 권한 | [OPS-076~079](operations.md#7-수용-테스트) | AC-58 |
-| 트레이 앱 | [TRAY-001~013](windows-tray.md#7-수용-테스트) | AC-59 |
+| 찾는 내용 | 기준과 확인 방법 |
+| --- | --- |
+| 요구사항에서 시나리오 찾기 | PRD의 [기능](../requirements/PRD.md#6-기능-요구사항)·[보안](../requirements/PRD.md#보안-시나리오-연결)·[비기능](../requirements/PRD.md#8-비기능-요구사항)·[호환성](../requirements/PRD.md#9-호환성-조사와-독립-구현-원칙)·[수용 기준](../requirements/PRD.md#10-검증-및-수용-기준)에서 `관련 스펙 시나리오`를 연다. |
+| 시나리오에서 요구사항 찾기 | 각 스펙 7절의 `요구사항 ID`가 상위 요구사항을, `관련 규칙`이 세부 동작을 가리킨다. 용어는 [용어집](../../GLOSSARY.md)을 따른다. |
+| 형식·호환성·시각 기준 | [계약 목록](../contracts/README.md)에서 형식과 양쪽 계약 테스트를 찾는다. v3 설정은 v4에서 거절하므로 [설정 이전·롤백](../contracts/config-v4.md#33-v3-파일을-v4로-옮기기)을 확인한다. 화면은 [디자인 기준](../design/DESIGN.md)과 [채택된 시안](../design/README.md)을 따른다. |
+| 자동 검증 | [테스트 컨벤션 7절](../conventions/testing.md#7-테스트와-스펙-시나리오-연결)에 따라 `cargo xtask scenarios`로 `.work/reports/scenario-report.md`를 만든다. 표식이 없는 시나리오는 `미연결`이다. 채택이나 문서 검사 통과를 동작 시험 통과로 보지 않는다. |
+| 수동 확인과 측정 | [상호운용](../contracts/repeater-compat-record.md) · [성능과 잔여 자원](../how-to/measure-performance.md) · [출처·라이선스](../how-to/check-dependency-licenses.md) · [Windows 서비스·트레이](../how-to/set-up-and-verify.md#windows-서비스-시험) · [대시보드](../how-to/verify-dashboard-frontend.md#4-검증) · [도움말 게시](../how-to/publish-help.md#4-검증) |
 
 ## 문서 검증 기록
 

@@ -197,7 +197,7 @@ CSRF 토큰은 메모리에만 둔다. 저장소(localStorage, sessionStorage)�
 
 - 응답의 `as_of`는 화면에 쓰지 않는다. "마지막 성공 갱신"은 클라이언트가 응답을 적용한 시각이다 (구현 판단).
 - 방향별 바이트는 두 줄이다. 각 줄은 `.direction-mark.direction-mark-1` 또는 `.direction-mark.direction-mark-2`, 흐린 방향 이름, 값 순서다. 표식은 `aria-hidden="true"`인 장식이다. 뷰어→대상은 `chart-1`, 대상→뷰어는 `chart-2`다(DESIGN 378·643행).
-- 활성 세션·최근 종료 표의 전송량 칸(`bytesCell`)은 숫자 열이 아니라 두 줄 묶음이다. 두 표는 `numericColumns`를 쓰지 않아 머리글과 값이 모두 왼쪽이다(사용자 결정 2026-11-26). 이전에는 `numericColumns: ['bytes']`가 머리글만 칸의 오른쪽 끝으로 보냈다. 표 폭(1440px 이상)에서는 `.cell-bytes`가 줄바꿈을 막고, 카드에서는 막지 않는다.
+- 활성 세션·최근 종료 표의 전송량 칸(`bytesCell`)은 숫자 열이 아니라 두 줄 묶음이다. 두 표는 `numericColumns`를 쓰지 않아 머리글과 값이 모두 왼쪽이다(사용자 결정 2026-11-26). `numericColumns: ['bytes']`를 쓰면 머리글만 칸의 오른쪽 끝으로 가서 왼쪽의 두 줄 값과 어긋난다. 표 폭(1440px 이상)에서는 `.cell-bytes`가 줄바꿈을 막고, 카드에서는 막지 않는다.
 - 활성 세션의 열 이름은 CPY-187이다. [상세] 링크는 `.button.button-outline`과 오른쪽 꺾쇠를 쓴다. 표 안 최소 높이는 데스크톱 `spacing.control-height-sm`, 모바일 `spacing.control-height-touch`다.
 - 역할·모드·전송 경로와 중립 종료 원인 배지는 아이콘이 없다. warning·destructive 종료 원인 배지는 상태 아이콘을 함께 쓴다(DESIGN 608·622~626·636행).
 
@@ -316,7 +316,7 @@ router.js mountRouter → metrics.js mountMetrics
 ```
 
 - 화면 값 계산은 `metrics-model.js`에만 둔다. `metrics.js`는 그 결과를 DOM으로 옮긴다.
-- 새 공통 조각은 없다. `components/icons.js`에 `metrics` 아이콘 하나를 더했다. login 복사본도 같은 줄을 가진다.
+- 새 공통 조각은 없다. 화면 전용 아이콘은 `components/icons.js`의 `metrics`이며 login 복사본에도 같은 줄이 있다.
 
 ### 상태와 요청 소유
 
@@ -413,7 +413,7 @@ router.js mountRouter → sources.js mountSources
 
 - 화면 값 계산은 `sources-model.js`에만 둔다. `sources.js`는 그 결과를 DOM으로 옮긴다.
 - `parseSources`는 화면에 표시하지 않는 `as_of`·`capacity`·`stored`도 검사하지만 화면 상태에 보관하지 않는다. `window_start`는 보관 상한 안내의 조건에 쓴다.
-- 새 공통 조각은 없다. `components/icons.js`에 `pin` 아이콘 하나를 더했다. login 복사본도 같은 줄을 가진다. 출처 표시 문구(CPY-276~278)는 번역하지 않으므로 `copy.js`의 `PROVIDER_ATTRIBUTION` 하나에 둔다.
+- 새 공통 조각은 없다. 화면 전용 아이콘은 `components/icons.js`의 `pin`이며 login 복사본에도 같은 줄이 있다. 출처 표시 문구(CPY-276~278)는 번역하지 않으므로 `copy.js`의 `PROVIDER_ATTRIBUTION` 하나에 둔다.
 - 마지막 사건 칸은 SCR-001과 같은 두 줄 시각이다. 그래서 `panels.js`의 `timeStack`을 내보낸다.
 
 ### 상태와 요청 소유
@@ -446,7 +446,7 @@ router.js mountRouter → sources.js mountSources
 - 결과는 어떤 경우에도 대화상자를 닫고 머리글 아래 알림 하나(`.sources-result`)로 보인다. 다음 차단·해제를 시작하거나 화면을 떠나기 전까지 남는다. 어조는 성공 success, 충돌·파일 상태·결과 불명·CPY-324 warning, 검증 실패·요청 거절·설정 읽기 실패 destructive, 편집 꺼짐 neutral이다. 5.5절의 오류 표가 정한 대로 `GET` 실패는 CPY-318, 결과를 알 수 없으면 CPY-317이다.
 - 목록이 바뀌었거나 바뀌었을 수 있으면(성공, 이미 있음, 해제할 항목 없음, 결과 불명, 편집 꺼짐) `X-Relay-Poll` 없이 현재 `window`로 한 번 다시 조회한다. 진행 중인 접속 출처 요청이 있으면 그 요청이 끝난 뒤에 보낸다(`pendingRequery`). 충돌·파일 상태·`config_invalid`·그 밖의 4xx·설정 읽기 실패는 다시 조회하지 않는다. `401`은 `/login/`으로 간다.
 - 포커스: 취소·Escape·실패는 호출한 버튼으로 돌아간다. 성공이나 다시 조회 뒤 그 버튼이 사라지면(예: [차단]이 [차단 해제]가 됨) 알림 영역(`tabindex="-1"`)으로 간다. 알림은 `scrollIntoView({ block: 'nearest' })`로 보이게 한다. 다시 조회로 표가 새로 그려져도 포커스가 있던 차단 버튼은 같은 버튼으로 이어진다.
-- 확인에 쓰는 `createDialog`는 `closeOnConfirm`(기본 true)·`returnFocus`(함수 가능)·`setBusy(label|null)`을 더했다. SCR-002·005의 기존 동작은 바뀌지 않는다.
+- 확인에는 `createDialog`의 `closeOnConfirm`(기본 true)·`returnFocus`(함수 가능)·`setBusy(label|null)`을 쓴다. 이 옵션을 쓰지 않는 SCR-002·005의 대화상자는 기본 동작 그대로다.
 
 ### 시험
 
@@ -464,13 +464,15 @@ router.js mountRouter → sources.js mountSources
 
 ## 대조 기록
 
-| 날짜 | 대상 | 환경 | 방법 | 실제 결과 |
-| --- | --- | --- | --- | --- |
-| 2026-11-17 | `9d43e3e`의 대기·활성·최근 종료 표 | Windows의 에이전트 조작 Chromium 탭. 버전은 원 기록에 없다. | `cargo xtask dashboard-serve`의 제품 화면과 파일 시안을 1280·1100·1024·1023·768·390·320px × ko·en으로 대조했다. | 가로 넘침 0건. 대기·활성 시각은 날짜와 시각·시간대 두 줄이며 주소 레이블은 값 위에 있다. 범위별 실제 결과와 허용 차이는 [시각 대조 기록](../how-to/verify-dashboard-frontend.md#41-시각-대조-기록)을 따른다. |
-| 2026-11-19 | `metrics.js`·`metrics-model.js`·`app.css`의 SCR-007 구현 | Windows 10.0.26200 x64, Chrome 157.0.8103.79, 에이전트 조작 탭 | 이 문서 17절의 규칙과 시안 SCR-007 프레임의 마크업·CSS를 코드와 비교했다. `cargo xtask dashboard-serve`의 시험 페이지와 시안 값의 가짜 API로 화면을 시안과 대조했다. | 남은 차이는 제목 단계(h2·h3), 조회 중의 핸들 행 생략, 클래스 이름(시안 `xfer`·`kv`는 `kpi-xfer`·`kv-list`)이다. 외부 수집 안내 아이콘은 구현을, 빈 원인 표 정렬과 모바일 배지 폭은 시안을 고쳤다. 폭별 결과는 [시각 대조 기록](../how-to/verify-dashboard-frontend.md#41-시각-대조-기록)을 따른다. |
-| 2026-11-20 | `sources.js`·`sources-model.js`·`app.css`의 SCR-008 구현 | Windows 10.0.26200 x64, Chrome, CDP 기기 크기 지정 | `sources.html?case=shot-<상태>`를 1280·1024·390·320px × ko·en(80장)으로 찍어 채택 시안 그림(`target/scr008-shots/`)과 대조했다. | 가로 넘침 0건, 콘솔 오류 0건. 남은 차이는 제목 단계(h1·h2·h3), 시험 값, 표 개수 배지의 표시 행 수(시안은 7행에 "상위 100개")다. |
-| 2026-11-23 | `sources.js`·`sources-deny.js`·`settings.js`·`app.css`의 주소 차단 구현 | Windows 10.0.26200 x64, Chrome 157.0.8103.79 헤드리스, CDP 기기 크기 지정 | `sources.html?case=shot-deny-<상태>`·`settings.html?case=shot-scr005-deny-<상태>`를 1280·390px × ko·en으로 찍어 채택 시안 프레임과 대조했다. 가로 넘침은 1280~320px에서 쟀다. | 가로 넘침 0건. 구현을 고친 차이는 행 버튼 안쪽 여백(16px → 시안 12px) 한 건이다. 남은 차이는 중립 알림 아이콘, 설정 확인의 세로 배치, VNC Relay 진단 키 줄 생략이다. 자세한 내용은 [시각 대조 기록](../how-to/verify-dashboard-frontend.md#41-시각-대조-기록)을 따른다. |
-| 2026-11-26 | `panels.js`·`data-table.js`·`settings.js`·`copy.js`·`components.css`의 SCR-001 표·카드 폭 경계와 설정 편집 안내 | Windows 10.0.26300 x64, 에이전트 조작 Chromium 탭, 실제 VNC Relay | 대기 연결(`labelPrimary`)과 활성·최근 종료 목록(`wide`)의 카드 전환 폭, 카드 첫 줄 레이블, 머리글 "전송량", `→` 방향 이름, 구역별 CPY-119를 코드와 DESIGN·스펙에 맞춰 보고 실제 화면에서 쟀다. | 활성·최근 종료 목록은 1439.98px 이하에서 카드, 그 위에서 표다. 이 폭에서 세 표 모두 끊긴 토큰이 없다. 폭별 측정과 자동 시험 결과는 [시각 대조 기록](../how-to/verify-dashboard-frontend.md#41-시각-대조-기록)을 따른다. |
+구현 대조는 `Partial`이다. 이 문서의 파일·모듈·흐름 설명을 코드와 대조한 범위는 아래 표뿐이다. SCR-002 세션 상세, SCR-004 설정 보기, SCR-006 최근 로그와 5~8절(조회 상태·갱신·실패 처리·로그아웃)은 코드 대조 기록이 없다. 이 화면들의 시안 대조는 아래 시각 대조 기록에, 동작의 자동 시험 결과는 [테스트 컨벤션](../conventions/testing.md)의 `cargo xtask scenarios`, `scenario-report.md`, CI에 있다.
 
-전체 화면 시안 대조·개수 배지·도움말 링크의 최신 기록도 같은 시각 대조 표에서 관리한다. 키보드·다른 엔진의 수동 결과는 [별도 기록](../how-to/verify-dashboard-frontend.md#42-키보드다른-엔진-확인-기록)을 따른다.
+| 범위 | 대상 | 환경·방법 | 결과 |
+| --- | --- | --- | --- |
+| SCR-001 대기·활성·최근 종료 표 | 2026-11-17, `9d43e3e` | Windows의 에이전트 조작 Chromium 탭(버전은 원기록에 없다). `cargo xtask dashboard-serve`의 제품 화면과 파일 시안을 1280·1100·1024·1023·768·390·320px × ko·en으로 대조 | 가로 넘침 없음. 대기·활성 시각은 날짜와 시각·시간대 두 줄이며 주소 레이블은 값 위에 있다. |
+| SCR-001 표·카드 폭 경계와 설정 편집 안내(`panels.js`·`data-table.js`·`settings.js`·`copy.js`·`components.css`) | 2026-11-26 작업 트리 | Windows 10.0.26300 x64, 에이전트 조작 Chromium 탭, 실제 VNC Relay. 대기 연결(`labelPrimary`)과 활성·최근 종료 목록(`wide`)의 카드 전환 폭, 카드 첫 줄 레이블, 머리글 "전송량", `→` 방향 이름, 구역별 CPY-119를 코드·DESIGN·스펙과 맞춰 보고 실제 화면에서 잼 | 활성·최근 종료 목록은 1439.98px 이하에서 카드, 그 위에서 표다. 이 폭에서 세 표 모두 끊긴 토큰이 없다. |
+| SCR-007 메트릭(`metrics.js`·`metrics-model.js`·`app.css`) | 2026-11-19 작업 트리 | Windows 10.0.26200 x64, Chrome 157.0.8103.79, 에이전트 조작 탭. 17절의 규칙과 시안 SCR-007 프레임의 마크업·CSS를 코드와 비교하고, `dashboard-serve`의 시험 페이지와 시안 값의 가짜 API로 화면을 시안과 대조 | 남은 차이는 제목 단계(h2·h3), 조회 중의 핸들 행 생략, 클래스 이름(시안 `xfer`·`kv`는 `kpi-xfer`·`kv-list`)이다. 외부 수집 안내 아이콘은 구현을, 빈 원인 표 정렬과 모바일 배지 폭은 시안을 맞췄다. |
+| SCR-008 접속 출처(`sources.js`·`sources-model.js`·`app.css`) | 2026-11-20 작업 트리 | Windows 10.0.26200 x64, Chrome, CDP 기기 크기 지정. `sources.html?case=shot-<상태>`를 1280·1024·390·320px × ko·en으로 찍어 채택 시안 그림과 대조 | 가로 넘침·콘솔 오류 없음. 남은 차이는 제목 단계(h1·h2·h3), 시험 값, 표 개수 배지의 표시 행 수(시안은 7행에 "상위 100개")다. |
+| SCR-008·SCR-005 주소 차단(`sources.js`·`sources-deny.js`·`settings.js`·`app.css`) | 2026-11-23 작업 트리 | Windows 10.0.26200 x64, Chrome 157.0.8103.79 헤드리스, CDP 기기 크기 지정. `sources.html?case=shot-deny-<상태>`·`settings.html?case=shot-scr005-deny-<상태>`를 1280·390px × ko·en으로 찍어 채택 시안 프레임과 대조하고 가로 넘침은 1280~320px에서 잼 | 가로 넘침 없음. 행 버튼 안쪽 여백은 시안의 12px로 맞췄다. 남은 차이는 중립 알림 아이콘, 설정 확인의 세로 배치, VNC Relay 진단 키 줄 생략이다. |
+
+폭별 측정, 범위별 허용 차이, 전체 화면 시안 대조·개수 배지·도움말 링크의 최신 결과는 [시각 대조 기록](../how-to/verify-dashboard-frontend.md#41-시각-대조-기록)을, 키보드·다른 엔진의 수동 결과는 [별도 기록](../how-to/verify-dashboard-frontend.md#42-키보드다른-엔진-확인-기록)을 따른다.
 

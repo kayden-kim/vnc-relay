@@ -93,14 +93,23 @@ Windows 11 x64 또는 Ubuntu 24.04 LTS x64에서 전체 시험을 계측 빌드�
 
 ## 4. 검증
 
-[검증 기록](../AGENTS.md#검증-기록)에 따라 실제 결과와 성공 조건을 대조한다.
+[검증 기록](../AGENTS.md#검증-기록)에 따라 실제 결과와 성공 조건을 대조한다. 측정할 때마다 아래 표의 조건을 확인한다. 이번 실행의 시험 수·소요 시간·로그 경로는 작업 보고에 남기고 이 문서에 누적하지 않는다.
 
-| 관찰 대상 | 성공 조건 | 확인 명령·방법 | 실제 결과 | 실행 증거 위치 |
-| --- | --- | --- | --- | --- |
-| 도구 버전 | `cargo-llvm-cov 0.9.2` | 3절 2단계의 `cargo llvm-cov --version` | 두 OS 통과. 설치 명령은 Ubuntu에서만 실행했다. Windows는 이미 설치되어 있었다 | 이 표 |
-| 강제 종료한 VNC Relay의 측정 | 시스템 시험만 실행해도 `src/serve.rs`에 실행된 줄이 있다 | `cargo test --test relay_matching_scenarios`를 계측 빌드로 실행하고 `cargo llvm-cov report --json`으로 확인했다 | 통과. 연속 모드 없이 0/787줄, 연속 모드로 Windows 421/809줄, Ubuntu 414/716줄 | 2026-11-29 작업 기록 |
-| Windows 전체 측정 | 종료 코드 0, `라인 커버리지:` 줄, HTML·JSON 파일 | 3절 3단계. 2026-11-29, 커밋 `3744d66`, Windows 11(10.0.26300), `AWS_LC_SYS_PREBUILT_NASM=1`, `MDBOOK` 지정 | 통과. 시험 1220건 중 통과 1213건, 미실행 7건, 실패 0건. 판정 통과, 종료 코드 0, 52분 40초. 전체 `92.2% (34393/37313)`. `summary.json`의 파일 109개가 제품 패키지 5개에 속하며, 패키지별 합계가 전체 합계와 같다 | `.work/reports/coverage-run/windows-rerun.log`, `.work/reports/coverage/windows/` |
-| Ubuntu 전체 측정 | 종료 코드 0, `라인 커버리지:` 줄, HTML·JSON 파일 | 3절 3단계. 2026-11-29, 커밋 `73464e5` 위의 미커밋 작업 트리(보고서 패키지 선택 수정 포함), WSL2 Ubuntu 24.04.4, `CARGO_TARGET_DIR=$HOME/vnc-relay-target`, `MDBOOK` 지정 | 통과. 시험 1218건, 실패 0, 판정 통과, 종료 코드 0, 46분 29초. 전체 `96.4% (33809/35054)`, `vnc-relay` 96.8%, adapters 95.0%, app 97.4%, domain 97.0%, tray 0.0%(0/3, Windows 전용 코드 제외 후 남은 줄). `summary.json`의 파일 97개를 패키지별로 더한 값이 전체 합계와 같다 | `.work/reports/coverage-run/ubuntu.log`, `.work/reports/coverage/linux/` |
+| 관찰 대상 | 성공 조건 | 확인 명령·방법 | 결과 확인 위치 |
+| --- | --- | --- | --- |
+| 도구 버전 | `cargo-llvm-cov 0.9.2` | 3절 2단계의 `cargo llvm-cov --version` | 명령 출력 |
+| 전체 측정 | 종료 코드 0, `판정: 통과`, `라인 커버리지:` 줄, HTML·JSON 파일 | 3절 3단계 | 명령 출력, `.work/reports/coverage/<OS>/`, `.work/reports/scenario-report.md` |
+| 측정 대상 패키지 | `summary.json`의 파일이 모두 1.1절의 제품 패키지에 속하고, 패키지별 합계가 전체 합계와 같다 | `summary.json` 대조 | `.work/reports/coverage/<OS>/summary.json` |
+| 강제 종료한 VNC Relay의 측정 | 시스템 시험만 실행해도 `src/serve.rs`에 실행된 줄이 있다 | `cargo test --test relay_matching_scenarios`를 계측 빌드로 실행하고 `cargo llvm-cov report --json`으로 확인한다 | 판단 근거: [xtask 설계 선택](../architectures/xtask.md#7-설계-선택)의 LLVM 연속 모드 행. 연속 모드 없이 0/787줄, 연속 모드로 Windows 421/809줄·Ubuntu 414/716줄이었다 |
+
+`Verified` 상태의 근거는 2026-11-29의 두 OS 전체 측정이다. 두 실행 모두 위 성공 조건을 만족했다. 한 번 측정에 두 OS 모두 45~55분이 걸렸다.
+
+| OS | 대상·환경 | 결론 |
+| --- | --- | --- |
+| Windows | 커밋 `3744d66`, Windows 11(10.0.26300), `AWS_LC_SYS_PREBUILT_NASM=1`, `MDBOOK` 지정. cargo-llvm-cov는 이미 설치되어 있었다 | 통과. 전체 `92.2% (34393/37313)`. `summary.json`의 파일이 모두 제품 패키지 5개에 속했다 |
+| Ubuntu | 커밋 `73464e5` 위의 미커밋 작업 트리(보고서 패키지 선택 수정 포함), WSL2 Ubuntu 24.04.4, `CARGO_TARGET_DIR=$HOME/vnc-relay-target`, `MDBOOK` 지정. 도구 설치 명령(3절 1·2단계)을 실행했다 | 통과. 전체 `96.4% (33809/35054)`. tray는 Windows 전용 코드를 빼고 남은 3줄이 0.0%다 |
+
+보고서는 1.1절에 따라 로컬에만 만들고 보관하지 않는다. 당시 시험 수·소요 시간·패키지별 수치는 [기록 보존본](https://github.com/kayden-kim/vnc-relay/blob/b09f196d17e33a5a825503ad7ccf5b04845c6954/docs/how-to/measure-coverage.md#4-검증)에 있다.
 
 ## 5. 중단 조건
 

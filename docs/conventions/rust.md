@@ -1,6 +1,6 @@
 # Rust 코드 컨벤션
 
-공통 표준: project-docs `docs/conventions/rust-naming-standard.md` (2026-11-24 확정, [원문](https://github.com/kayden-kim/project-docs/blob/main/docs/conventions/rust-naming-standard.md)). 7절의 이름 규칙은 이 표준을 옮긴 것이므로 원본이 바뀌면 이 문서도 같은 변경에서 고쳐야 한다.
+7절은 2026-11-24에 채택한 [Rust 이름 짓기 공통 표준](https://github.com/kayden-kim/project-docs/blob/a60b4eea84843d520baa085ac6bc0c671d19cc1a/docs/conventions/rust-naming-standard.md)을 이 저장소에 적용한 규칙이다. 원본이 바뀌면 이 문서도 같은 변경에서 고쳐야 한다.
 
 같은 개념은 어느 crate에서나 같은 이름으로 쓰고, 서식과 위험한 코드 패턴은 사람이 아니라 도구가 판정하게 한다. 이름은 [용어집](../../GLOSSARY.md)의 코드 영어 이름에서 시작하고, 모듈은 [코드 지도](../architectures/code-map.md)의 레이어와 위치를 따른다. 이름 규칙의 본문은 [7절](#7-이름-짓기-규칙과-목록)에 모두 적었다. 이 저장소에서 작업하는 사람은 이 문서만 읽고 타입·trait·모듈·crate 이름을 지을 수 있어야 한다. 서식은 rustfmt 기본값, 금지 패턴은 작업 공간 lint로 막는다.
 
@@ -147,27 +147,14 @@ cargo xtask layers
 
 ## 6. 기존 코드 마이그레이션
 
-2026-11-24에 7절과 다르던 기존 이름과 시험 코드 구조를 모두 고쳤다. 이 절은 바꾼 내용과 바꾸지 않은 예외를 기록한다. 새 코드는 이 절이 아니라 7절을 따른다. 바꾼 이름은 import한 곳과 코드 지도·도메인 모델·모듈 설계의 심볼을 같은 변경에서 고쳤다.
+이름과 시험 구조의 전환은 끝났다. 이전 심볼로 코드를 찾을 때만 [2026-11-24 이름 대응표](https://github.com/kayden-kim/vnc-relay/blob/b09f196d17e33a5a825503ad7ccf5b04845c6954/docs/conventions/rust.md#6-기존-코드-마이그레이션)를 쓴다. 예를 들어 패키지 `vnc-relay-application`의 디렉터리는 `crates/app`이다.
 
-| 규칙 | 바꾼 내용 |
-| --- | --- |
-| 오류 이름: `Failure` → `<개념>Error`([7.7절](#77-금지-이름과-부딪히는-지점)) | `AdminFailure`→`AdminError`, `ListenerFailure`→`ListenerError`, `BindFailure`→`BindError`, `WatchFailure`→`WatchError`, `HandshakeFailure`(`crates/adapters/src/tls_listener.rs`)→`TlsHandshakeError`, `IpDbFailure`→`IpDbError`. 원래 `IpDbError`였던 감싸는 구조체는 `IpDbReadError`로 바꿨다. 비공개 `Failure`는 `crates/app/src/relay/target.rs`에서 `TargetConnectError`, `src/service.rs`에서 `ServiceError`가 되었다 |
-| `Result` suffix → `Outcome` 또는 개념 이름 | `ReloadResult`→`LastReloadOutcome`(`ReloadOutcome`이 이미 있어서 구분했다), `AdminTerminateResult`→`AdminTerminateOutcome`, `ConfigEditResult`→`ConfigEditOutcome` |
-| 같은 이름 충돌([7.3절](#73-suffix가-필요한-조건) A2) | 도메인 enum `entry_point::Listener`→`ListenerKind`(adapters trait `Listener`는 그대로). `target_policy::TargetHost`→`TargetItemHost`(`handshake::TargetHost`는 그대로) |
-| `Control`이 포트가 아닌 타입 | `IdleControl`→`IdleTimerHandle`, `StopControl`→`StopRequest`, 비공개 `SessionControl`(`crates/app/src/relay.rs`)→`SessionHandle` |
-| crate 이름: `vnc-relay-app` → `vnc-relay-application`([7.5절](#75-모듈-파일-crate-이름)) | 패키지 이름과 `vnc_relay_application` import, `Cargo.toml`, `xtask/src/layers.rs`, 배포 고지, 문서를 함께 바꿨다. 디렉터리 `crates/app`은 그대로다 |
-| 개념 타입의 모듈 이름 되풀이([7.3절](#73-suffix가-필요한-조건) C) | `account::AccountName`→`Name`, `admin_session::{AdminSessionToken→Token, AdminSessionPolicy→Policy, AdminSessionTable→Table}`, `budget::BudgetPermit`→`Permit`, `handshake::HandshakePolicy`→`Policy`, `login_limit::LoginLimitPolicy`→`Policy`, `recent_closed::RecentClosedList`→`List`, `session::{SessionId→Id, SessionState→State}`, `ticket::{TicketParts→Parts, TicketClaims→Claims, TicketPolicy→Policy, TicketKey→Key, TicketKeyList→KeyList, TicketUseTable→UseTable}`. 이름이 겹치는 `Policy`는 부모 모듈을 붙여 쓴다(`handshake::Policy`). `crates/app`·`crates/adapters`도 같은 규칙을 적용했다. `accounts::{AccountsDiagnostic→Diagnostic, AccountsWarning→Warning}`, `relay::{RelayCounts→Counts, RelayState→State, RelayEndpoint→Endpoint}`(뒤의 둘은 비공개), `reload::ReloadTrigger`→`Trigger`, `reload::snapshot::ReloadCell`→`Cell`, `metrics::history::{HistoryWindow→Window, HistoryPoint→Point}`, `sources::SourcesReport`→`Report`, `tls::TlsFile`→`File`. 표준 라이브러리나 도메인 이름과 겹치는 것은 부모 모듈을 붙여 쓴다(`tls::File`, `snapshot::Cell`). `crates/app/src/relay.rs`는 도메인 `session::State`를 `vnc_relay_domain::session::State`로 쓴다. 이 파일에 하위 모듈 `session`이 있어서 부모 모듈 import로 풀 수 없다 |
-| 함수 직접 import([7.7절](#77-금지-이름과-부딪히는-지점)) | 작업 공간·표준·외부 crate의 함수 import를 모두 부모 모듈 경유 호출로 바꿨다(`toml_text::error_position(..)`). 매크로(`json!`, `pin!`, `ready!`)와 모듈 import는 대상이 아니다 |
-| 시험 대역 이름([2절](#2-규칙)) | 포트·소켓·스트림을 대신하는 시험 전용 타입을 모두 `Fake`·`Stub`·`Spy`로 시작하게 바꿨다(`TestClock`→`FakeClock`, `TestStream`→`FakeRelayStream`, `Recorder`→`SpyEventSink`, `FixedProcess`→`StubProcessStatsSource`). 대역이 아닌 보조 타입(`TestCase`, `TestResult`, `PartialWrites`, `FrameGate` 등)은 그대로다 |
-| 시험 코드의 `#[path]`와 `mod.rs`([2절](#2-규칙)) | `#[path]` 속성 43개를 모두 없앴다. 여러 시험 대상이 함께 쓰던 `tests/common/`과 `crates/adapters/tests/common/`의 도구는 작업 공간 crate `vnc-relay-testkit`(`crates/testkit`)의 모듈로 옮겼다. `tests/dashboard_live.rs`와 `tests/ticket_system.rs`는 `tests/<주제>/main.rs`와 하위 모듈로 나눴다. `src/serve.rs`의 불필요한 `#[path]`는 지웠다 |
+기존 이름을 판정할 때는 다음 구분을 적용한다. 새 이름은 [7절](#7-이름-짓기-규칙과-목록)에서 고른다.
 
-- 금지 이름(`Dto` `Repository` `UseCase` `Interactor` `Manager` `Impl` `Handler` 등)을 쓰는 운영 코드 선언은 0개다. 시험 코드와 `xtask/`는 이 점검에서 뺐다. 시험 전용 타입은 suffix 규칙 대상이 아니다([2절](#2-규칙)).
-- 코드를 바꾸지 않고 이 문서가 허용하도록 고친 것: adapters의 `Policy`(`AcceptPolicy`, `WsPolicy`)와 비공개 `Snapshot`(`QuerySnapshot`), 닫힌 목록 밖 suffix(`Guard` `Parser` 등, [7.9절](#79-등록-suffix와-예외-이름)).
-- 비공개 `Wire`(`crates/adapters/src/websocket.rs`)는 소켓을 감싸는 enum이다. 어댑터 내부 저장·전송 형식을 뜻하는 `Wire` suffix와 뜻이 다르다. 모듈 안 비공개 보조 타입이므로 바꾸지 않았다.
-- `LogsFilter`는 조회 조건 입력이다. 표준은 `Query`로 바꾸기를 필요할 때로 둔다. 바꾸지 않았다.
-- 7.3절 C의 예외로 남긴 이름: 7.7절이 업무 이름으로 정한 `Config…`(`ConfigView`, `ConfigPatch`, `ConfigItem`, `ConfigChange`, `ConfigValue`, `ConfigActor`, `ConfigReloadKind`), 7.9절의 `RelayRuntime`, 등록 suffix를 쓰는 `FrameDecoder`다. 역할 suffix가 붙은 이름(`RelayService`, `ReloadSnapshot` 등)은 개념 타입이 아니라서 대상이 아니다.
-- `management::config`가 다시 내보내는 `config_items`는 공개 경로라서 그대로 두었다. 호출하는 쪽은 `management::config::config_items(..)`로 부른다.
-- `crates/app/src/relay/session.rs`의 시험용 `Control`은 대역이 흉내 내는 스트림을 조작하는 시험 쪽 핸들이라 바꾸지 않았다.
+- `Config…`는 [업무 이름](#77-금지-이름과-부딪히는-지점)이다. `RelayRuntime`과 `FrameDecoder`는 [등록한 예외·suffix](#79-등록-suffix와-예외-이름)를 따른다. `RelayService`처럼 역할을 나타내는 이름은 개념 타입의 모듈 이름 반복 규칙으로 줄이지 않는다.
+- `crates/adapters/src/websocket.rs`의 비공개 `Wire`는 소켓을 감싸는 enum이다. 저장·전송 형식의 `Wire` suffix가 아니다. `LogsFilter`는 조회 조건 입력으로, 필요할 때만 `Query`로 바꾼다.
+- 공개 경로인 `management::config::config_items(..)`는 모듈을 붙여 호출한다. `crates/app/src/relay.rs`에서는 하위 모듈 `session`과 구분하려고 `vnc_relay_domain::session::State`를 쓴다.
+- `crates/app/src/relay/session.rs`의 시험용 `Control`은 시험 쪽에서 스트림 대역을 조작하는 핸들이다. 포트가 아니며 시험 전용 타입에는 운영 코드의 suffix 규칙을 적용하지 않는다.
 
 ## 7. 이름 짓기 규칙과 목록
 
@@ -390,7 +377,7 @@ crate 이름은 `kebab-case`이고 `-rs`·`-rust`를 붙이지 않는다. 단수
 | `WatchGateway`, `ServiceInstallGateway` | adapters와 `src/`의 crate 안 포트 | 포트 trait을 app이 아닌 곳에 둔다. | app의 사용 사례가 부르지 않는 OS 기능(파일 감시, SCM)을 시험에서 바꿔 끼우는 용도다. suffix 어휘와 구현체 규칙은 같다. |
 | `HandshakeRequest` | domain enum | adapters가 소유한 API 요청 모델이 아닌데 `Request`로 끝난다. | [Repeater 초기 교환 계약](../contracts/repeater-handshake-v1.md)이 "초기 요청"이라 부르는 업무 값이다. |
 | 실행 crate 안의 보조 타입 | `vnc-relay-tray`의 `worker::Request` `Reply` | suffix 없이 짧은 이름을 쓴다. | 실행 crate의 타입은 다른 crate가 import하지 않고 계층 경계를 넘지 않는다([7.3절](#73-suffix가-필요한-조건) A1·A4에 해당하지 않는다). 금지 이름 규칙은 그대로 적용한다. |
-| `tls::File`, `snapshot::Cell` | adapters enum, app 공유 셀 | 표준 라이브러리 `std::fs::File`·`std::cell::Cell`과 이름이 같다([7.3절](#73-suffix가-필요한-조건) A2). `snapshot::Cell`은 다른 crate도 import한다(A1). | 7.3절 C를 app·adapters에도 적용하면서 `TlsFile`·`ReloadCell`의 모듈 이름 되풀이를 없앴다. 항상 부모 모듈을 붙여 쓴다(`tls::File`, `snapshot::Cell`). 단독으로 import하지 않는다. |
+| `tls::File`, `snapshot::Cell` | adapters enum, app 공유 셀 | 표준 라이브러리 `std::fs::File`·`std::cell::Cell`과 이름이 같다([7.3절](#73-suffix가-필요한-조건) A2). `snapshot::Cell`은 다른 crate도 import한다(A1). | 7.3절 C에 따라 타입 이름에 모듈 이름을 되풀이하지 않는다. 항상 부모 모듈을 붙여 쓰고 단독으로 import하지 않는다. |
 | `sources::Report` | app struct | 경계 출력이다. [7.2절](#72-역할별-이름-표현)은 `View`를 정하고 닫힌 어휘에 `Report`가 없다. | management-api-v1 §1.17의 `200` 본문을 JSON 변환 전에 담는 값이다. `sources` 모듈 경로가 맥락을 주므로 `sources::Report`로 쓴다. |
 
 ### 7.10 도메인 prefix

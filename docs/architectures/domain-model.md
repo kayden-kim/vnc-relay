@@ -16,7 +16,7 @@
 
 이 문서에 쓴 이름은 모두 현재 코드에 있다. 그래서 `(계획)` 표시가 없다.
 
-범위는 용어집의 「중계 방식과 세션」·「접근 경계」·「관리 기능」·「세션 종료와 기록」·「설정과 수명」·「Windows 운영」 전체다. 각 절은 이 순서의 소절로 나눈다(중계 핵심, 접근 경계, 관리 기능, 기록과 통계, 설정과 수명, Windows 운영). 사용자 결정(2026-11-23)으로 첫 초안은 중계 핵심으로 한정했고, 같은 날 결정으로 나머지 영역을 이어 썼다. 용어집 용어마다 코드 대응을 적었다. 전용 타입이 없는 용어는 그 사실과 개념이 있는 곳(설정 키·함수·상수)을 적었다. 중계 ID·초기 교환·세션 식별자·연결 식별자·전송 경로는 다른 용어의 관계를 설명하는 데 필요해 중계 핵심에 함께 넣었다.
+범위는 용어집의 「중계 방식과 세션」·「접근 경계」·「관리 기능」·「세션 종료와 기록」·「설정과 수명」·「Windows 운영」 전체다. 각 절은 이 순서의 소절로 나눈다(중계 핵심, 접근 경계, 관리 기능, 기록과 통계, 설정과 수명, Windows 운영). 용어집 용어마다 코드 대응을 적었다. 전용 타입이 없는 용어는 그 사실과 개념이 있는 곳(설정 키·함수·상수)을 적었다. 중계 ID·초기 교환·세션 식별자·연결 식별자·전송 경로는 다른 용어의 관계를 설명하는 데 필요해 중계 핵심에 함께 넣었다.
 
 ## 1. 모델 지도
 
@@ -537,7 +537,7 @@ classDiagram
 | 대기 연결 | 용어집의 용어는 하나다. | `WaitingEntry`(domain, 메타데이터만 가짐)와 `WaitingConnection`(app, 소켓을 가짐)으로 나뉜다. | 유지. domain이 소켓을 맡지 않는 구조([코드 지도](code-map.md#21-domain))에 따른다. |
 | 사용 기록 | 용어집은 같은 ticket의 두 번째 사용을 거절하는 목록이라 정의한다. | `ticket::UseTable`이 역할별로 `jti` 집합을 따로 둔다. | 유지. 이름만 다르다. |
 | 발급 쪽 | 용어집이 정의한다. | 전용 타입이 없다. 이름 문자열만 `ticket::Claims.iss`와 `TicketRoleSettings.issuer`에 있다. | 유지. |
-| 대상 주소의 `TargetHost` | 용어집에 대응하는 두 번째 개념이 없다. | 대상 호스트 타입이 둘이다. `crates/domain/src/handshake.rs`의 `TargetHost`는 초기 요청의 대상 주소(IP 또는 이름)이고, `crates/domain/src/target_policy.rs`의 `TargetItemHost`는 대상 허용 정책 항목의 대상 부분(IP 항목 또는 이름)이다. | 유지. 용어집 정의는 그대로 둔다. 같은 이름의 두 타입이 함께 import될 수 있어서 [Rust 컨벤션 7.7절](../conventions/rust.md#77-금지-이름과-부딪히는-지점)의 "같은 이름 충돌" 규칙에 따라 정책 쪽 이름을 `TargetItemHost`로 바꿨다(2026-11-24). 읽는 사람이 구분하도록 이 표에 기록한다. |
+| 대상 주소의 `TargetHost` | 용어집에 대응하는 두 번째 개념이 없다. | 대상 호스트 타입이 둘이다. `crates/domain/src/handshake.rs`의 `TargetHost`는 초기 요청의 대상 주소(IP 또는 이름)이고, `crates/domain/src/target_policy.rs`의 `TargetItemHost`는 대상 허용 정책 항목의 대상 부분(IP 항목 또는 이름)이다. | 유지. 용어집 정의는 그대로 둔다. 같은 이름의 두 타입이 함께 import될 수 있어서 [Rust 컨벤션 7.7절](../conventions/rust.md#77-금지-이름과-부딪히는-지점)의 "같은 이름 충돌" 규칙에 따라 정책 쪽은 `TargetItemHost`다. 읽는 사람이 구분하도록 이 표에 기록한다. |
 | `TerminationTicket` | 용어집의 접속 ticket과 관계가 없다. | `crates/app/src/management/terminate.rs`의 `TerminationTicket`은 관리자 종료 접수 뒤 완료를 기다리는 값이다. | 유지. 독자가 접속 ticket과 혼동하지 않도록 적는다. |
 | 용어집에 없는 모델(`MatchClaim`) | 용어집에 없다. | `MatchClaim`과 `IdOccupancy::Claimed`는 짝은 정해졌고 세션은 시작하기 전인 쌍이다. | 유지. 사용자 결정(2026-11-23)에 따라 코드 내부 개념으로 두고 용어집·스펙 상태 표에 올리지 않는다. |
 | 관리 리스너·상태 리스너 | 용어집에 용어 「관리 리스너」와 「상태 리스너」가 따로 있다. | `ListenerKind` 열거형에는 `TcpViewer` `TcpServer` `Ws` `Wss`만 있다. 관리·상태 리스너는 어댑터의 이름 상수(`"management"` `"status"`)와 `AdmittingListener`로 구분한다. | 유지. `ListenerKind`는 중계 진입점의 리스너만 가리킨다. |
@@ -552,13 +552,14 @@ classDiagram
 
 ## 6. 미결정 사항
 
-남은 미결정 사항은 없다. 이전 초안의 미결정 4건과 이어서 드러난 2건을 사용자가 모두 정했다(2026-11-23). 용어집의 종료 원인에 `ip_denied`를 더했고, 「트레이 앱」 정의에 로그·설정 위치 열기와 로그인 시 시작을 더했다. 두 대상 호스트 타입(`TargetHost`, `TargetItemHost`), `MatchClaim`, 중계 연결 상한 거절의 정의는 그대로 둔다. 범위 밖 용어는 이 문서에 모두 이어 썼다.
+남은 미결정 사항은 없다. 사용자가 정한 결과(2026-11-23)는 용어집(종료 원인 `ip_denied`, 「트레이 앱」의 로그·설정 위치 열기와 로그인 시 시작)과 5절 차이 표(두 대상 호스트 타입, `MatchClaim`, 중계 연결 상한 거절의 정의)에 있다.
 
 ## 대조 기록
 
 | 항목 | 값 |
 | --- | --- |
-| 대조일 | 2026-11-23 |
-| 방법 | 이 문서의 코드 심볼과 파일이 현재 코드에 있는지 검색으로 확인했다. 중심 구조체와 열거형(`WaitingEntry` `MatchClaim` `IdOccupancy` `Session` `ClosedSession` `CloseCause` `ticket::Claims` `TicketBinding` `ActiveSessionSnapshot` `WaitingConnection` 등)은 정의를 읽어 필드를 확인했다. 새로 넣은 영역의 그림에 쓴 필드(`Settings` `RelaySettings` `EntryPointSettings` `WsListenerSettings` `WsRoleSettings` `AdminAuth` `AdminState` `AdminSession` `LoginLimiter` `RecentLogs` `SourceStats` `Store` `IpLookup` `IpDbStatus` `ReloadService` `reload::snapshot::Cell` `ReloadSnapshot` `LifecycleService` `ServiceSession` `Snapshot` 등)도 정의를 읽어 확인했다. 새 영역의 용어와 조건은 읽기 전용 조사로 모았고, 인용한 스펙 규칙 ID는 스펙 표에서 내용을 확인했다. |
-| 결과 | 검색 검사 두 가지를 했다. 첫째, 백틱 이름 687개 가운데 파일·디렉터리 경로는 모두 있다. 이름은 조각마다 코드나 계약 문서 어딘가에 나오는지만 검색했고, 없는 이름은 없었다. 이 검사는 오탈자를 거르는 용도이며 이름이 설명한 위치의 정의라는 증거는 아니다. 둘째, `타입::값`·`타입.필드` 쌍은 그 타입의 정의 또는 구현 안에 값·필드·함수가 있는지 확인했다. 이 검사에서 소유 타입이 틀린 두 곳(`begin_shutdown`·`drive_shutdown`)을 찾아 `RelayService`로 고쳤고, 고친 뒤 없는 쌍은 없었다. 그림의 필드 관계는 위 정의를 읽어 확인했다. |
-| 확인하지 못한 범위 | 일부 필드 이름(`relay::State`의 필드 전부, `ticket::Policy`의 비교 함수 이름)은 정의 확인이 부분적이다. 4절의 조건은 위치를 읽었지만 관련 시험을 실행하지 않았다. 새 영역에서는 편집 대상 키가 44개 가운데 38개인지, `accepts_change`의 분기 내용, `serve.rs`의 준비 판정 코드 위치, 접속 출처 `plan()`의 일부 규칙, 메트릭 이름 전체 목록, 상태 리스너의 경로 정의를 읽지 않았다. 4절의 새 조건 가운데 `상태 리스너`·`/metrics` 행은 어댑터 파일을 열어 확인하지 않았다. |
+| 대상 | 2026-11-23 작업 트리(용어집 전체 범위로 넓힌 기록 커밋 `9a356e7`) |
+| 방법 | 이 문서의 코드 심볼과 파일이 현재 코드에 있는지 검색으로 확인했다. 중심 구조체와 열거형(`WaitingEntry` `MatchClaim` `IdOccupancy` `Session` `ClosedSession` `CloseCause` `ticket::Claims` `TicketBinding` `ActiveSessionSnapshot` `WaitingConnection` 등)은 정의를 읽어 필드를 확인했다. 중계 핵심 밖 영역의 그림에 쓴 필드(`Settings` `RelaySettings` `EntryPointSettings` `WsListenerSettings` `WsRoleSettings` `AdminAuth` `AdminState` `AdminSession` `LoginLimiter` `RecentLogs` `SourceStats` `Store` `IpLookup` `IpDbStatus` `ReloadService` `reload::snapshot::Cell` `ReloadSnapshot` `LifecycleService` `ServiceSession` `Snapshot` 등)도 정의를 읽어 확인했다. 그 영역의 용어와 조건은 읽기 전용 조사로 모았고, 인용한 스펙 규칙 ID는 스펙 표에서 내용을 확인했다. |
+| 결과 | 검색 검사 두 가지를 했다. 첫째, 백틱 이름 가운데 파일·디렉터리 경로는 모두 있다. 이름은 조각마다 코드나 계약 문서 어딘가에 나오는지만 검색했고, 없는 이름은 없었다. 이 검사는 오탈자를 거르는 용도이며 이름이 설명한 위치의 정의라는 증거는 아니다. 둘째, `타입::값`·`타입.필드` 쌍은 그 타입의 정의 또는 구현 안에 값·필드·함수가 있는지 확인했고, 없는 쌍은 없었다. 그림의 필드 관계는 위 정의를 읽어 확인했다. |
+| 확인하지 못한 범위 | 일부 필드 이름(`relay::State`의 필드 전부, `ticket::Policy`의 비교 함수 이름)은 정의 확인이 부분적이다. 4절의 조건은 위치를 읽었지만 관련 시험을 실행하지 않았다. 중계 핵심 밖 영역에서는 편집 대상 키가 44개 가운데 38개인지, `accepts_change`의 분기 내용, `serve.rs`의 준비 판정 코드 위치, 접속 출처 `plan()`의 일부 규칙, 메트릭 이름 전체 목록, 상태 리스너의 경로 정의를 읽지 않았다. 4절의 그 영역 조건 가운데 `상태 리스너`·`/metrics` 행은 어댑터 파일을 열어 확인하지 않았다. |
+| 이후 변경 | 이름만 바꾼 커밋 `995ed28`·`641ccf5`·`183c391`이 이 문서의 심볼을 함께 고쳤다. 그 뒤 위 검색 검사를 다시 한 기록은 없다. |

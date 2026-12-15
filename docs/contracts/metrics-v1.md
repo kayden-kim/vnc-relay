@@ -4,9 +4,8 @@ VNC Relay가 내보내는 메트릭의 이름·종류·단위·속성과 두 표
 
 | 항목 | 값 |
 | --- | --- |
-| 이름과 버전 | `vnc-relay-metrics` 1.2.0 |
+| 이름과 버전 | `vnc-relay-metrics` 1.2.0. 이전 버전과의 차이는 [3절 버전 표](#3-호환성-규칙)에 있다. |
 | 상태 | Active |
-| 버전 차이 | 1.1.0은 1.8절에 최근 24시간 추이를 더한 호환 추가다. 기간을 고르지 않는 Consumer는 1.0.0과 같은 최근 1시간 추이를 받는다. 1.2.0은 1.4절 거절 원인·종료 원인 속성 값과 대기 제거 결과에 출발지 IP 차단 `ip_denied`를 더한 호환 추가다. |
 | 소유자 | vnc-relay 프로젝트 관리자 |
 | 만드는 쪽(Producer) | `vnc-relay` (`vnc-relay serve` 프로세스와 Windows 서비스로 실행한 `vnc-relay service run` 프로세스) |
 | 사용하는 쪽(Consumer) | 운영자의 메트릭 수집 도구(Prometheus, OpenTelemetry Collector의 Prometheus 수신기), 내장 대시보드 SCR-007([화면 스펙](../specs/dashboard.md#scr-007-메트릭)) |
@@ -265,9 +264,15 @@ Lm 상한에서 거절한 연결은 HTTP 응답을 받지 못한다([운영 정�
 
 - 수집 도구는 모르는 계열·라벨·라벨 값을 오류로 처리하지 않아야 한다. JSON Consumer는 모르는 필드·메트릭·속성 값과 `type` 값을 무시하거나 받은 그대로 보여 줘야 한다.
 - 수집 도구는 `# HELP` 문구로 분기하지 않아야 한다.
-- 호환 변경: 메트릭 추가, 1.4절 속성 값 추가(운영 정보 계약에 원인 값이 추가된 경우 포함), JSON 응답에 필드 추가, 추이 계열 키 추가, 추이 기간 추가, `# HELP` 문구 변경. 1.2.0의 `ip_denied` 값 추가는 이 범위다.
+- 호환 변경: 메트릭 추가, 1.4절 속성 값 추가(운영 정보 계약에 원인 값이 추가된 경우 포함), JSON 응답에 필드 추가, 추이 계열 키 추가, 추이 기간 추가, `# HELP` 문구 변경.
 - 호환성을 깨는 변경(Breaking change): 메트릭·속성의 이름 변경이나 삭제, 종류·단위·의미 변경, 히스토그램 경계 변경, 기록 시점의 의미 변경, 기존 추이 기간의 간격·개수와 계열 키의 의미 변경, 텍스트 형식 버전 변경. 이런 변경은 새 major 버전(`vnc-relay-metrics` 2.0.0)과 함께 한다. 수집 도구의 질의·경보 규칙을 새 이름으로 먼저 옮긴 뒤 Producer를 올린다. 롤백은 이전 실행파일로 되돌리는 것이다. 값은 메모리에만 있으므로([ADR-0003](../decisions/ADR-0003-single-instance-memory-state.md)) 데이터 되돌림은 필요 없다.
 - 운영 정보 계약의 원인 값 이름이 바뀌는 major 변경은 이 계약의 속성 값도 바꾸므로 이 계약의 major 변경과 함께 한다.
+
+| 버전 | 바뀐 점 | 같은 기능으로 바뀐 다른 계약·결정 |
+| --- | --- | --- |
+| 1.0.0 | 처음 버전. `/metrics`는 기본으로 꺼져 있다 | 설정 4.2.0(`[metrics] enabled`), 관리 API 1.2.0(`GET /api/v1/metrics`). 로그 형식과 `/livez`·`/readyz`는 그대로라 운영 정보는 2.1.0 유지. [ADR-0011](../decisions/ADR-0011-pull-metrics-on-status-listener.md) |
+| 1.1.0 | 1.8절 최근 24시간 추이(호환 추가). 기간을 고르지 않는 Consumer는 1.0.0과 같은 최근 1시간 추이를 받는다 | 관리 API 1.3.0(`history_window`) |
+| 1.2.0 | 1.4절 거절 원인·종료 원인 속성 값과 대기 제거 결과에 출발지 IP 차단 `ip_denied`(호환 추가) | 운영 정보 2.3.0, 설정 4.4.0, WebSocket 중계 2.2.0, 관리 API 1.5.0, [ADR-0013](../decisions/ADR-0013-relay-source-deny-list.md) |
 
 ## 4. 버전과 지원 단계
 
@@ -355,7 +360,12 @@ process_cpu_time_seconds_total{cpu_mode="user"} 1.37
 | 관리 API JSON·추이 증분 조회 | `tests/management_query.rs`, `crates/adapters/tests/management.rs` |
 | 대시보드 SCR-007 | `tests/dashboard_browser.rs`의 `web/dashboard/tests/metrics-scenarios.js` |
 
-결과와 증거는 [검증 기록](../AGENTS.md#검증-기록)을 따른다. 현재 시나리오별 결과는 `cargo xtask scenarios`로 만든 `scenario-report.md`에서 확인한다.
+결과와 증거는 [검증 기록](../AGENTS.md#검증-기록)을 따른다. 현재 시나리오별 결과는 `cargo xtask scenarios`로 만든 `scenario-report.md`와 CI에서 확인한다.
+
+| 지원 조합 | 주체·테스트 위치 | 확인할 계약 규칙 | 검증 근거 |
+| --- | --- | --- | --- |
+| `vnc-relay`(1.2.0) ↔ 1.x 형식을 따르는 외부 수집 도구 | Producer: 위 표의 텍스트 표현·상태 리스너·실제 프로세스 시험 | 1.1~1.6절, 2·3절 | Producer 결과는 시나리오 보고서와 CI. 저장소에 외부 수집 도구가 없어 Consumer 시험은 해당 없음이다. 수집 도구는 3절 규칙을 따라야 한다 |
+| 같은 릴리스의 관리 API JSON ↔ 내장 대시보드 SCR-007 | Producer: 관리 API JSON 시험. Consumer: 대시보드 SCR-007 시험 | 1.7·1.8절 | 시나리오 보고서와 CI |
 
 ## 6. 초안을 확정하기 전에 해결할 사항
 

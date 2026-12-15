@@ -7,7 +7,7 @@
 | 결정자 | 프로젝트 소유자(사용자) |
 | 관련 요구사항 | [PRD 확정 기준 "구현 기술"·"TLS 종료"](../requirements/PRD.md#확정-기준), [FR-07](../requirements/PRD.md#fr-07-설정과-프로세스-수명), [7절 보안 및 신뢰 경계](../requirements/PRD.md#7-보안-및-신뢰-경계), [8절 이식성](../requirements/PRD.md#8-비기능-요구사항) |
 | 관련 스펙·계약 | [설정·운영 스펙](../specs/operations.md#4-보안과-신뢰-경계), [WS·WSS 전송 스펙](../specs/websocket.md), [설정 계약](../contracts/config-v4.md), [WebSocket 중계 계약](../contracts/websocket-relay-v2.md) |
-| 관련 아키텍처 문서 | 없음(구현 전) |
+| 관련 아키텍처 문서 | [내장 TLS](../architectures/tls.md), [파일 변경 감지](../architectures/file-watch.md) |
 | 이 ADR이 대체하는 이전 ADR | 없음 |
 | 이 ADR을 대체한 새 ADR | 없음 |
 
@@ -16,7 +16,7 @@
 - 비동기 런타임은 tokio를 쓴다.
 - TLS는 rustls를 쓴다. Windows 11 x64와 Ubuntu 24.04 LTS x64에서 같은 TLS 구현을 쓴다.
 - OS 인증서 저장소(Windows의 SChannel 포함)와 OpenSSL을 TLS에 쓰지 않는다. 서버 인증서와 개인키는 설정 파일이 가리키는 파일에서만 읽는다.
-- rustls의 암호 모듈(crypto provider)은 구현 단계에서 Windows 11 x64와 Ubuntu 24.04 LTS x64의 빌드를 확인한 뒤 정한다([OPS-TBD-009](../specs/operations.md#8-미결정-사항)). tokio·rustls를 잇는 어댑터 crate(예: tokio-rustls)의 채택은 의존성 검토에서 정한다([OPS-021](../specs/operations.md#7-수용-테스트)). 이 ADR은 둘을 정하지 않는다.
+- rustls의 암호 모듈(crypto provider)은 구현 단계에서 Windows 11 x64와 Ubuntu 24.04 LTS x64의 빌드를 확인한 뒤 정한다([OPS-TBD-009의 결정 근거](#후속-작업)). tokio·rustls를 잇는 어댑터 crate(예: tokio-rustls)의 채택은 의존성 검토에서 정한다([OPS-021](../specs/operations.md#7-수용-테스트)). 이 ADR은 둘을 정하지 않는다.
 
 ## 2. 배경
 
@@ -74,22 +74,24 @@ native-tls 행의 "미확인" 항목은 이 ADR에서 조사하지 않았다. �
 
 ### 후속 작업
 
-- 암호 모듈 선택(OPS-TBD-009): 2026-10-20에 사용자가 aws-lc-rs를 골랐다. Windows 11 x64와 Ubuntu 24.04 LTS x64에서 저장소 의존성 aws-lc-rs가 빌드되었고 라이선스 검사(`licenses ok`)가 통과했다. 근거는 [개발 환경 how-to](../how-to/set-up-and-verify.md) 4절 실행 기록 1·3과 [의존성 라이선스 검사](../how-to/check-dependency-licenses.md) 실행 기록 5다. Windows 빌드는 NASM 없이 `AWS_LC_SYS_PREBUILT_NASM=1`로 확인했다. rustls 의존성은 작업 3.1에서 `crates/adapters`에 더했다.
+- 암호 모듈 선택(OPS-TBD-009): 2026-10-20에 사용자가 aws-lc-rs를 골랐다. Windows 11 x64와 Ubuntu 24.04 LTS x64에서 저장소 의존성 aws-lc-rs가 빌드되었고 라이선스 검사(`licenses ok`)가 통과했다. Windows는 NASM 없이 `AWS_LC_SYS_PREBUILT_NASM=1`로 빌드했다. [당시 빌드 기록](https://github.com/kayden-kim/vnc-relay/blob/6f0cbc2ac9f9bba09d04621c1cbf1b36647f50d9/docs/how-to/set-up-and-verify.md#4-검증)과 [배포 의존성·암호 모듈 검토](../how-to/check-dependency-licenses.md#43-배포-의존성암호-모듈-검토-2026-11-04)를 구분한다.
 - 설정 계약: `cert_file`·`key_file` 형식은 [설정 계약 1.9절](../contracts/config-v4.md#19-인증서개인키-파일-형식)이 PEM으로 채택(2026-10-16)했다.
 - 허용 암호 스위트는 선택한 암호 모듈의 rustls 기본 목록으로 정했고 설정 키는 없다(2026-10-16). OPS-TBD-003은 결번이다.
 - tokio-rustls 등 어댑터 crate: tokio-rustls를 채택했다(2026-10-20 의존성 라이선스 검토, [PRD 확정 기준](../requirements/PRD.md#확정-기준)의 "구현 기술" 행).
 
 ## 7. 검증
 
-| 가설·결정 요인 | 검증 방법 | 합격 기준 | 증거 |
+표의 `미실행`은 구현 전의 기록이다. 이후 확인한 항목은 근거를 따로 표시했다. 현재 실행 결과는 [시나리오 보고서](../conventions/testing.md#7-테스트와-스펙-시나리오-연결)와 [라이선스 검사](../how-to/check-dependency-licenses.md)에서 확인한다.
+
+| 가설·결정 요인 | 검증 방법 | 합격 기준 | 당시 근거 |
 | --- | --- | --- | --- |
 | 요인 3: TLS 1.2 미만을 거절한다 | 보안 통합 테스트 | TLS 1.0·1.1 협상 실패, 1.2 이상 성립 | [OPS-036](../specs/operations.md#7-수용-테스트): 통과(`crates/adapters/tests/websocket.rs` `tls10_and_tls11_are_refused_and_tls12_and_tls13_succeed_on_wss_and_management`가 WSS 리스너와 관리 HTTPS에서 TLS 1.0·1.1 거절과 1.2·1.3 성립을 확인. Ubuntu `vr-full`, `e701997`) |
-| 요인 1: 두 OS에서 같은 협상 결과를 보인다 | 배포 호환성 테스트 | 두 플랫폼의 실행 증거 확보 | [OPS-019](../specs/operations.md#7-수용-테스트): 미실행(구현·테스트 파일 없음) |
-| 요인 2: 인증서 교체가 파일 변경으로 적용된다 | 통합 테스트 | 새 핸드셰이크는 새 인증서, 기존 연결 유지 | [OPS-024](../specs/operations.md#7-수용-테스트): 미실행(구현·테스트 파일 없음) |
-| 요인 2: 잘못된 인증서·키 후보를 거절한다 | 통합 테스트 | 키 불일치·한쪽 교체는 후보 전체 거절, 기존 유지 | [OPS-026](../specs/operations.md#7-수용-테스트): 미실행(구현·테스트 파일 없음) |
-| 요인 2: TLS 준비 실패가 정상 준비로 표시되지 않는다 | 통합 테스트 | 준비 완료 아님, 자원 회수 | [OPS-002](../specs/operations.md#7-수용-테스트): 통과(작업 3.1: `tests/serve.rs`의 `fails_before_ready_and_frees_every_port_when_a_port_is_taken_or_tls_fails`가 두 조건을 한 시험에서 확인한다. 포트 점유 때는 자원을 회수하고, 내장 TLS 준비 실패 때는 바인드 전에 멈춘다. 사용자 결정 2026-10-22(Q26)로 스펙 조건을 고침. Ubuntu·Windows 모두 통과) |
-| 요인 5: 의존성 라이선스를 확인한다 | 출처·라이선스 검토 | 의존성 고지 의무 확인 | [OPS-021](../specs/operations.md#7-수용-테스트): 미실행(구현·의존성 없음) |
-| 요인 4: 두 OS에서 빌드·배포가 된다 | 배포 통합 테스트 | 외부 서비스·컨테이너 없이 실행 | [OPS-031](../specs/operations.md#7-수용-테스트): 미실행(구현·테스트 파일 없음) |
+| 요인 1: 두 OS에서 같은 협상 결과를 보인다 | 배포 호환성 테스트 | 두 플랫폼의 실행 증거 확보 | [OPS-019](../specs/operations.md#7-수용-테스트): 미실행 |
+| 요인 2: 인증서 교체가 파일 변경으로 적용된다 | 통합 테스트 | 새 핸드셰이크는 새 인증서, 기존 연결 유지 | [OPS-024](../specs/operations.md#7-수용-테스트): 미실행 |
+| 요인 2: 잘못된 인증서·키 후보를 거절한다 | 통합 테스트 | 키 불일치·한쪽 교체는 후보 전체 거절, 기존 유지 | [OPS-026](../specs/operations.md#7-수용-테스트): 미실행 |
+| 요인 2: TLS 준비 실패가 정상 준비로 표시되지 않는다 | 통합 테스트 | 준비 완료 아님, 자원 회수 | [OPS-002](../specs/operations.md#7-수용-테스트): 통과(`tests/serve.rs`의 `fails_before_ready_and_frees_every_port_when_a_port_is_taken_or_tls_fails`가 두 조건을 한 시험에서 확인한다. 포트 점유 때는 자원을 회수하고, 내장 TLS 준비 실패 때는 바인드 전에 멈춘다. 사용자 결정 2026-10-22(Q26)로 스펙 조건을 고침. Ubuntu·Windows 모두 통과) |
+| 요인 5: 의존성 라이선스를 확인한다 | 출처·라이선스 검토 | 의존성 고지 의무 확인 | [OPS-021](../specs/operations.md#7-수용-테스트): 미실행. 이후 [의존성 고지 검토](../how-to/check-dependency-licenses.md#43-배포-의존성암호-모듈-검토-2026-11-04)에서 암호 모듈의 고지를 확인했다. |
+| 요인 4: 두 OS에서 빌드·배포가 된다 | 배포 통합 테스트 | 외부 서비스·컨테이너 없이 실행 | [OPS-031](../specs/operations.md#7-수용-테스트): 미실행 |
 
 ## 8. 재검토 조건
 

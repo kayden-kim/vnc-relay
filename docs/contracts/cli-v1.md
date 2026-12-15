@@ -6,7 +6,7 @@
 
 | 항목 | 값 |
 | --- | --- |
-| 이름과 버전 | `vnc-relay-cli` 1.8.0. 1.1.0: `runtime_unavailable` 추가. 1.2.0: `log_file_unavailable`(종료 코드 3)·`log_write_failed` 추가. 1.3.0: `accounts_file_cleanup_failed` 추가, `admin`에도 `runtime_unavailable` 적용. 1.4.0: Windows 콘솔 입력 모드 저장·복원과 입력 끝 키, 교체 실패 뒤 잠금 파일 삭제 실패 경고 명시. 1.5.0: 시작 키(RelayIdKey·SessionIdKey) 생성 실패에 `runtime_unavailable`(종료 코드 1) 적용. 1.6.0: Windows 콘솔 창 닫기의 즉시 강제 정리와 로그오프·시스템 종료의 강제 종료 명시. 1.7.0: `ticket_keys_invalid`(종료 코드 3) 추가. 1.8.0: Windows 전용 `service install`·`service uninstall`·`service run`, `--operator`, 서비스 오류 코드 8개 추가(1.9절). 모두 3절의 호환 변경이다. |
+| 이름과 버전 | `vnc-relay-cli` 1.8.0. 이전 버전과의 차이는 [3절 버전 표](#3-호환성-규칙)에 있다. |
 | 상태 | Active |
 | 소유자 | vnc-relay 프로젝트 관리자 |
 | 만드는 쪽(Producer) | `vnc-relay` 실행파일. 명령행 출력·종료 코드·계정 파일을 만든다. |
@@ -256,6 +256,19 @@ Windows 11에서 `vnc-relay`를 Windows 서비스로 등록하고 실행하는 �
 - 호환성을 깨는 변경(새 major 버전): 하위 명령·옵션 이름 변경이나 삭제, 종료 코드 숫자·의미 변경, `admin list` 출력 형식 변경, 계정 파일 `version`·필드·해시 형식 변경, 입력 방식(숨김 입력) 완화. 새 major는 `vnc-relay-cli` 2.0.0으로 올리고 마이그레이션(v1 계정 파일을 v2로 바꾸는 방법)과 롤백(v2 파일을 v1로 되돌리는 방법) 계획을 함께 작성한다. 지금은 v1만 있어 계획이 없다.
 - 해시 알고리즘·매개변수 하한을 올리는 일은 새 major가 아니라 설정·계정 파일의 값 변경이다. 하한을 올리면 기존 해시가 거절되므로 `admin passwd`로 새 해시를 만들어야 한다는 안내를 함께 낸다.
 
+v1의 버전별 차이는 다음과 같다. 모두 위 규칙의 호환 변경이며 계정 파일은 `version = 1` 그대로다.
+
+| 버전 | 더한 것 | 같은 기능으로 바뀐 다른 계약·결정 |
+| --- | --- | --- |
+| 1.1.0 | 오류 코드 `runtime_unavailable` | 없음 |
+| 1.2.0 | `log_file_unavailable`(종료 코드 3), 경고 `log_write_failed` | 없음 |
+| 1.3.0 | 경고 `accounts_file_cleanup_failed`, `admin`에도 `runtime_unavailable` 적용 | 없음 |
+| 1.4.0 | Windows 콘솔 입력 모드 저장·복원과 입력 끝 키, 교체 실패 뒤 잠금 파일 삭제 실패 경고 명시 | 없음 |
+| 1.5.0 | 시작 키(RelayIdKey·SessionIdKey) 생성 실패에 `runtime_unavailable`(종료 코드 1) 적용 | 없음 |
+| 1.6.0 | Windows 콘솔 창 닫기의 즉시 강제 정리와 로그오프·시스템 종료의 강제 종료 명시 | 없음 |
+| 1.7.0 | `ticket_keys_invalid`(종료 코드 3) | 접속 ticket([ADR-0009](../decisions/ADR-0009-optional-relay-access-ticket.md)): 설정 4.1.0, WebSocket 중계 2.1.0, 운영 정보 2.1.0, 관리 API 1.1.0 |
+| 1.8.0 | Windows 전용 `service install`·`service uninstall`·`service run`, `--operator`, 서비스 오류 코드 8개(1.9절) | Windows 서비스와 트레이 앱([ADR-0010](../decisions/ADR-0010-windows-service-and-tray.md)): 새 사건·필드·값이 없어 운영 정보는 2.1.0을 그대로 쓴다. 서비스 실행에서는 설정의 `log.output`이 파일 경로여야 한다(1.9절) |
+
 ## 4. 버전과 지원 단계
 
 | 상태 | 조건 | 지원 종료·대체 |
@@ -302,6 +315,16 @@ error[account_name_invalid]: 계정 이름은 소문자 영문·숫자·점·밑
 
 계약 시험은 `src/cli.rs`, `tests/cli.rs`·`tests/serve.rs`·`tests/admin.rs`, `crates/adapters/tests/accounts_contract.rs`, `crates/domain/src/account.rs`, `crates/app/src/accounts.rs`, `crates/adapters/src/accounts_file/hasher.rs`에 있다. 현재 자동 시험 결과는 `cargo xtask scenarios`가 만드는 `scenario-report.md`와 CI에서 확인한다. 실행 방법과 판정 기준은 [테스트 규칙](../conventions/testing.md)을 따른다.
 
+지원 조합별 근거는 다음과 같다. 명령행 출력·계정 파일의 Producer와 Consumer는 같은 실행파일이므로 조합은 OS와 같은 릴리스의 하위 명령 사이에서 정한다. 계정 파일은 `version = 1`만 있어 버전 사이 조합은 해당 없음이다.
+
+| 지원 조합 | 주체·테스트 위치 | 확인할 계약 규칙 | 검증 근거 |
+| --- | --- | --- | --- |
+| `vnc-relay` 1.8.0 ↔ 운영자·스크립트, Windows 11 x64·Ubuntu 24.04 LTS x64 | Producer: `src/cli.rs`, `tests/cli.rs`, `tests/admin.rs`, `tests/serve.rs`. OS 전용 시험은 아래 표에 `(Ubuntu)`·`(Windows)`로 표시한다 | 1.1·1.5·1.8절, 2절 | 각 OS에서 만든 시나리오 보고서와 CI. OS 전용 시험은 다른 OS의 결과로 대신하지 않는다 |
+| 같은 릴리스의 `admin`(Producer) ↔ `serve`(Consumer)의 계정 파일 v1 | `crates/adapters/tests/accounts_contract.rs`, `tests/admin.rs`, `tests/serve.rs`, `tests/management_session.rs` | 1.2~1.4·1.6·1.7절 | 시나리오 보고서와 CI |
+| Windows 콘솔(코드 페이지 949)의 숨김 입력·취소 | `tests/windows_console.rs`(ConPTY) | 1.5절 | 자동 시험은 시나리오 보고서. 한글 입력 바이트와 입력 모드 복원은 아래 수동 기록이다 |
+| `service` 하위 명령 ↔ Windows SCM·트레이 앱, Windows 11 x64만 | `tests/windows_service.rs`. 실제 서비스를 등록하는 관리자 권한 시험 4개는 `#[ignore]`라 기본 보고서에서 `미실행`이다 | 1.9절, 2절 | 절차는 [Windows 서비스 시험](../how-to/set-up-and-verify.md#windows-서비스-시험), 관리자 시험·일반 터미널·트레이의 결과와 미실행 분기(로그오프·재시작, 실제 표준 사용자 등)는 [개발 환경·검증 how-to 4절](../how-to/set-up-and-verify.md#4-검증)에 있다. 미실행 분기 때문에 해당 수용 기준은 부분 충족이다 |
+| release 묶음의 계정 준비·시작·종료, 두 OS([OPS-031](../specs/operations.md#7-수용-테스트)) | `tests/distribution.rs`, `tests/windows_console.rs`(debug 실행파일의 부분 증거) | 1.1·1.5·1.8절 | 아래 수동 기록과 [수동 운영 안내 4절](../how-to/operate-relay.md#4-검증) |
+
 | 주체·테스트 위치 | 확인할 계약 규칙 |
 | --- | --- |
 | Producer·`tests/admin.rs` OPS-029 테스트 `list_prints_account_names_in_name_order`·`list_without_an_account_file_prints_a_notice_and_exits_0`·`list_accepts_a_hash_below_the_serve_minimum`·`list_warns_when_others_can_read_the_account_file`(Ubuntu)·`remove_with_yes_deletes_one_account_and_keeps_the_others`·`removing_the_last_account_warns_and_list_shows_none`·`account_commands_without_a_terminal_exit_2_without_usage_text`·`existing_and_unknown_names_fail_before_any_password_prompt`·`tables_other_than_admin_are_not_checked`·`add_saves_two_accounts_with_argon2id_hashes_from_hidden_input`(Ubuntu)·`passwd_replaces_only_the_named_hash`(Ubuntu) | 계정 두 개 이상 준비, 숨김 입력, 솔트 포함 Argon2id 해시(1.4절), 하한 이상, 모든 계정이 같은 권한. [OPS-029](../specs/operations.md#7-수용-테스트) |
@@ -325,14 +348,15 @@ error[account_name_invalid]: 계정 이름은 소문자 영문·숫자·점·밑
 
 ### 계약 테스트 실행 기록
 
-수동 관찰과 운영 절차의 증거만 보관한다. 현재 자동 시험 결과는 `cargo xtask scenarios`가 만드는 `scenario-report.md`와 CI에서 확인한다. 실행 방법과 판정 기준은 [테스트 규칙](../conventions/testing.md)을 따른다.
+수동 관찰과 운영 절차의 증거만 보관한다. 자동 시험 결과는 위 보고서에서 확인한다. 두 OS release 묶음의 계정 준비·관리 로그인·로그 회전과 Ubuntu 시작·중계·재로드 결과는 [수동 운영 안내 4절](../how-to/operate-relay.md#4-검증)에 있다. 아래에는 그 기록에 없는 관찰만 둔다.
+
 | 날짜 | 대상 | 환경 | 방법 | 실제 결과 |
 | --- | --- | --- | --- | --- |
 | 실행일 미기록 | `ed68104` 기반 관리자 CLI 작업 트리 | Windows 11 Pro 10.0.26200 x64, 콘솔 코드 페이지 949 | 새 콘솔에서 `WriteConsoleInputW`로 한글 비밀번호 입력. argon2-cffi로 UTF-8·cp949·UTF-16LE 바이트 대조 | UTF-8 바이트 검증만 통과했다. cp949·UTF-16LE 검증은 실패했다. 한글 오류 줄은 콘솔에서 바르게 보였다. |
 | 2026-10-21 | `f21a6bc`와 같은 콘솔 코드를 쓰는 `ec2e6e6` 실행파일 | Windows 11 Pro 10.0.26200 x64, 코드 페이지 949, cmd·PowerShell | `CREATE_NEW_CONSOLE`, `AttachConsole`, `WriteConsoleInputW`, `GenerateConsoleCtrlEvent`로 입력. 실행 전후 `GetConsoleMode(CONIN$)`와 계정 파일 SHA-256 측정 | 취소 18회(Ctrl+C 16회·빈 입력 Ctrl+D 2회)는 `input_canceled`, 종료 코드 1, 계정 파일 불변, 0.56~0.62초였다. 정상 입력 1회는 종료 코드 0이었다. 19회 모두 입력 모드가 시작 값(cmd `0x1E7`, PowerShell `0x1E4`)으로 돌아왔다. |
 | 실행일 미기록 | `1aed781` 기반 관리자 CLI 작업 트리 | Windows 11 Pro 10.0.26200 x64, `target\debug\vnc-relay.exe` | 새 cmd 콘솔에서 `WriteConsoleInputW`로 Ctrl+Z·Ctrl+D 뒤 Enter 입력 | 숨김 입력의 Ctrl+Z는 2회 모두 `password_invalid`(1), Ctrl+D는 2회 모두 `input_canceled`(1)였다. 삭제 확인의 Ctrl+Z는 3회 모두 `input_canceled`(1)였다. 계정 파일은 모두 불변이었다. |
-| 2026-11-05 | 커밋 `1c7c7a9`의 release 묶음(`cargo build --release --locked` 1분 10초, `vnc-relay 0.1.0`, SHA-256 `120f319ae67bc1907a3f1e7fcfdb7d5f425e84778a554e8747c8dfbf3e667278`). 묶음: 실행파일, `relay.toml`(예시 그대로), `docs/how-to/operate-relay.md`, `THIRD-PARTY-NOTICES.txt`. `LICENSE` 없음 | Windows 11 Pro 10.0.26200 x64, Rust 1.99.1(`x86_64-pc-windows-msvc`) | [운영 안내](../how-to/operate-relay.md) 3.1~3.8절 명령을 에이전트가 차례로 실행했다(2026-11-05). 숨김 입력은 도구의 의사 터미널로 입력했다. Ctrl+C는 도우미 프로세스가 VNC Relay 콘솔에 붙어 `GenerateConsoleCtrlEvent(CTRL_C_EVENT)`로 보냈다 | 통과. `cargo xtask notices --check`: `notices --check: 통과 (THIRD-PARTY-NOTICES.txt)`. `admin add opsadmin`: 프롬프트 `비밀번호:`·`비밀번호 확인:`, 입력 글자 표시 없음, 종료 코드 0. 계정 파일에 입력 문자열 없음, Argon2id `m=19456,t=2,p=1`. `admin list`: `opsadmin`. `/livez` 200 `{"status":"alive"}`, `/readyz` 200 `{"status":"ready"}`. 브라우저 로그인 뒤 운영 개요의 VNC Relay 상태 `Ready`. `check-relay.py`: `Mode II: both directions passed`. `relay.tcp_viewer.allow` 저장 뒤 0.6초 안에 `reload_change_detected`(`os_notify`)→`reload_applied`(`relay.tcp_viewer.allow`), 중계 재확인 통과. `relay.log`를 `relay.previous.log`로 바꾼 뒤 원래 경로에 새 파일이 생겼다. 회전 뒤 중계 사건 5개는 새 파일에만, 앞선 사건은 이전 파일에만 있었다. Ctrl+C: `shutdown_started`(`trigger=requested`, `grace_secs=30`, `active_sessions=0`)→`server_stopped`, 종료 코드 0. 첫 시도는 도구의 의사 터미널 안에서 VNC Relay를 띄워 래퍼가 512를 보고했다. VNC Relay 자체의 값이 아닌 래퍼 값으로 본다 `[INFERENCE]`. 그래서 독립 콘솔에서 다시 시작해 종료 코드 0을 직접 읽었다 |
-| 2026-11-05 | 커밋 `1c7c7a9`의 release 묶음(`cargo build --release --locked` 58.7초, `vnc-relay 0.1.0`, SHA-256 `dc7da5485cbf722381aaa8932051c34bb0cc58b475999e313107904c21749c40`). 묶음 구성은 위와 같다. 묶음 디렉터리 `~/bundle-wsl`은 `0700` | Ubuntu 24.04.4 LTS x86_64(WSL2), Rust 1.99.1 | [운영 안내](../how-to/operate-relay.md) 3.1~3.8절 실행(2026-11-05). 숨김 입력은 도구의 의사 터미널로 입력했다. 브라우저 로그인은 Windows 브라우저가 WSL localhost 전달로 접속했다 | 통과. 고지 검사 통과. 첫 `admin add`는 도구가 확인 입력에 빈 줄을 보내 `error[password_mismatch]`(종료 코드 1)였고 계정 파일은 생기지 않았다. 다시 입력해 종료 코드 0. 계정 파일 `0600`, 입력 문자열 없음, Argon2id `m=19456,t=2,p=1`. `admin list`: `opsadmin`. 상태 조회 200 두 건, 브라우저 로그인 뒤 VNC Relay 상태 `Ready`, 중계 통과. 재로드는 0.6초 안에 `reload_applied`, 중계 재확인 통과. 로그 회전 결과는 Windows와 같았다. 새 로그 파일 권한은 `0644`(umask `022`). 종료의 첫 시도는 하네스 실수였다. `cd … && ./vnc-relay serve … &`로 띄워 `$!`가 VNC Relay가 아닌 subshell의 PID였다. SIGINT는 subshell이 무시했고, SIGTERM은 subshell만 끝냈다(`143`). 이때 VNC Relay 종료 기록은 없고, 그 뒤 남은 VNC Relay 프로세스도 없었다(VNC Relay가 끝난 원인은 확인하지 못함). 같은 release 실행파일을 올바른 PID로 다시 띄웠다. `/proc/<pid>/status`의 `SigCgt`가 SIGINT·SIGTERM을 잡았다(debug 실행파일도 같음). SIGINT(Ctrl+C가 앞단 작업에 보내는 신호) 뒤 `shutdown_started`→`server_stopped`, 종료 코드 0 |
+| 2026-11-05 | 커밋 `1c7c7a9`의 release 묶음(`vnc-relay 0.1.0`, SHA-256 `120f319ae67bc1907a3f1e7fcfdb7d5f425e84778a554e8747c8dfbf3e667278`). 묶음: 실행파일, `relay.toml`(예시 그대로), `docs/how-to/operate-relay.md`, `THIRD-PARTY-NOTICES.txt`. `LICENSE` 없음 | Windows 11 Pro 10.0.26200 x64, Rust 1.99.1(`x86_64-pc-windows-msvc`) | [운영 안내](../how-to/operate-relay.md) 3.1~3.8절. 숨김 입력은 도구의 의사 터미널로 입력했다. Ctrl+C는 도우미 프로세스가 VNC Relay 콘솔에 붙어 `GenerateConsoleCtrlEvent(CTRL_C_EVENT)`로 보냈다 | 통과. 계정 준비·로그인·로그 회전은 운영 안내 4절과 같다. 그 밖에: `cargo xtask notices --check` 통과. `/livez` 200 `{"status":"alive"}`, `/readyz` 200 `{"status":"ready"}`. `check-relay.py`: `Mode II: both directions passed`. `relay.tcp_viewer.allow` 저장 뒤 0.6초 안에 `reload_change_detected`(`os_notify`)→`reload_applied`(`relay.tcp_viewer.allow`), 중계 재확인 통과. Ctrl+C: `shutdown_started`(`trigger=requested`, `grace_secs=30`, `active_sessions=0`)→`server_stopped`, 종료 코드 0. 종료 코드는 독립 콘솔에서 읽었다. 도구의 의사 터미널 안에서는 래퍼가 512를 보고해 VNC Relay의 값으로 쓰지 않았다 |
+| 2026-11-05 | 같은 커밋의 release 묶음(SHA-256 `dc7da5485cbf722381aaa8932051c34bb0cc58b475999e313107904c21749c40`). 묶음 디렉터리 `~/bundle-wsl`은 `0700` | Ubuntu 24.04.4 LTS x86_64(WSL2), Rust 1.99.1 | 위와 같은 절차. 브라우저 로그인은 Windows 브라우저가 WSL localhost 전달로 접속했다 | 통과. 고지 검사 통과. 계정 준비·로그인·로그 회전·중계·재로드·SIGINT 종료(종료 코드 0)는 운영 안내 4절과 같다. `/proc/<pid>/status`의 `SigCgt`가 SIGINT·SIGTERM을 잡았다(debug 실행파일도 같음). 원인 미확인 관찰: 첫 종료 시도에서 `$!`가 subshell PID여서 SIGINT는 subshell이 무시하고 SIGTERM은 subshell만 끝냈다(`143`). 이때 VNC Relay 종료 기록은 없었는데 그 뒤 남은 VNC Relay 프로세스도 없었다. VNC Relay가 끝난 원인은 확인하지 못했다 |
 
 ## 6. 초안을 확정하기 전에 해결할 사항
 

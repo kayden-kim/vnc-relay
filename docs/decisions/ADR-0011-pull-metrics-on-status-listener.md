@@ -81,9 +81,7 @@ pull 방식은 VNC Relay가 수집 주소·전송 실패·재시도를 관리하
 
 ### 후속 작업
 
-- PRD AC-60~62와 각 스펙 시나리오를 구현·테스트에 연결한다.
-- 대시보드 SCR-007은 디자인 기준의 차트 구성 요소와 시안을 사용자가 채택한 뒤 구현한다.
-- 도움말에 Prometheus·OpenTelemetry Collector 수집 예를 싣는다.
+[AC-60~62](../requirements/PRD.md#10-검증-및-수용-기준)의 수집·노출 경계는 아래 시나리오로 검증한다. 결정 당시 추이 조회는 최근 1시간이었다. [메트릭 계약 1.8절](../contracts/metrics-v1.md#18-추이)에서 최근 24시간도 지원한다. [SCR-007 시안의 채택 범위](../design/README.md#이전-채택-이력)와 [Prometheus·OpenTelemetry Collector 수집 예](../help/ko/src/operate.md#메트릭-수집)는 별도로 관리한다.
 
 ## 7. 검증
 
