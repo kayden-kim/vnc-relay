@@ -7,7 +7,7 @@
 | 상태 | Active |
 | 적용 대상 | `web/dashboard/` 아래 HTML·CSS·JavaScript, 토큰 생성·대조 코드(`xtask/`), 테스트 페이지(`web/dashboard/tests/`), 미리보기(`web/dashboard/preview/`), 시안의 토큰 블록(`docs/design/mockups/dashboard.html`·`help-site.html`), 도움말 사이트의 테마와 사이트 루트(`web/help/theme/`·`web/help/site/`. 예외는 5절) |
 | 기준 버전 | Rust 1.99.1(`rust-toolchain.toml`). 대시보드 런타임 의존성 없음. 브라우저 검증에 쓴 Chromium 버전은 검증 기록에 적는다 |
-| 관련 디자인 기준 | [운영 대시보드 디자인 시스템](../design/DESIGN.md) (Accepted) |
+| 관련 디자인 기준 | [운영 대시보드 디자인 시스템](../design/DESIGN.md), [시안과 채택 이력](../design/README.md). 디자인 초안 작업 중 구현 기준은 DESIGN.md에 적은 이전 채택 커밋이다 |
 | 관련 아키텍처 문서 | [코드 지도](../architectures/code-map.md), [xtask 모듈 설계](../architectures/xtask.md) |
 | 관련 계약 | [관리 API 계약 1.11절](../contracts/management-api-v1.md) (정적 경로·비인증 범위·응답 헤더) |
 | 관련 ADR | 없음 |
@@ -20,6 +20,7 @@
 | 토큰 CSS 생성과 대조 | [2절](#2-토큰-적용과-재사용) |
 | 정적 파일 구조 | [1.1절](#11-정적-파일-구조) |
 | 실행 파일 내장 | [1.2절](#12-실행-파일-내장) |
+| 시각 카탈로그와 원본 | [시각 카탈로그 원본과 생성](#시각-카탈로그-원본과-생성) |
 | 컴포넌트 미리보기 위치, 시안 대조 | [3절](#3-컴포넌트와-콘텐츠) |
 | 접근성 검사 | [4절](#4-접근성반응형성능-확인) |
 | 브라우저 검증과 검증 방법 | [6절](#6-검증-명령과-통과-기준) |
@@ -204,12 +205,27 @@ web/dashboard/
 
 기본 컴포넌트, 컴포넌트 조합, 화면 순서로 확인한다. 예를 들어 `button`과 `input`을 확인한 뒤 필드 묶음과 로그인 폼을 확인한다. 검증을 위해 제품에 없는 상태나 기능을 추가하지 않는다.
 
+### 시각 카탈로그 원본과 생성
+
+- [시각 카탈로그](../design/catalog/index.html)는 제품을 실행하지 않고 디자인 정의와 조합을 비교하는 자료다. `docs/design/examples/`의 본문 조각과 `expressions.css`를 같이 쓴다. `parts/`의 버튼·배지·안내·표 등은 `include:`로 실제 컴포넌트 예시, 패턴, 페이지 템플릿에서 재사용한다. 제품 JavaScript를 실행하거나 운영 요청을 보내지 않는다.
+- 기존 제품 표현은 대시보드 `web/dashboard/app/styles/components.css`, 로그인 `web/dashboard/login/login.css`, 도움말 `web/help/theme/help.css` 및 `web/help/site/assets/site.css`가 원본이다. 카탈로그 예시 CSS는 이 표현을 같은 토큰으로 조립하지만 제품 CSS나 시안에서 가져오지 않는다. 카탈로그는 글꼴 파일을 요청하지 않으므로 Pretendard가 설치되지 않았으면 같은 글꼴 스택의 대체 글꼴을 쓴다. 실제 글꼴·포커스·동작은 컴포넌트 미리보기와 구현에서 대조한다.
+- 제품 토큰 원본은 계속 DESIGN.md의 YAML이다. 기본 카탈로그 생성기는 그룹 참조를 직접 읽지 못한다. 예를 들어 `{typography.button}`은 `fontSize`, `fontWeight` 등의 묶음이다. `examples/tokens.json`은 원본의 그룹 참조를 필드별 참조로 펼친 생성 입력이며 직접 수정하지 않는다. 원본을 바꾸면 저장소 루트에서 다음 명령으로 이 입력을 다시 만들고 `just design-catalog`로 `docs/design/catalog/`의 다섯 HTML 파일을 갱신한다.
+
+```text
+uv run --with pyyaml==6.0.3 python -c "import json,yaml; from pathlib import Path; d=yaml.safe_load(Path('docs/design/DESIGN.md').read_text(encoding='utf-8').split('---',2)[1]); [c.update(typography={k:'{'+ref+'.'+k+'}' for k in d['typography'][ref.split('.',1)[1]]}) for c in d['components'].values() if (ref:=c.get('typography','')[1:-1]).startswith('typography.')]; Path('docs/design/examples/tokens.json').write_text(json.dumps({k:d[k] for k in ('version','name','colors','typography','spacing','rounded','components')},ensure_ascii=True,indent=2)+'\n',encoding='utf-8',newline='\n')"
+just design-catalog
+```
+
+- `just design-check`로 선택 ID, 등록 장면과 바로가기, 카탈로그 출력 일치를 확인한다. 카탈로그가 읽는 것은 변환한 JSON이므로 YAML과 JSON의 대조는 위 변환으로 한다. 브라우저에서는 320px과 배치 경계 직전·경계·직후(1024·1080·1440px)에서 같은 예시를 본다.
+- 초기 형식 이전의 채택본에는 카탈로그 입력과 생성물이 없어 `just design-compare`의 자동 전후 비교를 적용할 수 없다. [이전 채택 이력](../design/README.md#이전-채택-이력)의 고정 버전에서 정의와 HTML 시안을 열어 같은 내용·화면 폭으로 직접 대조한다. 이 대조는 새 시안 채택을 대신하지 않는다.
+
 ### 화면 시안과 대조
 
 - HTML 시안은 디자인 기준과 화면 구성을 보여 주는 산출물이다([디자인 문서 작성 규칙](../design/AGENTS.md#html-시안)). 시안은 동작·상태·검증의 기준이 아니다([화면 스펙 서문](../specs/dashboard.md)).
 - 시안과 스펙 문장이 다르면 스펙 문장을 따른다.
 - 대조는 같은 화면 상태와 같은 폭에서 구현 스크린샷과 시안 스크린샷을 나란히 두고 한다. 차이를 검증 기록에 적는다. 자동 픽셀 비교는 쓰지 않는다. 스크린샷은 `target/`에 두고 사람이 비교한다. 비교 페이지를 사용하면 시안 프레임과 같은 상태의 구현 화면을 같은 폭으로 찍고 사용자가 차이를 검토한다. 에이전트의 대조는 사람의 비교 판정을 대신하지 않는다.
-- 시안의 토큰 블록은 시작·끝 표식으로 감싸고, 생성 결과와 같아야 한다. `cargo xtask tokens --check`가 이 표식 사이를 대조한다.
+- `docs/design/mockups/`의 기존 두 시안은 직접 작성한 독립 HTML이다. 스펙의 「HTML 시안 원본」을 `없음`으로 두며 `just design-mockups`로 다시 쓰지 않는다. 스펙의 한 화면·상태마다 대표 장면 하나에 `id`, `data-screen`, `data-state`를 붙인다. 같은 상태의 한국어·영어·세부 변형은 기존 `id`와 별도 목차를 유지한다. 기존 표시와 토큰 블록은 그대로 두고 추가 상태에만 기존 표식을 재사용한다.
+- 시안의 토큰 블록은 시작·끝 표식으로 감싸고, 생성 결과와 같아야 한다. `cargo xtask tokens --check`가 이 표식 사이를 대조한다. 시안은 저장소 안의 기존 글꼴 원본을 상대 경로로 읽는다. CDN이나 네트워크 요청은 필요하지 않다.
 
 ## 4. 접근성·반응형·성능 확인
 

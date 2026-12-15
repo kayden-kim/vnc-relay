@@ -171,56 +171,56 @@ WS-007 이후의 공통 중계 테스트는 WS·WSS 각각에 적용한다. 내�
 
 별도 조건이 없는 기존 시나리오는 접속 ticket을 끈 상태에 적용한다. 접속 ticket 시나리오는 [PRD AC-49](../requirements/PRD.md)와 [계약 1.9절](../contracts/websocket-relay-v2.md#19-접속-ticket)을 따른다.
 
-| 시나리오 ID | 요구사항 ID | 조건과 입력 | 기대 결과 |
-| --- | --- | --- | --- |
-| WS-001 | FR-05 / WS-R01 | WS Mode I로 실제 TCP 대상에 접속 | 알려진 양방향 바이트 정확히 일치 |
-| WS-002 | FR-05 / WS-R01 | WSS Mode I로 실제 TCP 대상에 접속 | 양방향 일치, VNC Relay까지 TLS 암호화 |
-| WS-003 | FR-05 / WS-R01 | TCP 서버 선접속 후 WS Mode II 뷰어 | 같은 ID 매칭 뒤 양방향 바이트 일치 |
-| WS-004 | FR-05 / WS-R01 | WS Mode II 뷰어 선접속 후 TCP 서버 | 반대 접속 순서에서도 양방향 일치 |
-| WS-005 | FR-05 / WS-R01 | TCP 서버 선접속 후 WSS Mode II 뷰어 | 양방향 일치, WSS 구간 TLS 성립 |
-| WS-006 | FR-05 / WS-R01 | WSS Mode II 뷰어 선접속 후 TCP 서버 | 반대 접속 순서에서도 양방향 일치 |
-| WS-007 | FR-05 / WS-R02·WS-R03 | 같은 스트림의 메시지·프레임 경계를 바꿔 전송 | 상대가 받은 전체 바이트 내용·순서 동일 |
-| WS-008 | FR-05 / WS-R04 | 텍스트 데이터 메시지 전송 | 미지원 데이터로 종료, 텍스트는 TCP에 도착하지 않음 |
-| WS-009 | FR-05 / WS-R05 | 분할 바이너리 전송 중 ping·pong 삽입 | 제어 교환 처리, 스트림에 제어 바이트 없음 |
-| WS-010 | FR-05 / WS-R06 | M 크기와 M+1 크기 메시지를 분할·비분할로 전송 | 경계 내 수락, 초과는 종료·추가 전달 중지 |
-| WS-011 | FR-05 / WS-R07 | TCP 수신자·WS 수신자를 각각 지연 | 양 방향 버퍼 B 이내, 수신 재개 시 바이트 보존 |
-| WS-012 | FR-05 / WS-R08·WS-R14·WS-R16 | 관리 API·알 수 없는 경로·끝 슬래시 경로 또는 잘못된 업그레이드 요청. `/relay/viewer`·`/relay/server`도 각각 검사 | 잘못된 요청은 중계 업그레이드·대기 등록·대상 연결 없음. 두 유효 경로는 켠 역할로 판정. |
-| WS-013 | 7절 / WS-R09 | 만료·신뢰되지 않음·호스트 불일치 인증서에 검증 클라이언트 접속 | 각각 TLS 실패, 평문 자동 전환 없음 |
-| WS-014 | 7절 / WS-R10·WS-R15 | 신뢰하지 않는 상대이며 켠 역할의 `allow` 합집합 밖인 IP에서 유효 관리자 쿠키·허용 IP 주장 XFF를 포함해 접속 | TLS·HTTP 처리 전 연결 종료, 쿠키·헤더로 우회 불가. |
-| WS-015 | 7절 / WS-R10 | 허용 IP에서 비허용 Origin을 포함해 접속 | Origin 정책에 따라 업그레이드 거절 |
-| WS-016 | FR-05 / WS-R11 | 양 끝에서 각각 close·TCP EOF 발생 | 종료 의미에 따라 정리, 수락한 데이터 처리와 원인 일치 |
-| WS-017 | FR-05 / WS-R11 | 전송 중 단절·close 응답 미도착 | 정리 제한 후 자원 회수, 다른 세션 영향 없음 |
-| WS-018 | FR-05 / WS-R03 | 초기 Repeater 메시지와 후속 바이트를 한 메시지에 넣음 | 초기 교환 처리 뒤 후속 바이트 한 번만 전달 |
-| WS-019 | FR-05 / WS-R11 | 잘못된 프레임 순서 또는 유효하지 않은 제어 프레임 | 프로토콜 오류 종료, 등록 자원 회수 |
-| WS-020 | FR-05 | noVNC·websockify 없는 배포에서 중계 테스트 | 선택한 WS·WSS 조합이 외부 독립 검증 도구로 동작 |
-| WS-021 | 7절 / WS-R10 | 허용 IP의 비브라우저 클라이언트가 Origin·관리 세션 없이 접속 | IP 허용 및 호환 절차로 중계 가능, 관리자 로그인 요구 없음 |
-| WS-022 | FR-05·FR-07 / WS-R10 | 역할별 `allow`에서 IP 제거 전 업그레이드 완료한 중계와 업그레이드 전 HTTP·TLS 연결을 유지. accept에서는 켠 역할의 목록 합집합을 통과 | 기존 중계는 계속 전달. 제거 뒤 새 업그레이드는 클라이언트 주소를 요청 역할의 유효 목록으로 재검사해 403. |
-| WS-023 | 7절 / WS-R10 | 신뢰 프록시가 아니며 켠 역할의 `allow` 합집합에도 없는 IP가 WSS에 접속 | TLS 협상 전 연결 종료, U 동안 L을 점유하지 않음. |
-| WS-024 | 7절 / WS-R12 | 기본 설정 뒤 `[relay.ws.viewer]` 또는 `[relay.ws.server]`의 역할 하나 이상을 명시적으로 켜고 재시작 | 기본: WS 리스너 없음. 하나 이상 켬: 공유 WS 리스너 열림, `plaintext_ws_enabled(listener=ws)` 경고. |
-| WS-025 | FR-05 / WS-R01 | 검증 시작 시 고정한 noVNC 버전의 repeaterID로 WS·WSS Mode II에 접속, TCP 서버 선접속·후접속 각각 | 같은 ID로 매칭 성립, noVNC의 RFB 연결 완료 관찰. 화면 렌더링은 수용 기준이 아님 |
-| WS-026 | FR-05 / WS-R13 | pong에 응답하지 않는 WS·WSS 클라이언트와 pong에 응답하는 유휴 클라이언트를 각각 둠 | 응답 없는 클라이언트: Kw 뒤 종료, 상대 TCP와 등록 자원 회수. 응답하는 유휴 클라이언트: 연결 유지. VNC Relay ping 바이트는 TCP 스트림에 섞이지 않음(WS-R05) |
-| WS-027 | FR-05·7절 / WS-R10 | 허용 Origin 값으로 `https://a.example:8443`을 설정하고 `https://a.example:8443`, 스킴만 다른 Origin, 포트만 다른 Origin, 하위 도메인 `https://x.a.example:8443`으로 각각 업그레이드 요청 | 같은 값은 업그레이드. 스킴만 다름·포트만 다름·하위 도메인은 업그레이드 전에 거절 |
-| WS-028 | FR-03·FR-05 / WS-R01·WS-R14 | WS·WSS `/relay/server`의 서버와 TCP·WS·WSS 뷰어를 Mode II로 조합. 각 조합에서 양 접속 순서 | 같은 ID 매칭, 양방향 바이트 일치. 운영 로그 `server_transport`와 관리 API `target_transport`는 서버 전송 경로와 일치 |
-| WS-029 | FR-05 / WS-R14·WS-R16 | `/relay/viewer`, `/relay/server`, 꺼진 역할의 경로와 그 밖의 경로를 요청. 1.x의 뷰어 경로 `/relay`도 요청. 쿼리·끝 슬래시도 비교 | 두 정확한 경로는 각각 뷰어·서버. 쿼리는 무시. 꺼진 역할·다른 경로·`/relay`·끝 슬래시는 404 `invalid_upgrade`, 등록 없음. |
-| WS-030 | 7절 / WS-R10 | 뷰어 `allow`에만 있는 비프록시 IP가 accept 뒤 `/relay/server` 요청. 켠 역할 어느 목록에도 없는 비프록시 IP도 접속 | 첫 연결은 accept를 통과하지만 서버 업그레이드에서 403 `ip_not_allowed`. 둘째 연결은 TLS·HTTP 전에 닫힘 |
-| WS-031 | FR-05·7절 / WS-R10·WS-R14 | `/relay/server`에 서버 역할의 허용·비허용 Origin을 보냄. 뷰어와 서버의 목록은 다르게 설정 | 서버 `allowed_origins`만 적용. 허용 값은 진행, 비허용 값은 403, 뷰어 목록으로 우회 불가 |
-| WS-032 | 7절 / WS-R10·WS-R15·WS-R18 | 신뢰 프록시가 여러 XFF 필드와 SP·HTAB, 신뢰 중간 프록시, 가장 오른쪽 비신뢰 IP, 그 왼쪽 위조 요소를 전달. IPv4·IPv6·mapped 표기도 비교 | 가장 오른쪽 비신뢰 정규 IP가 클라이언트 주소. 왼쪽 요소는 검사하지 않음. 역할 `allow`에 사용, `peer_ip`는 소켓 주소 유지, `forwarded_ip`와 관리 API의 해당 `*_forwarded_ip`에 전달 주소 표시 |
-| WS-033 | 7절 / WS-R15·WS-R17 | 신뢰 프록시의 XFF 없음·빈 값 또는 검사 대상에 포트·영역 ID·unknown·난독화 토큰·빈 요소·잘못된 IP | HTTP 400 `forwarded_for_invalid`, 등록·대상 연결·`forwarded_ip` 없음 |
-| WS-034 | 7절 / WS-R10·WS-R15 | 신뢰하지 않는 상대가 허용 주소를 주장하는 XFF 전송 | XFF 무시. 소켓 IP가 판정 기준이며 `forwarded_ip` 없음 |
-| WS-035 | FR-03·FR-05·7절 / WS-R14·WS-R15·WS-R18 | TLS 종료 시험 프록시 앞에 뷰어·서버를 두고 평문 WS 리스너로 Mode II 연결. 프록시 주소는 `trusted_proxies`에 등록 | 두 역할 매칭과 양방향 전달. 클라이언트 주소는 각 전달 주소이며 역할별 `allow`에 사용. TLS 구간은 클라이언트~프록시로 표시 |
-| WS-036 | 7절 / WS-R15·WS-R17 | 신뢰 프록시의 XFF 요소가 모두 `trusted_proxies`에 속함. 프록시 자신의 주소 하나인 경우와 역할 `allow`에도 그 주소가 있는 경우 포함 | HTTP 400 `forwarded_for_invalid`. 프록시 주소를 클라이언트 주소로 대신 쓰지 않음. 등록·`forwarded_ip` 없음 |
-| WS-037 | FR-05·7절·AC-49 / WS-R19·WS-R22 | ticket을 켜지 않은 역할의 기본 설정에서 `binary`와 ticket 값을 함께, 헤더 없이, `binary`만 각각 전송 | 모두 2.0.0과 같이 `101`. 응답 서브프로토콜은 `binary`이며 요청 헤더가 없으면 생략. ticket 값은 응답에 없고 `ticket_accepted`도 없음 |
-| WS-038 | FR-05·7절·AC-49 / WS-R20·WS-R22 | 뷰어 ticket을 켠 WS·WSS 리스너에 유효한 뷰어 ticket(`sub`·`sx` 포함)과 `binary` 전송. 이후 같은 `rid`의 Mode II 초기 요청 | `101`, 응답 `Sec-WebSocket-Protocol: binary`. `ticket_accepted`에 `ticket_jti`·`ticket_sub`·`session_expires_at` 기록. ticket 원문은 응답·운영 로그·관리 API에 없음. 같은 중계 ID의 상대와 정상 매칭 |
-| WS-039 | FR-05·7절·AC-49 / WS-R20 | ticket을 켠 역할에 헤더 없음, `binary`만, `binary` 없이 ticket만 각각 전송 | 앞 둘은 HTTP 401과 `WWW-Authenticate: VncRelayTicket`, `reason=ticket_missing`. 셋째는 HTTP 400 `subprotocol_not_supported`. 대기 등록·대상 연결·`ticket_accepted` 없음 |
-| WS-040 | FR-05·7절·AC-49 / WS-R20 | `binary`와 함께 ticket 두 개, JWS 구문 오류, `alg ≠ ES256`, `kid` 없음·모름, `crit` 있음, 서명 불일치·DER 서명, 필수 클레임 누락·자료형 오류, `iss`·`aud`·`rh` 불일치(배열 `aud` 포함), `exp ≤ iat`, `exp − iat > max_lifetime_secs`, `iat > 현재 + 5`를 각각 전송 | 모두 HTTP 401과 `WWW-Authenticate: VncRelayTicket`, `reason=ticket_invalid`. 사용 기록·대기 등록·대상 연결 없음 |
-| WS-041 | FR-05·7절·AC-49 / WS-R20 | 다른 검사를 통과하는 새 ticket마다 현재 시각을 `exp + 5` 직전·도달로 두고 요청. 별도로 `sx`를 현재보다 1초 늦음·같음으로 두고 요청 | `exp + 5` 직전과 `sx = 현재 + 1`은 `101`. `exp + 5` 도달과 `sx ≤ 현재`는 HTTP 401과 `WWW-Authenticate: VncRelayTicket`, `reason=ticket_expired`. `sx`에는 시계 오차를 허용하지 않음 |
-| WS-042 | FR-05·7절·AC-49 / WS-R21 | 같은 ticket으로 두 번 업그레이드. 별도로 새 ticket 하나로 두 요청을 동시에 보냄. 또 업그레이드 직전 IP 재검사에서 403으로 거절한 요청의 ticket을 IP 허용 뒤 다시 사용. 사용 기록 만료 시각도 관찰 | 첫 성공 뒤 두 번째는 HTTP 401 `ticket_reused`와 `WWW-Authenticate: VncRelayTicket`. 동시에 보낸 두 요청은 하나만 `101`이고 다른 하나는 HTTP 401 `ticket_reused`. 403 요청은 사용 기록을 쓰지 않아 같은 ticket으로 다음 요청이 `101`. 기록은 `exp + 5`에 사라지며 그 뒤 요청은 `ticket_expired`로 거절 |
-| WS-043 | FR-05·7절·AC-49 / WS-R21 | 재시작 뒤 다른 검사를 통과하는 ticket의 `iat`를 기동 시각 + 5 이하·초과로 각각 두고 요청 | 이하는 HTTP 401과 `WWW-Authenticate: VncRelayTicket`, `reason=ticket_issued_before_start`. 초과는 `101` |
-| WS-044 | FR-05·7절·AC-49 / WS-R20·WS-R21 | Origin·서브프로토콜·ticket·업그레이드 직전 IP 재검사를 함께 어기는 요청을 조합별로 전송. 앞 검사를 하나씩 통과시킴 | [계약 1.1절](../contracts/websocket-relay-v2.md#11-업그레이드-요청) 순서로 먼저 걸린 상태 하나만 응답: Origin 403 → 서브프로토콜 400 → ticket 401 → IP 재검사 403. 거절한 요청은 ticket을 소비하지 않음 |
-| WS-045 | FR-05·7절·AC-49 / WS-R20·WS-R22 | 역할마다 다른 `issuer`·공개 키로 ticket을 켬. `/relay/server`에 서버·뷰어 ticket을 각각 전송하고 뷰어 역할에도 서버 ticket 전송 | 자기 역할 ticket만 `101`, `ticket_accepted.role`이 요청 역할과 일치. 다른 역할 ticket은 HTTP 401과 `WWW-Authenticate: VncRelayTicket`, `reason=ticket_invalid` |
-| WS-046 | FR-05·7절·AC-49 / WS-R23 | 재로드·관리 API 편집으로 `enabled`를 켜고 끔. `issuer`·`relay_host`·`max_lifetime_secs`와 공개 키 파일 내용을 교체. 이미 `101`을 보낸 연결과 사용 기록을 유지 | 새 업그레이드 요청부터 교체 값으로 판정. 이미 `101`을 보낸 연결의 중계 ID 대조와 `sx` 타이머는 이전 값 유지. 사용 기록은 설정을 끄고 켜거나 공개 키를 교체해도 유지되며, 확인을 통과하는 같은 ticket의 재사용은 401 `ticket_reused`. ticket을 끈 뒤 ticket 없는 유효 요청은 `101` |
-| WS-047 | FR-05·7절·AC-66 / WS-R24 | 소켓 상대가 신뢰 프록시인 연결, 신뢰 프록시가 아니고 차단 목록과 역할 `allow`에 모두 있는 주소(203.0.113.9)의 직접 연결, 신뢰 프록시가 전달한 클라이언트 주소가 차단 목록과 역할 `allow`에 모두 있는 업그레이드, 차단되지 않은 전달 주소(198.51.100.7)의 업그레이드. ticket을 켠 역할에서 유효한 ticket으로 차단 주소의 업그레이드를 시도한 뒤 차단을 풀고 같은 ticket으로 다시 시도. Origin·서브프로토콜·ticket 검사에서 먼저 걸리는 요청도 차단 주소로 전송 | 신뢰 프록시 소켓은 accept의 차단 검사를 건너뜀. 직접 연결한 차단 주소는 TLS·HTTP 처리 전에 닫히고 `connection_rejected(stage=accept, reason=ip_denied)`. 전달 주소가 차단되면 HTTP 403 `ip_denied`와 `connection_rejected(stage=upgrade, reason=ip_denied)`에 `forwarded_ip` 기록. 차단 검사가 역할별 `allow` 검사보다 앞서 허용 목록에 있어도 거절. 차단되지 않은 전달 주소는 통과. ticket은 소비되지 않아 차단을 푼 뒤 같은 ticket으로 `101`. Origin 403 → 서브프로토콜 400 → ticket 401 → IP 재검사 403 순서는 유지됨 |
-| WS-048 | FR-03·FR-05·7절·AC-66 / WS-R24 | WS·WSS 뷰어·서버의 대기 연결(직접 연결과 신뢰 프록시를 거친 연결)과 활성 세션(차단 주소가 WS 뷰어인 경우, WSS 서버인 경우, 반대쪽이 TCP인 경우)을 둠. 다른 주소의 연결도 둠. 그 주소를 차단 목록에 더해 교체(재로드·편집). 별도로 교체 전에 수락돼 초기 교환 중이던 WS·WSS 연결이 교체 뒤 초기 요청을 마침 | 대기 연결은 close 4014 `ip_denied`로 닫히고 `waiting_removed.reason=ip_denied`. 활성 세션은 세션 전체가 끊겨 WS·WSS 쪽은 close 4014 `ip_denied`, TCP 쪽은 소켓 닫힘, `session_closed.close_cause=ip_denied`. 신뢰 프록시를 거친 연결은 전달 주소로 판정. 다른 주소의 연결은 유지. 교체 전에 수락돼 초기 교환 중이던 연결은 등록 직전에 close 4014와 `connection_rejected(stage=register, reason=ip_denied)`, 대기 등록 없음 |
+| 시나리오 ID | 요구사항 ID | 관련 규칙 | 조건과 입력 | 기대 결과 |
+| --- | --- | --- | --- | --- |
+| WS-001 | AC-05, FR-05 | WS-R01 | WS Mode I로 실제 TCP 대상에 접속 | 알려진 양방향 바이트 정확히 일치 |
+| WS-002 | AC-05, FR-05 | WS-R01 | WSS Mode I로 실제 TCP 대상에 접속 | 양방향 일치, VNC Relay까지 TLS 암호화 |
+| WS-003 | AC-05, FR-05 | WS-R01 | TCP 서버 선접속 후 WS Mode II 뷰어 | 같은 ID 매칭 뒤 양방향 바이트 일치 |
+| WS-004 | AC-05, FR-05 | WS-R01 | WS Mode II 뷰어 선접속 후 TCP 서버 | 반대 접속 순서에서도 양방향 일치 |
+| WS-005 | AC-05, FR-05 | WS-R01 | TCP 서버 선접속 후 WSS Mode II 뷰어 | 양방향 일치, WSS 구간 TLS 성립 |
+| WS-006 | AC-05, FR-05 | WS-R01 | WSS Mode II 뷰어 선접속 후 TCP 서버 | 반대 접속 순서에서도 양방향 일치 |
+| WS-007 | AC-05, FR-05 | WS-R02 · WS-R03 | 같은 스트림의 메시지·프레임 경계를 바꿔 전송 | 상대가 받은 전체 바이트 내용·순서 동일 |
+| WS-008 | FR-05 | WS-R04 | 텍스트 데이터 메시지 전송 | 미지원 데이터로 종료, 텍스트는 TCP에 도착하지 않음 |
+| WS-009 | AC-05, FR-05 | WS-R05 | 분할 바이너리 전송 중 ping·pong 삽입 | 제어 교환 처리, 스트림에 제어 바이트 없음 |
+| WS-010 | FR-05 | WS-R06 | M 크기와 M+1 크기 메시지를 분할·비분할로 전송 | 경계 내 수락, 초과는 종료·추가 전달 중지 |
+| WS-011 | AC-05, AC-08, FR-04, FR-05, NFR-11 | WS-R07 | TCP 수신자·WS 수신자를 각각 지연 | 양 방향 버퍼 B 이내, 수신 재개 시 바이트 보존 |
+| WS-012 | FR-05 | WS-R08 · WS-R14 · WS-R16 | 관리 API·알 수 없는 경로·끝 슬래시 경로 또는 잘못된 업그레이드 요청. `/relay/viewer`·`/relay/server`도 각각 검사 | 잘못된 요청은 중계 업그레이드·대기 등록·대상 연결 없음. 두 유효 경로는 켠 역할로 판정. |
+| WS-013 | FR-05 | [PRD 7절](../requirements/PRD.md#7-보안-및-신뢰-경계) · WS-R09 | 만료·신뢰되지 않음·호스트 불일치 인증서에 검증 클라이언트 접속 | 각각 TLS 실패, 평문 자동 전환 없음 |
+| WS-014 | AC-05, FR-05 | [PRD 7절](../requirements/PRD.md#7-보안-및-신뢰-경계) · WS-R10 · WS-R15 | 신뢰하지 않는 상대이며 켠 역할의 `allow` 합집합 밖인 IP에서 유효 관리자 쿠키·허용 IP 주장 XFF를 포함해 접속 | TLS·HTTP 처리 전 연결 종료, 쿠키·헤더로 우회 불가. |
+| WS-015 | FR-05 | [PRD 7절](../requirements/PRD.md#7-보안-및-신뢰-경계) · WS-R10 | 허용 IP에서 비허용 Origin을 포함해 접속 | Origin 정책에 따라 업그레이드 거절 |
+| WS-016 | AC-07, FR-04, FR-05 | WS-R11 | 양 끝에서 각각 close·TCP EOF 발생 | 종료 의미에 따라 정리, 수락한 데이터 처리와 원인 일치 |
+| WS-017 | AC-07, FR-04, FR-05, NFR-09 | WS-R11 | 전송 중 단절·close 응답 미도착 | 정리 제한 후 자원 회수, 다른 세션 영향 없음 |
+| WS-018 | AC-05, AC-06, FR-05 | WS-R03 | 초기 Repeater 메시지와 후속 바이트를 한 메시지에 넣음 | 초기 교환 처리 뒤 후속 바이트 한 번만 전달 |
+| WS-019 | FR-05 | WS-R11 | 잘못된 프레임 순서 또는 유효하지 않은 제어 프레임 | 프로토콜 오류 종료, 등록 자원 회수 |
+| WS-020 | AC-05, FR-05 | 없음 | noVNC·websockify 없는 배포에서 중계 테스트 | 선택한 WS·WSS 조합이 외부 독립 검증 도구로 동작 |
+| WS-021 | FR-05 | [PRD 7절](../requirements/PRD.md#7-보안-및-신뢰-경계) · WS-R10 | 허용 IP의 비브라우저 클라이언트가 Origin·관리 세션 없이 접속 | IP 허용 및 호환 절차로 중계 가능, 관리자 로그인 요구 없음 |
+| WS-022 | AC-05, AC-13, FR-05, FR-07 | WS-R10 | 역할별 `allow`에서 IP 제거 전 업그레이드 완료한 중계와 업그레이드 전 HTTP·TLS 연결을 유지. accept에서는 켠 역할의 목록 합집합을 통과 | 기존 중계는 계속 전달. 제거 뒤 새 업그레이드는 클라이언트 주소를 요청 역할의 유효 목록으로 재검사해 403. |
+| WS-023 | AC-16, FR-05 | [PRD 7절](../requirements/PRD.md#7-보안-및-신뢰-경계) · WS-R10 | 신뢰 프록시가 아니며 켠 역할의 `allow` 합집합에도 없는 IP가 WSS에 접속 | TLS 협상 전 연결 종료, U 동안 L을 점유하지 않음. |
+| WS-024 | AC-16, FR-05, NFR-03 | [PRD 7절](../requirements/PRD.md#7-보안-및-신뢰-경계) · WS-R12 | 기본 설정 뒤 `[relay.ws.viewer]` 또는 `[relay.ws.server]`의 역할 하나 이상을 명시적으로 켜고 재시작 | 기본: WS 리스너 없음. 하나 이상 켬: 공유 WS 리스너 열림, `plaintext_ws_enabled(listener=ws)` 경고. |
+| WS-025 | AC-17, FR-05 | WS-R01 | 검증 시작 시 고정한 noVNC 버전의 repeaterID로 WS·WSS Mode II에 접속, TCP 서버 선접속·후접속 각각 | 같은 ID로 매칭 성립, noVNC의 RFB 연결 완료 관찰. 화면 렌더링은 수용 기준이 아님 |
+| WS-026 | AC-26, FR-04, FR-05 | WS-R13 | pong에 응답하지 않는 WS·WSS 클라이언트와 pong에 응답하는 유휴 클라이언트를 각각 둠 | 응답 없는 클라이언트: Kw 뒤 종료, 상대 TCP와 등록 자원 회수. 응답하는 유휴 클라이언트: 연결 유지. VNC Relay ping 바이트는 TCP 스트림에 섞이지 않음(WS-R05) |
+| WS-027 | AC-33, FR-05 | [PRD 7절](../requirements/PRD.md#7-보안-및-신뢰-경계) · WS-R10 | 허용 Origin 값으로 `https://a.example:8443`을 설정하고 `https://a.example:8443`, 스킴만 다른 Origin, 포트만 다른 Origin, 하위 도메인 `https://x.a.example:8443`으로 각각 업그레이드 요청 | 같은 값은 업그레이드. 스킴만 다름·포트만 다름·하위 도메인은 업그레이드 전에 거절 |
+| WS-028 | AC-44, FR-03, FR-05, NFR-07 | WS-R01 · WS-R14 | WS·WSS `/relay/server`의 서버와 TCP·WS·WSS 뷰어를 Mode II로 조합. 각 조합에서 양 접속 순서 | 같은 ID 매칭, 양방향 바이트 일치. 운영 로그 `server_transport`와 관리 API `target_transport`는 서버 전송 경로와 일치 |
+| WS-029 | AC-44, FR-05 | WS-R14 · WS-R16 | `/relay/viewer`, `/relay/server`, 꺼진 역할의 경로와 그 밖의 경로를 요청. 1.x의 뷰어 경로 `/relay`도 요청. 쿼리·끝 슬래시도 비교 | 두 정확한 경로는 각각 뷰어·서버. 쿼리는 무시. 꺼진 역할·다른 경로·`/relay`·끝 슬래시는 404 `invalid_upgrade`, 등록 없음. |
+| WS-030 | AC-15, AC-16, AC-44, FR-05 | [PRD 7절](../requirements/PRD.md#7-보안-및-신뢰-경계) · WS-R10 | 뷰어 `allow`에만 있는 비프록시 IP가 accept 뒤 `/relay/server` 요청. 켠 역할 어느 목록에도 없는 비프록시 IP도 접속 | 첫 연결은 accept를 통과하지만 서버 업그레이드에서 403 `ip_not_allowed`. 둘째 연결은 TLS·HTTP 전에 닫힘 |
+| WS-031 | AC-44, FR-05 | [PRD 7절](../requirements/PRD.md#7-보안-및-신뢰-경계) · WS-R10 · WS-R14 | `/relay/server`에 서버 역할의 허용·비허용 Origin을 보냄. 뷰어와 서버의 목록은 다르게 설정 | 서버 `allowed_origins`만 적용. 허용 값은 진행, 비허용 값은 403, 뷰어 목록으로 우회 불가 |
+| WS-032 | AC-45, FR-05 | [PRD 7절](../requirements/PRD.md#7-보안-및-신뢰-경계) · WS-R10 · WS-R15 · WS-R18 | 신뢰 프록시가 여러 XFF 필드와 SP·HTAB, 신뢰 중간 프록시, 가장 오른쪽 비신뢰 IP, 그 왼쪽 위조 요소를 전달. IPv4·IPv6·mapped 표기도 비교 | 가장 오른쪽 비신뢰 정규 IP가 클라이언트 주소. 왼쪽 요소는 검사하지 않음. 역할 `allow`에 사용, `peer_ip`는 소켓 주소 유지, `forwarded_ip`와 관리 API의 해당 `*_forwarded_ip`에 전달 주소 표시 |
+| WS-033 | AC-45, FR-05 | [PRD 7절](../requirements/PRD.md#7-보안-및-신뢰-경계) · WS-R15 · WS-R17 | 신뢰 프록시의 XFF 없음·빈 값 또는 검사 대상에 포트·영역 ID·unknown·난독화 토큰·빈 요소·잘못된 IP | HTTP 400 `forwarded_for_invalid`, 등록·대상 연결·`forwarded_ip` 없음 |
+| WS-034 | AC-45, FR-05 | [PRD 7절](../requirements/PRD.md#7-보안-및-신뢰-경계) · WS-R10 · WS-R15 | 신뢰하지 않는 상대가 허용 주소를 주장하는 XFF 전송 | XFF 무시. 소켓 IP가 판정 기준이며 `forwarded_ip` 없음 |
+| WS-035 | AC-45, FR-03, FR-05, NFR-07 | [PRD 7절](../requirements/PRD.md#7-보안-및-신뢰-경계) · WS-R14 · WS-R15 · WS-R18 | TLS 종료 시험 프록시 앞에 뷰어·서버를 두고 평문 WS 리스너로 Mode II 연결. 프록시 주소는 `trusted_proxies`에 등록 | 두 역할 매칭과 양방향 전달. 클라이언트 주소는 각 전달 주소이며 역할별 `allow`에 사용. TLS 구간은 클라이언트~프록시로 표시 |
+| WS-036 | AC-45, FR-05 | [PRD 7절](../requirements/PRD.md#7-보안-및-신뢰-경계) · WS-R15 · WS-R17 | 신뢰 프록시의 XFF 요소가 모두 `trusted_proxies`에 속함. 프록시 자신의 주소 하나인 경우와 역할 `allow`에도 그 주소가 있는 경우 포함 | HTTP 400 `forwarded_for_invalid`. 프록시 주소를 클라이언트 주소로 대신 쓰지 않음. 등록·`forwarded_ip` 없음 |
+| WS-037 | AC-49, FR-05 | [PRD 7절](../requirements/PRD.md#7-보안-및-신뢰-경계) · WS-R19 · WS-R22 | ticket을 켜지 않은 역할의 기본 설정에서 `binary`와 ticket 값을 함께, 헤더 없이, `binary`만 각각 전송 | 모두 2.0.0과 같이 `101`. 응답 서브프로토콜은 `binary`이며 요청 헤더가 없으면 생략. ticket 값은 응답에 없고 `ticket_accepted`도 없음 |
+| WS-038 | AC-49, FR-05, FR-08 | [PRD 7절](../requirements/PRD.md#7-보안-및-신뢰-경계) · WS-R20 · WS-R22 | 뷰어 ticket을 켠 WS·WSS 리스너에 유효한 뷰어 ticket(`sub`·`sx` 포함)과 `binary` 전송. 이후 같은 `rid`의 Mode II 초기 요청 | `101`, 응답 `Sec-WebSocket-Protocol: binary`. `ticket_accepted`에 `ticket_jti`·`ticket_sub`·`session_expires_at` 기록. ticket 원문은 응답·운영 로그·관리 API에 없음. 같은 중계 ID의 상대와 정상 매칭 |
+| WS-039 | AC-49, FR-05, FR-08 | [PRD 7절](../requirements/PRD.md#7-보안-및-신뢰-경계) · WS-R20 | ticket을 켠 역할에 헤더 없음, `binary`만, `binary` 없이 ticket만 각각 전송 | 앞 둘은 HTTP 401과 `WWW-Authenticate: VncRelayTicket`, `reason=ticket_missing`. 셋째는 HTTP 400 `subprotocol_not_supported`. 대기 등록·대상 연결·`ticket_accepted` 없음 |
+| WS-040 | AC-49, FR-05, FR-08 | [PRD 7절](../requirements/PRD.md#7-보안-및-신뢰-경계) · WS-R20 | `binary`와 함께 ticket 두 개, JWS 구문 오류, `alg ≠ ES256`, `kid` 없음·모름, `crit` 있음, 서명 불일치·DER 서명, 필수 클레임 누락·자료형 오류, `iss`·`aud`·`rh` 불일치(배열 `aud` 포함), `exp ≤ iat`, `exp − iat > max_lifetime_secs`, `iat > 현재 + 5`를 각각 전송 | 모두 HTTP 401과 `WWW-Authenticate: VncRelayTicket`, `reason=ticket_invalid`. 사용 기록·대기 등록·대상 연결 없음 |
+| WS-041 | AC-49, FR-05, FR-08 | [PRD 7절](../requirements/PRD.md#7-보안-및-신뢰-경계) · WS-R20 | 다른 검사를 통과하는 새 ticket마다 현재 시각을 `exp + 5` 직전·도달로 두고 요청. 별도로 `sx`를 현재보다 1초 늦음·같음으로 두고 요청 | `exp + 5` 직전과 `sx = 현재 + 1`은 `101`. `exp + 5` 도달과 `sx ≤ 현재`는 HTTP 401과 `WWW-Authenticate: VncRelayTicket`, `reason=ticket_expired`. `sx`에는 시계 오차를 허용하지 않음 |
+| WS-042 | AC-49, FR-05, FR-08 | [PRD 7절](../requirements/PRD.md#7-보안-및-신뢰-경계) · WS-R21 | 같은 ticket으로 두 번 업그레이드. 별도로 새 ticket 하나로 두 요청을 동시에 보냄. 또 업그레이드 직전 IP 재검사에서 403으로 거절한 요청의 ticket을 IP 허용 뒤 다시 사용. 사용 기록 만료 시각도 관찰 | 첫 성공 뒤 두 번째는 HTTP 401 `ticket_reused`와 `WWW-Authenticate: VncRelayTicket`. 동시에 보낸 두 요청은 하나만 `101`이고 다른 하나는 HTTP 401 `ticket_reused`. 403 요청은 사용 기록을 쓰지 않아 같은 ticket으로 다음 요청이 `101`. 기록은 `exp + 5`에 사라지며 그 뒤 요청은 `ticket_expired`로 거절 |
+| WS-043 | AC-49, FR-05, FR-08 | [PRD 7절](../requirements/PRD.md#7-보안-및-신뢰-경계) · WS-R21 | 재시작 뒤 다른 검사를 통과하는 ticket의 `iat`를 기동 시각 + 5 이하·초과로 각각 두고 요청 | 이하는 HTTP 401과 `WWW-Authenticate: VncRelayTicket`, `reason=ticket_issued_before_start`. 초과는 `101` |
+| WS-044 | AC-49, FR-05, FR-08 | [PRD 7절](../requirements/PRD.md#7-보안-및-신뢰-경계) · WS-R20 · WS-R21 | Origin·서브프로토콜·ticket·업그레이드 직전 IP 재검사를 함께 어기는 요청을 조합별로 전송. 앞 검사를 하나씩 통과시킴 | [계약 1.1절](../contracts/websocket-relay-v2.md#11-업그레이드-요청) 순서로 먼저 걸린 상태 하나만 응답: Origin 403 → 서브프로토콜 400 → ticket 401 → IP 재검사 403. 거절한 요청은 ticket을 소비하지 않음 |
+| WS-045 | AC-49, FR-05, FR-08 | [PRD 7절](../requirements/PRD.md#7-보안-및-신뢰-경계) · WS-R20 · WS-R22 | 역할마다 다른 `issuer`·공개 키로 ticket을 켬. `/relay/server`에 서버·뷰어 ticket을 각각 전송하고 뷰어 역할에도 서버 ticket 전송 | 자기 역할 ticket만 `101`, `ticket_accepted.role`이 요청 역할과 일치. 다른 역할 ticket은 HTTP 401과 `WWW-Authenticate: VncRelayTicket`, `reason=ticket_invalid` |
+| WS-046 | AC-13, AC-49, FR-05, FR-07 | [PRD 7절](../requirements/PRD.md#7-보안-및-신뢰-경계) · WS-R23 | 재로드·관리 API 편집으로 `enabled`를 켜고 끔. `issuer`·`relay_host`·`max_lifetime_secs`와 공개 키 파일 내용을 교체. 이미 `101`을 보낸 연결과 사용 기록을 유지 | 새 업그레이드 요청부터 교체 값으로 판정. 이미 `101`을 보낸 연결의 중계 ID 대조와 `sx` 타이머는 이전 값 유지. 사용 기록은 설정을 끄고 켜거나 공개 키를 교체해도 유지되며, 확인을 통과하는 같은 ticket의 재사용은 401 `ticket_reused`. ticket을 끈 뒤 ticket 없는 유효 요청은 `101` |
+| WS-047 | AC-66, FR-05 | [PRD 7절](../requirements/PRD.md#7-보안-및-신뢰-경계) · WS-R24 | 소켓 상대가 신뢰 프록시인 연결, 신뢰 프록시가 아니고 차단 목록과 역할 `allow`에 모두 있는 주소(203.0.113.9)의 직접 연결, 신뢰 프록시가 전달한 클라이언트 주소가 차단 목록과 역할 `allow`에 모두 있는 업그레이드, 차단되지 않은 전달 주소(198.51.100.7)의 업그레이드. ticket을 켠 역할에서 유효한 ticket으로 차단 주소의 업그레이드를 시도한 뒤 차단을 풀고 같은 ticket으로 다시 시도. Origin·서브프로토콜·ticket 검사에서 먼저 걸리는 요청도 차단 주소로 전송 | 신뢰 프록시 소켓은 accept의 차단 검사를 건너뜀. 직접 연결한 차단 주소는 TLS·HTTP 처리 전에 닫히고 `connection_rejected(stage=accept, reason=ip_denied)`. 전달 주소가 차단되면 HTTP 403 `ip_denied`와 `connection_rejected(stage=upgrade, reason=ip_denied)`에 `forwarded_ip` 기록. 차단 검사가 역할별 `allow` 검사보다 앞서 허용 목록에 있어도 거절. 차단되지 않은 전달 주소는 통과. ticket은 소비되지 않아 차단을 푼 뒤 같은 ticket으로 `101`. Origin 403 → 서브프로토콜 400 → ticket 401 → IP 재검사 403 순서는 유지됨 |
+| WS-048 | AC-66, FR-05 | [PRD 7절](../requirements/PRD.md#7-보안-및-신뢰-경계) · WS-R24 | WS·WSS 뷰어·서버의 대기 연결(직접 연결과 신뢰 프록시를 거친 연결)과 활성 세션(차단 주소가 WS 뷰어인 경우, WSS 서버인 경우, 반대쪽이 TCP인 경우)을 둠. 다른 주소의 연결도 둠. 그 주소를 차단 목록에 더해 교체(재로드·편집). 별도로 교체 전에 수락돼 초기 교환 중이던 WS·WSS 연결이 교체 뒤 초기 요청을 마침 | 대기 연결은 close 4014 `ip_denied`로 닫히고 `waiting_removed.reason=ip_denied`. 활성 세션은 세션 전체가 끊겨 WS·WSS 쪽은 close 4014 `ip_denied`, TCP 쪽은 소켓 닫힘, `session_closed.close_cause=ip_denied`. 신뢰 프록시를 거친 연결은 전달 주소로 판정. 다른 주소의 연결은 유지. 교체 전에 수락돼 초기 교환 중이던 연결은 등록 직전에 close 4014와 `connection_rejected(stage=register, reason=ip_denied)`, 대기 등록 없음 |
 
 ## 8. 미결정 사항
 

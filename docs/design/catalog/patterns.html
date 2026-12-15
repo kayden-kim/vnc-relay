@@ -1,0 +1,726 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-src about:; img-src data:; font-src data:; base-uri 'none'; form-action 'none'">
+  <title>디자인 카탈로그</title>
+  <style>
+    :root {
+  color-scheme: light;
+  --paper: #fff;
+  --ink: #0a0a0a;
+  --muted: #666;
+  --muted-paper: #fafafa;
+  --selected: #f5f5f5;
+  --line: #e5e5e5;
+  --control-line: #e5e5e5;
+  --accent: #171717;
+  --on-accent: #fafafa;
+  --ring: #8a8a8a;
+  --radius: 0.625rem;
+  --control-radius: calc(var(--radius) * 0.8);
+  --shadow: 0 1px 2px rgb(0 0 0 / 5%);
+  --mono: ui-monospace, 'SFMono-Regular', Consolas, monospace;
+  --gutter: clamp(1rem, 3vw, 2.5rem);
+  font: 100%/1.55 system-ui, -apple-system, 'Segoe UI', 'Malgun Gothic', sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+  -webkit-font-smoothing: antialiased;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --paper: #0a0a0a;
+    --ink: #fafafa;
+    --muted: #a3a3a3;
+    --muted-paper: #171717;
+    --selected: #262626;
+    --line: #2b2b2b;
+    --control-line: #404040;
+    --accent: #e5e5e5;
+    --on-accent: #171717;
+    --ring: #a3a3a3;
+  }
+}
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; background-color: inherit; word-break: keep-all; overflow-wrap: anywhere; }
+h1, h2, h3, p, ul, dl, dd { margin: 0; }
+ul { padding: 0; list-style: none; }
+h1, h2, h3, strong { font-weight: 600; letter-spacing: -0.025em; line-height: 1.3; }
+code { font: 0.8125rem/1.5 var(--mono); }
+a { color: var(--accent); text-underline-offset: 0.22em; text-decoration-color: var(--ring); }
+a:hover { text-decoration-color: currentColor; }
+:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.sr-only, .skip-link:not(:focus) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.skip-link:focus { position: fixed; z-index: 3; inset: 0.5rem auto auto 0.5rem; padding: 0.5rem 0.75rem; background: var(--paper); }
+.topbar { background: var(--paper); border-bottom: 1px solid var(--line); }
+.topbar-inner, .shell, body > main { max-width: 94rem; margin-inline: auto; padding-inline: var(--gutter); }
+.topbar-inner { display: flex; align-items: center; gap: 0.5rem 1.5rem; justify-content: space-between; min-height: 3.5rem; padding-block: 0.625rem; }
+.brand { display: flex; align-items: center; gap: 0.65rem; min-width: 0; color: var(--ink); text-decoration: none; font-size: 0.9375rem; }
+.brand::before {
+  content: ''; flex: none; width: 0.55rem; height: 0.55rem; margin: 0 0.72rem 0.72rem 0;
+  border-radius: 0.125rem; background: currentColor;
+  box-shadow: 0.72rem 0 currentColor, 0 0.72rem currentColor, 0.72rem 0.72rem var(--ring);
+}
+select, input[type="number"], button, .controls > a, .pane-heading a {
+  min-height: 2.25rem; border: 1px solid var(--control-line); border-radius: var(--control-radius);
+  color: var(--ink); background: var(--paper); box-shadow: var(--shadow);
+  font: 500 0.875rem/1.4 system-ui, 'Malgun Gothic', sans-serif; cursor: pointer;
+}
+select, input[type="number"] { min-width: 0; padding: 0.375rem 0.625rem; }
+input[type="number"] { cursor: text; font-variant-numeric: tabular-nums; }
+button, .controls > a, .pane-heading a:not([hidden]) { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; padding: 0.375rem 0.875rem; text-decoration: none; }
+select:enabled:hover, button:enabled:hover, .controls > a:hover, .pane-heading a:hover { background: var(--selected); }
+select:disabled, button:disabled { cursor: not-allowed; opacity: 0.55; }
+:is(select, input[type="number"], button, .controls > a, .pane-heading a):focus-visible {
+  border-color: var(--ring); outline: 3px solid color-mix(in srgb, var(--ring) 40%, transparent); outline-offset: 0;
+}
+@media (forced-colors: active) { :focus-visible { outline: 2px solid Highlight !important; } }
+
+    .topbar { position: sticky; top: 0; z-index: 2; }
+    .brand strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .brand span, .controls label { color: var(--muted); font-size: 0.875rem; white-space: nowrap; }
+    .brand span::before { content: ''; display: inline-block; height: 1em; border-left: 1px solid var(--control-line); transform: skew(-18deg); margin-inline: 0.2rem 0.8rem; vertical-align: middle; }
+    .controls, .controls label, .preview-tools label { display: flex; align-items: center; gap: 0.625rem; }
+    .controls { flex: none; }
+    .controls select { max-width: min(11rem, 36vw); }
+    .controls > a { font-size: 0.8125rem; }
+
+    .shell { display: grid; grid-template-columns: 14rem minmax(0, 1fr); gap: clamp(2rem, 4vw, 4rem); align-items: start; }
+    .sidebar { position: sticky; top: 3.625rem; height: calc(100dvh - 3.625rem); overflow: auto; border-inline-end: 1px solid var(--line); padding: 2.25rem 1.25rem 2rem 0.25rem; }
+    .sidebar-label { margin: 0 0 0.625rem 0.75rem; font-size: 0.8125rem; font-weight: 500; color: var(--muted); }
+    .sidebar summary { display: none; }
+    .nav-link, .subnav a { display: flex; align-items: center; gap: 0.625rem; border-radius: var(--control-radius); color: var(--muted); text-decoration: none; font-size: 0.875rem; padding: 0.45rem 0.75rem; margin-bottom: 0.125rem; }
+    .nav-link { color: var(--ink); font-weight: 500; }
+    .nav-link svg { flex: none; width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linejoin: round; stroke-linecap: round; }
+    .nav-link:hover, .subnav a:hover { color: var(--ink); background: var(--muted-paper); }
+    .nav-link[aria-current], .subnav a[aria-current] { background: var(--selected); color: var(--ink); font-weight: 600; }
+    .subnav { border-inline-start: 1px solid var(--line); margin: 0.25rem 0 0.625rem 1.25rem; padding-inline-start: 0.5rem; }
+    .subnav a { padding-block: 0.3rem; }
+
+    main { min-width: 0; padding-block: clamp(2rem, 3.5vw, 3.5rem) 4rem; }
+    .intro { display: flex; flex-wrap: wrap; align-items: center; gap: 0.625rem 0.875rem; padding-bottom: 1.75rem; border-bottom: 1px solid var(--line); }
+    h1 { font-size: clamp(1.625rem, 3vw, 2.125rem); letter-spacing: -0.04em; font-weight: 700; }
+    .status { border-radius: 999px; background: var(--selected); color: var(--accent); padding: 0.15rem 0.625rem; font-size: 0.75rem; font-weight: 600; }
+    .status[data-accepted] { background: var(--accent); color: var(--on-accent); }
+    .intro > p:last-child { width: 100%; color: var(--muted); font-size: 0.9375rem; }
+    .chapter { padding-block: 1.75rem 2.25rem; scroll-margin-top: 4.5rem; }
+    .chapter:target:focus { outline: none; }
+    .chapter + .chapter { border-top: 1px solid var(--line); }
+    .chapter h2 { font-size: 1.375rem; }
+    .section-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem 0.625rem; }
+    .section-heading a, .overview-row h2 a { color: inherit; text-decoration: none; }
+    .section-heading a:hover, .overview-row h2 a:hover { text-decoration: underline; }
+    .entry-id, .description, .empty { color: var(--muted); }
+    .entry-id { padding: 0.125rem 0.4rem; border-radius: 0.375rem; background: var(--selected); font-size: 0.75rem; }
+    .description { margin-top: 0.5rem; max-width: 46rem; white-space: pre-line; font-size: 0.9375rem; }
+    .empty { padding-block: 1.5rem; }
+    .entry-links { display: flex; align-items: center; flex-wrap: wrap; margin-top: 0.875rem; gap: 0.4rem 1.25rem; font-size: 0.8125rem; font-weight: 500; }
+    .entry-links button { min-height: 2rem; font-size: inherit; padding: 0.25rem 0.75rem; }
+    .expanded { width: 100%; height: 100%; max-width: none; max-height: none; padding: 0; border: 0; background: var(--paper); color: var(--ink); }
+    .expanded[open] { display: flex; flex-direction: column; }
+    .expanded header { display: flex; gap: 0.75rem; align-items: center; padding: 0.625rem 1rem; border-bottom: 1px solid var(--line); }
+    .expanded code { min-width: 0; color: var(--muted); }
+    .expanded button { flex: none; margin-left: auto; }
+    .expanded iframe { border: 0; width: 100%; min-height: 0; flex: 1; }
+    .entry-tokens { margin-top: 0.75rem; }
+    .entry-tokens summary { width: fit-content; padding-block: 0.35rem; cursor: pointer; color: var(--accent); font-size: 0.875rem; font-weight: 500; }
+    .entry-tokens dl { margin-top: 0.3rem; }
+    .overview-row { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: 0.75rem 1.5rem; padding-block: 1.625rem; border-bottom: 1px solid var(--line); }
+    .overview-row h2 { font-size: 1rem; padding-block: 0.45rem; }
+    .overview-entries { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; font-size: 0.875rem; }
+    .overview-entries a { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0.5rem; padding: 0.375rem 0.75rem; border: 1px solid var(--line); border-radius: var(--control-radius); box-shadow: var(--shadow); text-decoration: none; font-weight: 500; }
+    .overview-entries a:hover { background: var(--selected); }
+    .overview-entries code { color: var(--muted); font-size: 0.75rem; }
+
+    .foundation-body { margin-top: 1.25rem; }
+    .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr)); gap: 1.5rem 1rem; }
+    .swatch { min-width: 0; }
+    .swatch-field { display: block; height: 4.5rem; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: repeating-conic-gradient(#e5e5e5 0% 25%, #fff 0% 50%) 0 / 12px 12px; }
+    .swatch-field > span { display: block; height: 100%; }
+    .swatch dt { margin-top: 0.5rem; }
+    .swatch dd, .token-line dd { color: var(--muted); }
+    .measure-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr)); gap: 1rem; }
+    .measure { padding: 1rem; border: 1px solid var(--line); border-radius: var(--radius); }
+    .measure-figure { display: flex; min-height: 3.75rem; align-items: center; }
+    .spacing-bar { display: block; height: 0.85rem; max-width: 100%; background: var(--accent); }
+    .radius-shape { width: 4rem; height: 2.75rem; border: 1px solid var(--accent); background: var(--selected); }
+    .measure dd { color: var(--muted); }
+    .type-role { padding-block: 1rem; }
+    .type-role h3 { font-size: 0.95rem; }
+    .type-sample { margin-block: 0.75rem; }
+    .token-line { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.75rem; border-bottom: 1px solid var(--line); padding-block: 0.55rem; }
+
+    .preview { min-width: 0; margin: 1.25rem 0 0; border: 1px solid var(--line); border-radius: calc(var(--radius) * 1.4); background: var(--muted-paper); overflow: clip; }
+    .preview-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.9rem; padding: 0.625rem 1rem; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 0.8125rem; background: var(--paper); }
+    .preview-tools input { width: 7rem; }
+    .preview-tools output { color: inherit; font-size: inherit; font-variant-numeric: tabular-nums; }
+    .preview-scroll { min-width: 0; overflow: auto; }
+    .preview-scroll:focus-visible { outline-offset: -2px; }
+    .preview iframe { display: block; width: 100%; height: 65vh; margin-inline: auto; border: 0; background: var(--paper); }
+    .preview iframe:focus-visible { outline-offset: -2px; }
+
+    @media (max-width: 46rem) {
+      .topbar { position: static; }
+      .shell { display: block; }
+      .sidebar { position: static; height: auto; padding: 0.55rem 0; border-inline-end: 0; border-bottom: 1px solid var(--line); overflow: visible; }
+      .sidebar-label { display: none; }
+      .sidebar summary { display: list-item; cursor: pointer; padding: 0.45rem 0.125rem; font-size: 0.875rem; font-weight: 650; }
+      .sidebar details[open] nav { padding-block: 0.3rem; }
+      main { padding-top: 1.75rem; }
+      .chapter { scroll-margin-top: 1rem; }
+      .overview-row { grid-template-columns: minmax(0, 1fr); }
+    }
+    @media (max-width: 34rem) {
+      .topbar-inner { align-items: stretch; flex-direction: column; gap: 0.75rem; padding-block: 1rem; }
+      .controls { justify-content: space-between; flex-wrap: wrap; }
+      .overview-row { padding-block: 1.125rem; gap: 0.375rem; }
+      .token-line { grid-template-columns: minmax(0, 1fr); gap: 0; }
+    }
+    /* Comparison frames share the navigation, theme and viewport of the parent. */
+    .compare .topbar, .compare .sidebar, .compare .skip-link, .compare .preview-tools,
+    .compare .entry-links, .compare .entry-tokens { display: none; }
+    .compare .shell { display: block; max-width: none; padding: 0; }
+    .compare main { padding: 0; }
+    .compare .intro, .compare .overview-row, .compare .chapter { padding: 1rem; }
+    .compare .preview { border: 0; margin: 0; border-radius: 0; }
+    .compare .preview iframe { max-width: none; height: 100vh; }
+    .compare main a { color: inherit; pointer-events: none; text-decoration: none; }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#catalog.main">본문 바로가기</a>
+  <datalist id="catalog.widths">
+    <option value="390" label="모바일"></option>
+    <option value="1024" label="데스크톱"></option>
+  </datalist>
+  <template id="catalog.tools">
+    <div class="preview-tools">
+      <label>미리보기 폭(px)
+        <input type="number" min="1" max="8192" inputmode="numeric" list="catalog.widths" placeholder="자동">
+      </label>
+      <button type="button" disabled>화면에 맞춤</button>
+      <output></output>
+    </div>
+  </template>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="index.html"><strong></strong><span>디자인 카탈로그</span></a>
+      <div class="controls"></div>
+    </div>
+  </header>
+  <div class="shell">
+    <aside class="sidebar">
+      <p class="sidebar-label" aria-hidden="true">목차</p>
+      <details id="catalog.toc" open>
+        <summary>카탈로그 목차</summary>
+        <nav aria-label="카탈로그 목차"></nav>
+      </details>
+    </aside>
+    <main id="catalog.main" tabindex="-1">
+      <noscript>카탈로그를 보려면 브라우저에서 JavaScript를 사용 설정하세요.</noscript>
+    </main>
+  </div>
+  <script>
+    // The generator inserts script-safe JSON here.
+    const data = {"name":"VNC Relay 운영 대시보드","status":"Draft","design":"../DESIGN.md","themes":[{"name":"기본","tokens":{"colors.background":"#f4f6f5","colors.foreground":"#0d1a15","colors.card":"#ffffff","colors.muted":"#eef2f0","colors.muted-foreground":"#58665f","colors.border":"#e1e7e4","colors.input":"#7d8a84","colors.ring":"#12352b","colors.primary":"#12352b","colors.primary-foreground":"#ffffff","colors.primary-hover":"#1e4a3d","colors.link":"#0f7048","colors.destructive":"#b42323","colors.destructive-foreground":"#ffffff","colors.destructive-hover":"#931b1b","colors.destructive-bg":"#fdeeee","colors.destructive-border":"#f2c4c4","colors.success":"#166342","colors.success-bg":"#e4f4eb","colors.success-border":"#b5dec6","colors.info":"#0b6173","colors.info-bg":"#e3f2f5","colors.info-border":"#b3dbe4","colors.warning":"#8a4a00","colors.warning-bg":"#fdf3dc","colors.warning-border":"#efd497","colors.neutral":"#47544e","colors.neutral-bg":"#eaefec","colors.neutral-border":"#d5ddd9","colors.navbar":"#0b1210","colors.navbar-foreground":"#eef3f0","colors.navbar-muted-foreground":"#9eaca6","colors.navbar-accent":"#1c2723","colors.navbar-primary":"#5fd39a","colors.navbar-ring":"#ffffff","colors.navbar-brand":"#ffffff","colors.chart-1":"#62b6c8","colors.chart-2":"#4fb488","colors.chart-line-1":"#1f7f94","colors.chart-line-2":"#2a8a5a","colors.chart-line-3":"#b36a00","colors.gauge":"#2a8b9f","colors.gauge-track":"#e2eae7","colors.overlay":"#0d1a1580","colors.shadow":"#0d1a1514","typography.heading-page.fontFamily":"Pretendard, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', system-ui, -apple-system, 'Segoe UI', sans-serif","typography.heading-page.fontSize":"24px","typography.heading-page.fontWeight":"700","typography.heading-page.lineHeight":"1.5","typography.heading-page.letterSpacing":"-0.03em","typography.heading-card.fontFamily":"Pretendard, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', system-ui, -apple-system, 'Segoe UI', sans-serif","typography.heading-card.fontSize":"16px","typography.heading-card.fontWeight":"700","typography.heading-card.lineHeight":"1.5","typography.heading-card.letterSpacing":"-0.03em","typography.body.fontFamily":"Pretendard, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', system-ui, -apple-system, 'Segoe UI', sans-serif","typography.body.fontSize":"14px","typography.body.fontWeight":"400","typography.body.lineHeight":"1.5","typography.body.letterSpacing":"-0.03em","typography.body-strong.fontFamily":"Pretendard, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', system-ui, -apple-system, 'Segoe UI', sans-serif","typography.body-strong.fontSize":"14px","typography.body-strong.fontWeight":"700","typography.body-strong.lineHeight":"1.5","typography.body-strong.letterSpacing":"-0.03em","typography.body-numeric.fontFamily":"Pretendard, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', system-ui, -apple-system, 'Segoe UI', sans-serif","typography.body-numeric.fontSize":"14px","typography.body-numeric.fontWeight":"400","typography.body-numeric.lineHeight":"1.5","typography.body-numeric.letterSpacing":"-0.03em","typography.body-numeric.fontFeature":"'tnum'","typography.label.fontFamily":"Pretendard, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', system-ui, -apple-system, 'Segoe UI', sans-serif","typography.label.fontSize":"12px","typography.label.fontWeight":"400","typography.label.lineHeight":"1.5","typography.label.letterSpacing":"-0.03em","typography.badge.fontFamily":"Pretendard, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', system-ui, -apple-system, 'Segoe UI', sans-serif","typography.badge.fontSize":"12px","typography.badge.fontWeight":"400","typography.badge.lineHeight":"normal","typography.badge.letterSpacing":"-0.03em","typography.button.fontFamily":"Pretendard, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', system-ui, -apple-system, 'Segoe UI', sans-serif","typography.button.fontSize":"14px","typography.button.fontWeight":"400","typography.button.lineHeight":"normal","typography.button.letterSpacing":"-0.03em","typography.button-strong.fontFamily":"Pretendard, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', system-ui, -apple-system, 'Segoe UI', sans-serif","typography.button-strong.fontSize":"14px","typography.button-strong.fontWeight":"700","typography.button-strong.lineHeight":"normal","typography.button-strong.letterSpacing":"-0.03em","typography.input.fontFamily":"Pretendard, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', system-ui, -apple-system, 'Segoe UI', sans-serif","typography.input.fontSize":"16px","typography.input.fontWeight":"400","typography.input.lineHeight":"normal","typography.input.letterSpacing":"-0.03em","typography.input-data.fontFamily":"ui-monospace, 'SF Mono', 'Cascadia Mono', Consolas, 'Liberation Mono', monospace","typography.input-data.fontSize":"16px","typography.input-data.fontWeight":"400","typography.input-data.lineHeight":"1.5","typography.input-data.letterSpacing":"0","typography.data.fontFamily":"ui-monospace, 'SF Mono', 'Cascadia Mono', Consolas, 'Liberation Mono', monospace","typography.data.fontSize":"12px","typography.data.fontWeight":"400","typography.data.lineHeight":"1.5","typography.data.letterSpacing":"0","typography.data.fontFeature":"'tnum'","typography.metric.fontFamily":"Pretendard, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', system-ui, -apple-system, 'Segoe UI', sans-serif","typography.metric.fontSize":"28px","typography.metric.fontWeight":"700","typography.metric.lineHeight":"1.5","typography.metric.letterSpacing":"-0.03em","typography.metric.fontFeature":"'tnum'","typography.prose.fontFamily":"Pretendard, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', system-ui, -apple-system, 'Segoe UI', sans-serif","typography.prose.fontSize":"16px","typography.prose.fontWeight":"400","typography.prose.lineHeight":"1.75","typography.prose.letterSpacing":"-0.01em","typography.heading-section.fontFamily":"Pretendard, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', system-ui, -apple-system, 'Segoe UI', sans-serif","typography.heading-section.fontSize":"20px","typography.heading-section.fontWeight":"700","typography.heading-section.lineHeight":"1.5","typography.heading-section.letterSpacing":"-0.03em","typography.code.fontFamily":"ui-monospace, 'SF Mono', 'Cascadia Mono', Consolas, 'Liberation Mono', monospace","typography.code.fontSize":"14px","typography.code.fontWeight":"400","typography.code.lineHeight":"1.6","typography.code.letterSpacing":"0","spacing.xs":"4px","spacing.sm":"8px","spacing.md":"12px","spacing.lg":"16px","spacing.xl":"24px","spacing.2xl":"32px","spacing.control-height":"36px","spacing.control-height-sm":"32px","spacing.control-height-touch":"44px","spacing.target-min":"24px","spacing.content-max":"1440px","spacing.appbar-height":"56px","spacing.brand-size":"32px","spacing.border-width":"1px","spacing.indicator-width":"3px","spacing.focus-ring-width":"2px","spacing.focus-ring-offset":"2px","spacing.shadow-y":"1px","spacing.shadow-blur":"3px","spacing.mark-size":"10px","spacing.icon-size":"16px","spacing.icon-size-sm":"14px","spacing.icon-stroke":"1.75px","spacing.gauge-size":"120px","spacing.gauge-stroke":"12px","spacing.chart-height":"160px","spacing.chart-stroke":"2px","spacing.metric-card-min":"224px","spacing.label-col":"128px","spacing.kv-label-col":"160px","spacing.alert-text-min":"192px","spacing.index-min":"240px","spacing.login-max":"400px","spacing.dialog-max":"480px","spacing.sidebar-width":"280px","spacing.prose-max":"760px","rounded.sm":"6px","rounded.md":"8px","rounded.lg":"10px","rounded.xl":"14px","rounded.mark":"3px","components.button-primary.backgroundColor":"#12352b","components.button-primary.textColor":"#ffffff","components.button-primary.typography.fontFamily":"Pretendard, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', system-ui, -apple-system, 'Segoe UI', sans-serif","components.button-primary.typography.fontSize":"14px","components.button-primary.typography.fontWeight":"700","components.button-primary.typography.lineHeight":"normal","components.button-primary.typography.letterSpacing":"-0.03em","components.button-primary.rounded":"8px","components.button-primary.padding":"16px","components.button-primary.height":"36px","components.button-primary-hover.backgroundColor":"#1e4a3d","components.button-primary-hover.textColor":"#ffffff","components.button-outline.backgroundColor":"#ffffff","components.button-outline.textColor":"#0d1a15","components.button-outline.typography.fontFamily":"Pretendard, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', system-ui, -apple-system, 'Segoe UI', sans-serif","components.button-outline.typography.fontSize":"14px","components.button-outline.typography.fontWeight":"400","components.button-outline.typography.lineHeight":"normal","components.button-outline.typography.letterSpacing":"-0.03em","components.button-outline.rounded":"8px","components.button-outline.padding":"16px","components.button-outline.height":"36px","components.button-outline-hover.backgroundColor":"#eef2f0","components.button-outline-hover.textColor":"#0d1a15","components.button-ghost.backgroundColor":"#f4f6f5","components.button-ghost.textColor":"#0d1a15","components.button-ghost.typography.fontFamily":"Pretendard, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', system-ui, -apple-system, 'Segoe UI', sans-serif","components.button-ghost.typography.fontSize":"14px","components.button-ghost.typography.fontWeight":"400","components.button-ghost.typography.lineHeight":"normal","components.button-ghost.typography.letterSpacing":"-0.03em","components.button-ghost.rounded":"8px","components.button-ghost.padding":"12px","components.button-ghost.height":"36px","components.button-ghost-hover.backgroundColor":"#eef2f0","components.button-ghost-hover.textColor":"#0d1a15","components.button-destructive.backgroundColor":"#b42323","components.button-destructive.textColor":"#ffffff","components.button-destructive.typography.fontFamily":"Pretendard, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', system-ui, -apple-system, 'Segoe UI', sans-serif","components.button-destructive.typography.fontSize":"14px","components.button-destructive.typography.fontWeight":"700","components.button-destructive.typography.lineHeight":"normal","components.button-destructive.typography.letterSpacing":"-0.03em","components.button-destructive.rounded":"8px","components.button-destructive.padding":"16px","components.button-destructive.height":"36px","components.button-destructive-hover.backgroundColor":"#931b1b","components.button-destructive-hover.textColor":"#ffffff","components.input.backgroundColor":"#ffffff","components.input.textColor":"#0d1a15","components.input.typography.fontFamily":"Pretendard, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', system-ui, -apple-system, 'Segoe UI', sans-serif","components.input.typography.fontSize":"16px","components.input.typography.fontWeight":"400","components.input.typography.lineHeight":"normal","components.input.typography.letterSpacing":"-0.03em","components.input.rounded":"8px","components.input.padding":"12px","components.input.height":"36px","components.card.backgroundColor":"#ffffff","components.card.textColor":"#0d1a15","components.card.typography.fontFamily":"Pretendard, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', system-ui, -apple-system, 'Segoe UI', sans-serif","components.card.typography.fontSize":"14px","components.card.typography.fontWeight":"400","components.card.typography.lineHeight":"1.5","components.card.typography.letterSpacing":"-0.03em","components.card.rounded":"14px","components.card.padding":"24px","components.stat.backgroundColor":"#ffffff","components.stat.textColor":"#0d1a15","components.stat.typography.fontFamily":"Pretendard, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', system-ui, -apple-system, 'Segoe UI', sans-serif","components.stat.typography.fontSize":"28px","components.stat.typography.fontWeight":"700","components.stat.typography.lineHeight":"1.5","components.stat.typography.letterSpacing":"-0.03em","components.stat.typography.fontFeature":"'tnum'","components.navbar.backgroundColor":"#0b1210","components.navbar.textColor":"#eef3f0","components.navbar.typography.fontFamily":"Pretendard, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', system-ui, -apple-system, 'Segoe UI', sans-serif","components.navbar.typography.fontSize":"14px","components.navbar.typography.fontWeight":"700","components.navbar.typography.lineHeight":"1.5","components.navbar.typography.letterSpacing":"-0.03em","components.navbar.height":"56px","components.navbar-item-active.backgroundColor":"#1c2723","components.navbar-item-active.textColor":"#eef3f0","components.navbar-item-active.rounded":"8px","components.navbar-item.backgroundColor":"#0b1210","components.navbar-item.textColor":"#9eaca6","components.navbar-item.rounded":"8px","components.lang-select.backgroundColor":"#0b1210","components.lang-select.textColor":"#eef3f0","components.lang-select.typography.fontFamily":"Pretendard, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', system-ui, -apple-system, 'Segoe UI', sans-serif","components.lang-select.typography.fontSize":"14px","components.lang-select.typography.fontWeight":"400","components.lang-select.typography.lineHeight":"normal","components.lang-select.typography.letterSpacing":"-0.03em","components.lang-select.rounded":"8px","components.lang-select.height":"36px","components.gauge.backgroundColor":"#e2eae7","components.gauge.textColor":"#2a8b9f","components.gauge.size":"120px","components.chart.backgroundColor":"#ffffff","components.chart.textColor":"#58665f","components.chart.typography.fontFamily":"Pretendard, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', system-ui, -apple-system, 'Segoe UI', sans-serif","components.chart.typography.fontSize":"12px","components.chart.typography.fontWeight":"400","components.chart.typography.lineHeight":"1.5","components.chart.typography.letterSpacing":"-0.03em","components.chart.height":"160px","components.chart-empty.backgroundColor":"#f4f6f5","components.chart-empty.textColor":"#58665f","components.chart-empty.typography.fontFamily":"Pretendard, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', system-ui, -apple-system, 'Segoe UI', sans-serif","components.chart-empty.typography.fontSize":"14px","components.chart-empty.typography.fontWeight":"400","components.chart-empty.typography.lineHeight":"1.5","components.chart-empty.typography.letterSpacing":"-0.03em","components.chart-empty.rounded":"8px","components.chart-empty.height":"160px","components.badge-success.backgroundColor":"#e4f4eb","components.badge-success.textColor":"#166342","components.badge-success.typography.fontFamily":"Pretendard, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', system-ui, -apple-system, 'Segoe UI', sans-serif","components.badge-success.typography.fontSize":"12px","components.badge-success.typography.fontWeight":"400","components.badge-success.typography.lineHeight":"normal","components.badge-success.typography.letterSpacing":"-0.03em","components.badge-success.rounded":"6px","components.badge-success.padding":"4px","components.badge-info.backgroundColor":"#e3f2f5","components.badge-info.textColor":"#0b6173","components.badge-info.typography.fontFamily":"Pretendard, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', system-ui, -apple-system, 'Segoe UI', sans-serif","components.badge-info.typography.fontSize":"12px","components.badge-info.typography.fontWeight":"400","components.badge-info.typography.lineHeight":"normal","components.badge-info.typography.letterSpacing":"-0.03em","components.badge-info.rounded":"6px","components.badge-info.padding":"4px","components.badge-warning.backgroundColor":"#fdf3dc","components.badge-warning.textColor":"#8a4a00","components.badge-warning.typography.fontFamily":"Pretendard, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', system-ui, -apple-system, 'Segoe UI', sans-serif","components.badge-warning.typography.fontSize":"12px","components.badge-warning.typography.fontWeight":"400","components.badge-warning.typography.lineHeight":"normal","components.badge-warning.typography.letterSpacing":"-0.03em","components.badge-warning.rounded":"6px","components.badge-warning.padding":"4px","components.badge-destructive.backgroundColor":"#fdeeee","components.badge-destructive.textColor":"#b42323","components.badge-destructive.typography.fontFamily":"Pretendard, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', system-ui, -apple-system, 'Segoe UI', sans-serif","components.badge-destructive.typography.fontSize":"12px","components.badge-destructive.typography.fontWeight":"400","components.badge-destructive.typography.lineHeight":"normal","components.badge-destructive.typography.letterSpacing":"-0.03em","components.badge-destructive.rounded":"6px","components.badge-destructive.padding":"4px","components.badge-neutral.backgroundColor":"#eaefec","components.badge-neutral.textColor":"#47544e","components.badge-neutral.typography.fontFamily":"Pretendard, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', system-ui, -apple-system, 'Segoe UI', sans-serif","components.badge-neutral.typography.fontSize":"12px","components.badge-neutral.typography.fontWeight":"400","components.badge-neutral.typography.lineHeight":"normal","components.badge-neutral.typography.letterSpacing":"-0.03em","components.badge-neutral.rounded":"6px","components.badge-neutral.padding":"4px","components.alert-info.backgroundColor":"#e3f2f5","components.alert-info.textColor":"#0d1a15","components.alert-info.rounded":"10px","components.alert-info.padding":"16px","components.alert-warning.backgroundColor":"#fdf3dc","components.alert-warning.textColor":"#0d1a15","components.alert-warning.rounded":"10px","components.alert-warning.padding":"16px","components.alert-destructive.backgroundColor":"#fdeeee","components.alert-destructive.textColor":"#0d1a15","components.alert-destructive.rounded":"10px","components.alert-destructive.padding":"16px","components.alert-neutral.backgroundColor":"#eaefec","components.alert-neutral.textColor":"#0d1a15","components.alert-neutral.rounded":"10px","components.alert-neutral.padding":"16px"}}],"css":"/* Static catalog expressions. Product CSS uses a different token prefix; see frontend.md. */\n:root { color-scheme: light; }\nbody { margin: 0; background: var(--colors-background); color: var(--colors-foreground); font: var(--typography-body-fontWeight) var(--typography-body-fontSize)/var(--typography-body-lineHeight) var(--typography-body-fontFamily); letter-spacing: var(--typography-body-letterSpacing); word-break: keep-all; }\n*, *::before, *::after { box-sizing: border-box; }\nh1, h2, p, dl, dd, pre { margin: 0; }\nh1 { font-size: var(--typography-heading-page-fontSize); line-height: var(--typography-heading-page-lineHeight); overflow-wrap: anywhere; }\nh2 { font-size: var(--typography-heading-card-fontSize); line-height: var(--typography-heading-card-lineHeight); }\ncode { font: var(--typography-data-fontWeight) var(--typography-data-fontSize)/var(--typography-data-lineHeight) var(--typography-data-fontFamily); overflow-wrap: anywhere; }\na { color: var(--colors-link); }\n:focus-visible, [data-state=\"focus-visible\"] { outline: var(--spacing-focus-ring-width) solid var(--colors-ring); outline-offset: var(--spacing-focus-ring-offset); }\n.label { color: var(--colors-muted-foreground); font-size: var(--typography-label-fontSize); }\n.examples { padding: var(--spacing-lg); }\n.stack { display: grid; gap: var(--spacing-md); min-width: 0; }\n.row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--spacing-sm); }\n.row > h2 { margin-inline-end: auto; }\n.samples { display: flex; flex-wrap: wrap; gap: var(--spacing-lg); }\n.sample { display: grid; justify-items: start; gap: var(--spacing-sm); }\n.button-variants { padding: var(--spacing-md); }\n.button-variants h2 { margin-block-end: var(--spacing-sm); }\n.dark-samples { background: var(--colors-navbar); color: var(--colors-navbar-foreground); border-radius: var(--rounded-md); }\n.dark-samples .label { color: var(--colors-navbar-muted-foreground); }\n.disabled-sample { min-inline-size: 0; padding: 0; margin: 0; border: 0; }\n.icon { flex: none; width: var(--spacing-icon-size); height: var(--spacing-icon-size); fill: none; stroke: currentColor; stroke-width: var(--spacing-icon-stroke); stroke-linecap: round; stroke-linejoin: round; }\n.brand-mark { display: inline-grid; flex: none; place-items: center; width: var(--spacing-brand-size); aspect-ratio: 1; border-radius: var(--rounded-md); background: var(--colors-navbar-accent); color: var(--colors-navbar-brand); }\n.brand-mark .icon { width: calc(var(--spacing-icon-size) * 1.25); height: calc(var(--spacing-icon-size) * 1.25); }\n.button { display: inline-flex; align-items: center; justify-content: center; gap: var(--spacing-sm); min-width: var(--spacing-target-min); min-height: var(--spacing-control-height); max-width: 100%; padding: var(--spacing-xs) var(--spacing-lg); border: var(--spacing-border-width) solid transparent; border-radius: var(--rounded-md); font: var(--typography-button-fontWeight) var(--typography-button-fontSize)/var(--typography-button-lineHeight) var(--typography-button-fontFamily); letter-spacing: var(--typography-button-letterSpacing); text-align: center; text-decoration: none; cursor: pointer; }\n.button-primary, .button-destructive { font-weight: var(--typography-button-strong-fontWeight); }\n.button-primary { background: var(--colors-primary); color: var(--colors-primary-foreground); }\n.button-primary:is(:hover, [data-state=\"hover\"]) { background: var(--colors-primary-hover); }\n.button-destructive { background: var(--colors-destructive); color: var(--colors-destructive-foreground); }\n.button-destructive:is(:hover, [data-state=\"hover\"]) { background: var(--colors-destructive-hover); }\n.button-outline { background: var(--colors-card); border-color: var(--colors-border); color: var(--colors-foreground); }\n.button-ghost { padding-inline: var(--spacing-md); background: var(--colors-background); color: var(--colors-foreground); }\n.button-outline:is(:hover, [data-state=\"hover\"]), .button-ghost:is(:hover, [data-state=\"hover\"]) { background: var(--colors-muted); }\n.button-navbar { padding-inline: var(--spacing-md); background: var(--colors-navbar); color: var(--colors-navbar-muted-foreground); }\n.button-navbar:is(:hover, [data-state=\"hover\"]) { background: var(--colors-navbar-accent); color: var(--colors-navbar-foreground); }\n.button-navbar:is(:focus-visible, [data-state=\"focus-visible\"]), .appbar :focus-visible { outline-color: var(--colors-navbar-ring); }\n.button:disabled { background: var(--colors-muted); border-color: var(--colors-border); color: var(--colors-muted-foreground); cursor: not-allowed; }\n.button[aria-busy=\"true\"] { cursor: progress; }\n.input { display: block; width: 100%; min-height: var(--spacing-control-height); min-width: 0; padding: var(--spacing-xs) var(--spacing-md); border: var(--spacing-border-width) solid var(--colors-input); border-radius: var(--rounded-md); background: var(--colors-card); color: var(--colors-foreground); font: var(--typography-input-fontWeight) var(--typography-input-fontSize)/var(--typography-input-lineHeight) var(--typography-input-fontFamily); letter-spacing: var(--typography-input-letterSpacing); }\n.input[aria-invalid=\"true\"] { border-color: var(--colors-destructive); }\n.field { display: grid; min-width: 0; gap: var(--spacing-xs); font-size: var(--typography-label-fontSize); }\n.field-error { margin-block-start: var(--spacing-xs); color: var(--colors-destructive); font-size: var(--typography-label-fontSize); }\n.list-input { font: var(--typography-input-data-fontWeight) var(--typography-input-data-fontSize)/var(--typography-input-data-lineHeight) var(--typography-input-data-fontFamily); letter-spacing: var(--typography-input-data-letterSpacing); }\n.input-examples { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--spacing-metric-card-min)), 1fr)); gap: var(--spacing-xl); }\n.tone-success { --tone: var(--colors-success); --tone-bg: var(--colors-success-bg); --tone-border: var(--colors-success-border); }\n.tone-info { --tone: var(--colors-info); --tone-bg: var(--colors-info-bg); --tone-border: var(--colors-info-border); }\n.tone-warning { --tone: var(--colors-warning); --tone-bg: var(--colors-warning-bg); --tone-border: var(--colors-warning-border); }\n.tone-destructive { --tone: var(--colors-destructive); --tone-bg: var(--colors-destructive-bg); --tone-border: var(--colors-destructive-border); }\n.tone-neutral { --tone: var(--colors-neutral); --tone-bg: var(--colors-neutral-bg); --tone-border: var(--colors-neutral-border); }\n.badge { display: inline-flex; align-items: center; gap: var(--spacing-xs); padding: var(--spacing-xs) var(--spacing-sm); border-radius: var(--rounded-sm); background: var(--tone-bg); color: var(--tone); font-size: var(--typography-badge-fontSize); line-height: var(--typography-badge-lineHeight); }\n.alert { display: flex; align-items: flex-start; gap: var(--spacing-md); padding: var(--spacing-md) var(--spacing-lg); border: var(--spacing-border-width) solid var(--tone-border); border-radius: var(--rounded-lg); background: var(--tone-bg); }\n.alert > .icon { margin-block-start: calc((var(--typography-body-lineHeight) * var(--typography-body-fontSize) - var(--spacing-icon-size)) / 2); color: var(--tone); }\n.card { min-width: 0; background: var(--colors-card); border: var(--spacing-border-width) solid var(--colors-border); border-radius: var(--rounded-xl); box-shadow: 0 var(--spacing-shadow-y) var(--spacing-shadow-blur) var(--colors-shadow); }\n.card-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--spacing-sm); padding: var(--spacing-lg) var(--spacing-xl); border-block-end: var(--spacing-border-width) solid var(--colors-border); }\n.card-body { padding: var(--spacing-xl); }\n.appbar { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-sm); min-height: var(--spacing-appbar-height); padding-inline: var(--spacing-xl); background: var(--colors-navbar); color: var(--colors-navbar-foreground); }\n.brand, .main-nav, .appbar-tools { display: flex; align-items: center; gap: var(--spacing-xs); }\n.brand { flex: none; gap: var(--spacing-sm); }\n.appbar-tools .input { width: auto; border-color: var(--colors-navbar-muted-foreground); background: var(--colors-navbar); color: var(--colors-navbar-foreground); }\n.appbar a, .help-mobile-toc summary { display: grid; place-items: center; min-height: var(--spacing-control-height); padding-inline: var(--spacing-sm); border-radius: var(--rounded-md); color: var(--colors-navbar-muted-foreground); text-decoration: none; }\n.appbar a:is(:hover, [aria-current]) { background: var(--colors-navbar-accent); color: var(--colors-navbar-foreground); }\n.main-nav [aria-current] { box-shadow: inset 0 calc(-1 * var(--spacing-indicator-width)) var(--colors-navbar-primary); }\n.dashboard-main { display: grid; gap: var(--spacing-lg); max-width: var(--spacing-content-max); padding: var(--spacing-2xl) var(--spacing-xl); margin-inline: auto; }\n.page-head { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-md); }\n.page-head > div { margin-inline-end: auto; }\n.overview { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: var(--spacing-lg); }\n.metric { font-size: var(--typography-metric-fontSize); font-weight: var(--typography-metric-fontWeight); font-variant-numeric: tabular-nums; }\n.gauge { display: grid; position: relative; align-content: center; justify-items: center; width: var(--spacing-gauge-size); height: var(--spacing-gauge-size); padding: 0; margin: var(--spacing-xl) auto; isolation: isolate; }\n.gauge::before { content: \"\"; position: absolute; z-index: -1; inset: 0; border-radius: 50%; background: conic-gradient(var(--colors-gauge) var(--sample-ratio, 31.2%), var(--colors-gauge-track) 0); }\n.gauge::after { content: \"\"; position: absolute; z-index: -1; inset: var(--spacing-gauge-stroke); border-radius: 50%; background: var(--colors-card); }\n.gauge-management { --sample-ratio: 6%; }\n.table-body { padding-inline: var(--spacing-md); }\n.active-table { width: 100%; border-collapse: collapse; text-align: start; }\n.active-table :is(th, td) { padding: var(--spacing-sm) var(--spacing-md); text-align: start; vertical-align: top; }\n.active-table th { border-block-end: var(--spacing-border-width) solid var(--colors-border); color: var(--colors-muted-foreground); font-size: var(--typography-label-fontSize); font-weight: var(--typography-label-fontWeight); }\n.active-table td { font-variant-numeric: tabular-nums; }\n.cell-label { display: none; }\n.login-page { display: grid; align-content: center; gap: var(--spacing-md); min-height: 100vh; max-width: calc(var(--spacing-login-max) + 2 * var(--spacing-lg)); padding: var(--spacing-lg); margin: auto; }\n.login-top { display: flex; justify-content: flex-end; align-items: center; gap: var(--spacing-md); }\n.login-top .input { width: auto; }\n.login-card { display: grid; gap: var(--spacing-md); padding: var(--spacing-xl); }\n.login-card h1 { display: flex; align-items: center; gap: var(--spacing-sm); }\n.login-card .brand-mark, .help-center > .brand-mark { background: var(--colors-navbar); }\n.dialogs { display: grid; gap: var(--spacing-lg); }\n.dialog-stage { padding: var(--spacing-lg); background: var(--colors-overlay); border-radius: var(--rounded-xl); }\n.dialog { display: grid; gap: var(--spacing-md); max-width: var(--spacing-dialog-max); padding: var(--spacing-xl); margin: auto; }\n.actions { display: flex; justify-content: flex-end; gap: var(--spacing-sm); }\n.keys { display: grid; grid-template-columns: minmax(var(--spacing-kv-label-col), 1fr) 2fr; gap: var(--spacing-md); }\n.log-filters { display: grid; grid-template-columns: auto 1fr 1fr; gap: var(--spacing-md); align-items: end; }\n.log-filters fieldset { min-inline-size: 0; border: var(--spacing-border-width) solid var(--colors-border); border-radius: var(--rounded-md); }\n.help-book { display: grid; grid-template-columns: var(--spacing-sidebar-width) minmax(0, 1fr); align-items: start; }\n.help-bar { grid-column: 1 / -1; flex-wrap: wrap; }\n.help-sidebar { display: grid; position: sticky; inset-block-start: 0; align-content: start; gap: var(--spacing-xs); min-height: calc(100vh - var(--spacing-appbar-height)); padding: var(--spacing-lg) var(--spacing-md); background: var(--colors-card); border-inline-end: var(--spacing-border-width) solid var(--colors-border); }\n.help-sidebar a, .help-mobile-toc nav a { display: block; padding: var(--spacing-sm) var(--spacing-md); border-radius: var(--rounded-md); color: var(--colors-foreground); text-decoration: none; }\n.help-sidebar a[aria-current], .help-mobile-toc a[aria-current] { background: var(--colors-muted); color: var(--colors-foreground); box-shadow: inset var(--spacing-indicator-width) 0 var(--colors-primary); font-weight: var(--typography-body-strong-fontWeight); }\n.help-mobile-toc { display: none; }\n.help-column { width: 100%; padding: var(--spacing-2xl) var(--spacing-xl); }\n.help-article { display: grid; gap: var(--spacing-lg); max-width: var(--spacing-prose-max); padding: var(--spacing-2xl); margin-inline: auto; font: var(--typography-prose-fontWeight) var(--typography-prose-fontSize)/var(--typography-prose-lineHeight) var(--typography-prose-fontFamily); letter-spacing: var(--typography-prose-letterSpacing); }\n.help-article h2 { font-size: var(--typography-heading-section-fontSize); }\n.help-article pre { padding: var(--spacing-md) var(--spacing-lg); overflow: auto; background: var(--colors-muted); border: var(--spacing-border-width) solid var(--colors-border); border-radius: var(--rounded-lg); }\n.help-article pre code { font: var(--typography-code-fontWeight) var(--typography-code-fontSize)/var(--typography-code-lineHeight) var(--typography-code-fontFamily); white-space: pre; }\n.help-center { display: grid; justify-items: center; align-content: start; gap: var(--spacing-lg); padding: var(--spacing-2xl) var(--spacing-lg); }\n.help-choose { display: grid; width: 100%; max-width: var(--spacing-login-max); padding: var(--spacing-xl); gap: var(--spacing-sm); }\n.help-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--spacing-sm); margin-block-start: var(--spacing-sm); }\n.help-search > section { max-width: var(--spacing-prose-max); width: 100%; margin-inline: auto; }\n.search-results { margin: 0; padding: 0; list-style: none; }\n.search-results li { padding-block: var(--spacing-md); border-block-start: var(--spacing-border-width) solid var(--colors-border); }\n.search-results mark { background: var(--colors-warning-bg); color: var(--colors-foreground); }\n\n@media (max-width: 1439.98px) {\n  .active-table thead { position: absolute; width: var(--spacing-border-width); height: var(--spacing-border-width); overflow: hidden; clip-path: inset(50%); }\n  .active-table, .active-table :is(tbody, tr) { display: block; width: 100%; }\n  .active-table td { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: var(--spacing-sm); }\n  .active-table td:not(:has(.cell-label)) { display: block; }\n  .active-table .badge { width: fit-content; }\n  .cell-label { display: block; color: var(--colors-muted-foreground); font-size: var(--typography-label-fontSize); }\n}\n@media (max-width: 1079.98px) {\n  :is(.help-search, .help-center, .help-book) :is(.input, .button, .appbar a, summary) { min-height: var(--spacing-control-height-touch); }\n  .help-book { display: block; }\n  .help-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--spacing-sm); padding-inline: var(--spacing-lg); }\n  .help-bar > .brand { grid-row: 1; grid-column: 1; flex-wrap: wrap; }\n  .help-bar > .appbar-tools { grid-row: 1; grid-column: 2; }\n  .help-mobile-toc { display: block; grid-column: 1 / -1; }\n  .help-mobile-toc summary { justify-content: start; cursor: pointer; }\n  .help-mobile-toc nav { margin-block-end: var(--spacing-md); padding: var(--spacing-sm); border-radius: var(--rounded-md); background: var(--colors-card); }\n  .help-sidebar { display: none; }\n  :is(.help-column, .help-article, .help-choose) { padding: var(--spacing-lg); }\n  .help-choices { grid-template-columns: minmax(0, 1fr); }\n}\n@media (max-width: 1023.98px) {\n  .button, .input, .appbar a { min-height: var(--spacing-control-height-touch); }\n  .dashboard .appbar { display: grid; grid-template-columns: auto minmax(0, 1fr); padding-inline: var(--spacing-lg); }\n  .dashboard .brand strong { position: absolute; width: var(--spacing-border-width); height: var(--spacing-border-width); overflow: hidden; clip-path: inset(50%); }\n  .dashboard .appbar-tools { flex-wrap: wrap; justify-content: flex-end; }\n  .dashboard .main-nav { grid-column: 1 / -1; grid-row: 2; flex-wrap: wrap; }\n  .dashboard .main-nav a { flex: 1 1 auto; white-space: nowrap; }\n  .dashboard-main, .card-body { padding: var(--spacing-lg); }\n  .overview, .keys, .log-filters { grid-template-columns: minmax(0, 1fr); }\n  .page-head, .actions { flex-direction: column; align-items: stretch; }\n  .page-head > .badge { align-self: start; }\n  .gauge { padding: 0; }\n}\n","sections":{"components":[{"id":"Button","name":"버튼","description":"대시보드의 주요·보조·위험 행동 및 상단 막대 로그아웃. 아래 정적 예시는 상태 표현만 비교한다","links":[{"name":"표현 원본","url":"../examples/Button.html"},{"name":"로그인","url":"../mockups/dashboard.html#scr003-input"},{"name":"종료 요청 중","url":"../mockups/dashboard.html#scr002-terminating"},{"name":"실제 컴포넌트 미리보기","url":"../../conventions/frontend.md#%EC%BB%B4%ED%8F%AC%EB%84%8C%ED%8A%B8-%EB%AF%B8%EB%A6%AC%EB%B3%B4%EA%B8%B0"}],"html":"","pairs":["primary:default","primary:hover","primary:focus-visible","primary:disabled","primary:busy","outline:default","outline:hover","outline:focus-visible","outline:disabled","outline:busy","ghost:default","ghost:hover","ghost:focus-visible","destructive:default","destructive:hover","destructive:focus-visible","destructive:disabled","destructive:busy","navbar:default","navbar:hover","navbar:focus-visible"],"rules":{},"tokens":["components.button-primary.height","components.button-outline.height","colors.primary","colors.destructive","colors.ring","colors.navbar-ring","spacing.control-height-touch"]},{"id":"Badge","name":"배지","description":"실행 상태와 조회 경과·실패·확인 불가를 구별한다","links":[{"name":"표현 원본","url":"../examples/Badge.html"},{"name":"운영 현황","url":"../mockups/dashboard.html#scr001-normal"},{"name":"조회 실패","url":"../mockups/dashboard.html#scr007-failed-ko"},{"name":"실제 컴포넌트 미리보기","url":"../../conventions/frontend.md#%EC%BB%B4%ED%8F%AC%EB%84%8C%ED%8A%B8-%EB%AF%B8%EB%A6%AC%EB%B3%B4%EA%B8%B0"}],"html":"","pairs":["success:default","info:default","warning:default","destructive:default","neutral:default"],"rules":{},"tokens":["colors.success","colors.info","colors.warning","colors.destructive","colors.neutral","typography.badge.fontSize","rounded.sm"]},{"id":"Input","name":"입력","description":"로그인 폼에서 계정명과 비밀번호를 입력한다. 설치와 관리에 쓰는 실제 자격 증명은 시안에 넣지 않는다","links":[{"name":"표현 원본","url":"../examples/Input.html"},{"name":"로그인 입력 오류","url":"../mockups/dashboard.html#scr003-invalid"},{"name":"실제 컴포넌트 미리보기","url":"../../conventions/frontend.md#%EC%BB%B4%ED%8F%AC%EB%84%8C%ED%8A%B8-%EB%AF%B8%EB%A6%AC%EB%B3%B4%EA%B8%B0"}],"html":"","pairs":["text:default","text:focus-visible","text:invalid","password:default","password:focus-visible","password:invalid"],"rules":{},"tokens":["colors.input","colors.destructive","colors.ring","typography.input.fontSize","spacing.control-height-touch"]},{"id":"Alert","name":"안내","description":"조회 경과·실패, 재조회가 필요한 결과 불명, 로그인 필요, 설정 적용 성공의 다음 행동을 알린다","links":[{"name":"표현 원본","url":"../examples/Alert.html"},{"name":"조회 실패","url":"../mockups/dashboard.html#scr001-failed"},{"name":"저장 성공","url":"../mockups/dashboard.html#scr004-success-ko"},{"name":"실제 컴포넌트 미리보기","url":"../../conventions/frontend.md#%EC%BB%B4%ED%8F%AC%EB%84%8C%ED%8A%B8-%EB%AF%B8%EB%A6%AC%EB%B3%B4%EA%B8%B0"}],"html":"","pairs":["success:default","info:default","warning:default","destructive:default","neutral:default"],"rules":{},"tokens":["colors.success-border","colors.info-border","colors.warning-border","colors.destructive-border","colors.neutral-border","rounded.lg"]}],"patterns":[{"id":"PAT-001","name":"조회 머리말과 상태","description":"제목·마지막 성공 갱신, 해당 화면의 조회 도구, 머리말 아래 상태 안내 순서. 오류에서 마지막 성공 데이터와 새 실패를 구별한다 · 1024px 미만은 제목·갱신 시각과 도구를 쌓는다. 첫 조회 전과 첫 실패는 모르는 값을 0으로 표시하지 않는다. 이전 성공 조회가 있으면 실패 시 이전 값·시각을 유지한다","links":[{"name":"표현 원본","url":"../examples/PAT-001.html"},{"name":"이전 데이터가 있는 조회 실패","url":"../mockups/dashboard.html#scr001-failed"},{"name":"공통 알림·배지 CSS","url":"../../../web/dashboard/app/styles/components.css"}],"html":"\u003csection class=\"examples stack\">\u003cheader class=\"page-head\">\u003cdiv>\u003ch1>운영 현황\u003c/h1>\u003cp class=\"label\">마지막 성공 갱신: 2026-10-16 14:03:25 GMT+9\u003c/p>\u003c/div>\u003cspan class=\"badge tone-warning\" data-variant=\"warning\" data-state=\"default\">\u003csvg class=\"icon\" viewBox=\"0 0 16 16\" aria-hidden=\"true\" focusable=\"false\">\u003cpath d=\"M8 2.5 14 13H2L8 2.5ZM8 6v3m0 2v.25\"/>\u003c/svg>오래된 데이터\u003c/span>\u003cbutton type=\"button\" class=\"button button-outline\" data-variant=\"outline\" data-state=\"default\" aria-busy=\"false\">새로고침\u003c/button>\u003c/header>\u003cdiv class=\"alert tone-destructive\" data-variant=\"destructive\" data-state=\"default\">\u003csvg class=\"icon\" viewBox=\"0 0 16 16\" aria-hidden=\"true\" focusable=\"false\">\u003cpath d=\"M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11 M6 8h4\"/>\u003c/svg>\u003cp>조회에 실패했습니다. 아래 값은 이전 데이터입니다.\u003c/p>\u003c/div>\u003csection class=\"card\" aria-labelledby=\"active-heading\">\n  \u003ch2 class=\"card-head\" id=\"active-heading\">활성 세션 \u003cspan class=\"badge tone-neutral\" data-variant=\"neutral\" data-state=\"default\">1건\u003c/span>\u003c/h2>\n  \u003cdiv class=\"table-body\">\n    \u003ctable class=\"active-table\" role=\"table\">\n      \u003cthead>\u003ctr role=\"row\">\u003cth scope=\"col\" role=\"columnheader\">세션\u003c/th>\u003cth scope=\"col\" role=\"columnheader\">모드\u003c/th>\u003cth scope=\"col\" role=\"columnheader\">전송 경로\u003c/th>\u003cth scope=\"col\" role=\"columnheader\">시작\u003c/th>\u003cth scope=\"col\" role=\"columnheader\">전송량\u003c/th>\u003cth scope=\"col\" role=\"columnheader\">상대 주소\u003c/th>\u003cth scope=\"col\" role=\"columnheader\">상세\u003c/th>\u003c/tr>\u003c/thead>\n      \u003ctbody>\u003ctr role=\"row\">\n        \u003ctd role=\"cell\">\u003ca href=\"#active-heading\">\u003ccode>ses-20261016-140325-00401234567\u003c/code>\u003c/a>\u003c/td>\n        \u003ctd role=\"cell\">\u003cspan class=\"cell-label\" aria-hidden=\"true\">모드\u003c/span>\u003cspan class=\"badge tone-neutral\" data-variant=\"neutral\" data-state=\"default\">Mode II\u003c/span>\u003c/td>\n        \u003ctd role=\"cell\">\u003cspan class=\"cell-label\" aria-hidden=\"true\">전송 경로\u003c/span>\u003cspan>WSS → TCP\u003c/span>\u003c/td>\n        \u003ctd role=\"cell\">\u003cspan class=\"cell-label\" aria-hidden=\"true\">시작\u003c/span>\u003cspan>2026-10-16\u003cbr>14:03:25 GMT+9\u003c/span>\u003c/td>\n        \u003ctd role=\"cell\">\u003cspan class=\"cell-label\" aria-hidden=\"true\">전송량\u003c/span>\u003cspan>뷰어 → 서버 1.5 MiB\u003cbr>서버 → 뷰어 16.0 KiB\u003c/span>\u003c/td>\n        \u003ctd role=\"cell\">\u003cspan class=\"cell-label\" aria-hidden=\"true\">상대 주소\u003c/span>\u003cspan>뷰어 주소\u003cbr>\u003ccode>[2001:db8:1234:5678:90ab:cdef:1234:5678]:5900\u003c/code>\u003cbr>서버 주소\u003cbr>\u003ccode>192.0.2.30:5900\u003c/code>\u003c/span>\u003c/td>\n        \u003ctd role=\"cell\">\u003cbutton type=\"button\" class=\"button button-outline\" data-variant=\"outline\" data-state=\"default\" aria-busy=\"false\">상세\u003c/button>\u003c/td>\n      \u003c/tr>\u003c/tbody>\n    \u003c/table>\n  \u003c/div>\n\u003c/section>\u003c/section>","rules":{"적용 범위":"SCR-001·002·004·006~008의 조회","허용 배치":"LAY-001","기본 조합":"제목·마지막 성공 갱신, 해당 화면의 조회 도구, 머리말 아래 상태 안내 순서. 오류에서 마지막 성공 데이터와 새 실패를 구별한다","전환 조건":"1024px 미만은 제목·갱신 시각과 도구를 쌓는다. 첫 조회 전과 첫 실패는 모르는 값을 0으로 표시하지 않는다. 이전 성공 조회가 있으면 실패 시 이전 값·시각을 유지한다","피할 대안과 이유":"실패를 0이나 빈 목록으로 보이면 운영자가 실제 연결 상태를 오해한다"}},{"id":"PAT-002","name":"표와 카드 목록","description":"카드 제목 아래 표. 숫자 열은 오른쪽, 방향별 전송량 묶음은 왼쪽. 좁은 배치에서도 필드·행 순서와 표의 접근성 의미를 유지한다 · 모든 대상 표는 1024px 미만에 카드 목록. 활성 세션·최근 종료 목록은 더 높은 1440px 경계를 먼저 적용한다","links":[{"name":"표현 원본","url":"../examples/PAT-002.html"},{"name":"SCR-001 정상","url":"../mockups/dashboard.html#scr001-normal"},{"name":"공통 표 CSS","url":"../../../web/dashboard/app/styles/components.css"}],"html":"\u003cdiv class=\"examples\">\u003csection class=\"card\" aria-labelledby=\"active-heading\">\n  \u003ch2 class=\"card-head\" id=\"active-heading\">활성 세션 \u003cspan class=\"badge tone-neutral\" data-variant=\"neutral\" data-state=\"default\">1건\u003c/span>\u003c/h2>\n  \u003cdiv class=\"table-body\">\n    \u003ctable class=\"active-table\" role=\"table\">\n      \u003cthead>\u003ctr role=\"row\">\u003cth scope=\"col\" role=\"columnheader\">세션\u003c/th>\u003cth scope=\"col\" role=\"columnheader\">모드\u003c/th>\u003cth scope=\"col\" role=\"columnheader\">전송 경로\u003c/th>\u003cth scope=\"col\" role=\"columnheader\">시작\u003c/th>\u003cth scope=\"col\" role=\"columnheader\">전송량\u003c/th>\u003cth scope=\"col\" role=\"columnheader\">상대 주소\u003c/th>\u003cth scope=\"col\" role=\"columnheader\">상세\u003c/th>\u003c/tr>\u003c/thead>\n      \u003ctbody>\u003ctr role=\"row\">\n        \u003ctd role=\"cell\">\u003ca href=\"#active-heading\">\u003ccode>ses-20261016-140325-00401234567\u003c/code>\u003c/a>\u003c/td>\n        \u003ctd role=\"cell\">\u003cspan class=\"cell-label\" aria-hidden=\"true\">모드\u003c/span>\u003cspan class=\"badge tone-neutral\" data-variant=\"neutral\" data-state=\"default\">Mode II\u003c/span>\u003c/td>\n        \u003ctd role=\"cell\">\u003cspan class=\"cell-label\" aria-hidden=\"true\">전송 경로\u003c/span>\u003cspan>WSS → TCP\u003c/span>\u003c/td>\n        \u003ctd role=\"cell\">\u003cspan class=\"cell-label\" aria-hidden=\"true\">시작\u003c/span>\u003cspan>2026-10-16\u003cbr>14:03:25 GMT+9\u003c/span>\u003c/td>\n        \u003ctd role=\"cell\">\u003cspan class=\"cell-label\" aria-hidden=\"true\">전송량\u003c/span>\u003cspan>뷰어 → 서버 1.5 MiB\u003cbr>서버 → 뷰어 16.0 KiB\u003c/span>\u003c/td>\n        \u003ctd role=\"cell\">\u003cspan class=\"cell-label\" aria-hidden=\"true\">상대 주소\u003c/span>\u003cspan>뷰어 주소\u003cbr>\u003ccode>[2001:db8:1234:5678:90ab:cdef:1234:5678]:5900\u003c/code>\u003cbr>서버 주소\u003cbr>\u003ccode>192.0.2.30:5900\u003c/code>\u003c/span>\u003c/td>\n        \u003ctd role=\"cell\">\u003cbutton type=\"button\" class=\"button button-outline\" data-variant=\"outline\" data-state=\"default\" aria-busy=\"false\">상세\u003c/button>\u003c/td>\n      \u003c/tr>\u003c/tbody>\n    \u003c/table>\n  \u003c/div>\n\u003c/section>\u003c/div>","rules":{"적용 범위":"SCR-001·007·008의 운영 데이터 표","허용 배치":"LAY-001","기본 조합":"카드 제목 아래 표. 숫자 열은 오른쪽, 방향별 전송량 묶음은 왼쪽. 좁은 배치에서도 필드·행 순서와 표의 접근성 의미를 유지한다","전환 조건":"모든 대상 표는 1024px 미만에 카드 목록. 활성 세션·최근 종료 목록은 더 높은 1440px 경계를 먼저 적용한다","피할 대안과 이유":"열 숨김·페이지 가로 스크롤은 주소와 수량 비교에 필요한 정보를 가린다"}},{"id":"PAT-003","name":"영향 확인 대화상자","description":"대상·영향, 취소, 완료 결과가 분명한 확인 버튼 순서. 대상 화면을 뒤에 두고 작업을 혼동하지 않게 한다 · 종료·차단 확인은 destructive, 설정 적용·차단 해제는 primary. 1024px 미만에는 취소를 위로 쌓는다. 요청 중에는 해당 동작의 중복 실행을 막는다","links":[{"name":"표현 원본","url":"../examples/PAT-003.html"},{"name":"종료 확인","url":"../mockups/dashboard.html#scr002-dialog"},{"name":"주소 차단 확인","url":"../mockups/dashboard.html#scr008-deny-block-dialog-ko"},{"name":"대화상자 CSS","url":"../../../web/dashboard/app/styles/components.css"}],"html":"\u003cdiv class=\"examples dialogs\" aria-label=\"대화상자 표시 예시\">\n  \u003csection class=\"dialog-stage\" aria-labelledby=\"termination\">\u003cdiv class=\"card dialog\">\u003ch2 id=\"termination\">세션 종료 확인\u003c/h2>\u003cp>\u003ccode>ses-20261016-140325-00401234567\u003c/code>\u003c/p>\u003cp>세션을 종료하면 연결이 끊깁니다.\u003c/p>\u003cdiv class=\"actions\">\u003cbutton type=\"button\" class=\"button button-outline\" data-variant=\"outline\" data-state=\"focus-visible\" aria-busy=\"false\">취소\u003c/button>\u003cbutton type=\"button\" class=\"button button-destructive\" data-variant=\"destructive\" data-state=\"default\" aria-busy=\"false\">종료 확인\u003c/button>\u003c/div>\u003c/div>\u003c/section>\n  \u003csection class=\"dialog-stage\" aria-labelledby=\"unblock\">\u003cdiv class=\"card dialog\">\u003ch2 id=\"unblock\">주소 차단 해제\u003c/h2>\u003cp>\u003ccode>[2001:db8:1234:5678:90ab:cdef:1234:5678]\u003c/code>\u003c/p>\u003cdiv class=\"actions\">\u003cbutton type=\"button\" class=\"button button-outline\" data-variant=\"outline\" data-state=\"focus-visible\" aria-busy=\"false\">취소\u003c/button>\u003cbutton type=\"button\" class=\"button button-primary\" data-variant=\"primary\" data-state=\"default\" aria-busy=\"false\">차단 해제\u003c/button>\u003c/div>\u003c/div>\u003c/section>\n\u003c/div>","rules":{"적용 범위":"SCR-002 세션 종료, SCR-005 변경 적용, SCR-008 주소 차단·해제","허용 배치":"LAY-001","기본 조합":"대상·영향, 취소, 완료 결과가 분명한 확인 버튼 순서. 대상 화면을 뒤에 두고 작업을 혼동하지 않게 한다","전환 조건":"종료·차단 확인은 destructive, 설정 적용·차단 해제는 primary. 1024px 미만에는 취소를 위로 쌓는다. 요청 중에는 해당 동작의 중복 실행을 막는다","피할 대안과 이유":"위험 색을 행마다 쓰면 실제 실행 확인이 눈에 띄지 않는다"}},{"id":"PAT-004","name":"설정 키 묶음","description":"제목 아래 계약 순서로 키 묶음을 두고 각 키와 실행 값 또는 편집 입력을 연결한다. 키는 고정 폭으로 보인다 · 보기에서는 편집 가능 여부와 파일 상태를 안내한다. 편집에서 숫자·목록은 용도별 입력으로 표시하며 검증 오류는 해당 입력·줄 아래에 둔다","links":[{"name":"표현 원본","url":"../examples/PAT-004.html"},{"name":"설정 보기","url":"../mockups/dashboard.html#scr004-normal-ko"},{"name":"동적 설정 편집","url":"../mockups/dashboard.html#scr005-editable-ko"},{"name":"공통 CSS","url":"../../../web/dashboard/app/styles/components.css"}],"html":"\u003cdiv class=\"examples stack\">\n  \u003csection class=\"card\">\u003ch2 class=\"card-head\">[recent_logs]\u003c/h2>\u003cdl class=\"card-body keys\">\u003cdt>\u003ccode>recent_logs.max_entries\u003c/code>\u003c/dt>\u003cdd>1,000\u003c/dd>\u003c/dl>\u003c/section>\n  \u003csection class=\"card\">\u003ch2 class=\"card-head\">접근 정책\u003c/h2>\u003cdiv class=\"card-body stack\">\u003clabel class=\"field\">\u003cspan>출발지 IP 차단 목록 \u003ccode>relay.deny.sources\u003c/code>\u003c/span>\u003ctextarea class=\"input list-input\" rows=\"3\" aria-invalid=\"true\" aria-describedby=\"setting-error\" spellcheck=\"false\">203.0.113.0/24\n198.51.100. 7\u003c/textarea>\u003c/label>\u003cp class=\"field-error\" id=\"setting-error\">2줄: 항목에 공백을 넣지 마십시오.\u003c/p>\u003c/div>\u003c/section>\n\u003c/div>","rules":{"적용 범위":"SCR-004 설정 보기, SCR-005 동적 설정 편집","허용 배치":"LAY-001","기본 조합":"제목 아래 계약 순서로 키 묶음을 두고 각 키와 실행 값 또는 편집 입력을 연결한다. 키는 고정 폭으로 보인다","전환 조건":"보기에서는 편집 가능 여부와 파일 상태를 안내한다. 편집에서 숫자·목록은 용도별 입력으로 표시하며 검증 오류는 해당 입력·줄 아래에 둔다","피할 대안과 이유":"파일 값과 실행 값을 같은 뜻으로 표시하면 현재 적용 상태를 오해한다"}},{"id":"PAT-005","name":"로그 필터와 결과","description":"수준·사건 이름·값 검색 도구를 목록 위에 둔다. 결과 제목과 행의 자세히 열기 위치는 유지한다 · 좁은 폭은 도구를 쌓는다. 세션 지정으로 들어오면 세션 필터를 보이고, 빈 결과와 보관 꺼짐은 각각 구분한다","links":[{"name":"표현 원본","url":"../examples/PAT-005.html"},{"name":"로그 정상 장면","url":"../mockups/dashboard.html#scr006-normal-ko"},{"name":"공통 CSS","url":"../../../web/dashboard/app/styles/components.css"}],"html":"\u003cdiv class=\"examples stack\">\n  \u003csection class=\"card\">\u003cdiv class=\"card-body log-filters\">\n    \u003cfieldset>\u003clegend>수준\u003c/legend>\u003cdiv class=\"row\">\u003clabel>\u003cinput type=\"checkbox\" checked> INFO\u003c/label>\u003clabel>\u003cinput type=\"checkbox\" checked> WARN\u003c/label>\u003clabel>\u003cinput type=\"checkbox\" checked> ERROR\u003c/label>\u003c/div>\u003c/fieldset>\n    \u003clabel class=\"field\">\u003cspan>사건 이름\u003c/span>\u003cselect class=\"input\">\u003coption>전체\u003c/option>\u003coption>session_closed\u003c/option>\u003c/select>\u003c/label>\n    \u003clabel class=\"field\">\u003cspan>값 검색\u003c/span>\u003cinput type=\"search\" class=\"input\" value=\"192.0.2.10\">\u003c/label>\n  \u003c/div>\u003c/section>\n  \u003csection class=\"card\">\u003ch2 class=\"card-head\">최근 로그\u003c/h2>\u003cp class=\"card-body\">필터와 일치하는 최근 로그가 없습니다.\u003c/p>\u003c/section>\n\u003c/div>","rules":{"적용 범위":"SCR-006 최근 로그 조회","허용 배치":"LAY-001","기본 조합":"수준·사건 이름·값 검색 도구를 목록 위에 둔다. 결과 제목과 행의 자세히 열기 위치는 유지한다","전환 조건":"좁은 폭은 도구를 쌓는다. 세션 지정으로 들어오면 세션 필터를 보이고, 빈 결과와 보관 꺼짐은 각각 구분한다","피할 대안과 이유":"필터를 결과 아래 두거나 조회 실패를 빈 결과처럼 표시하면 다음 행동을 고르기 어렵다"}},{"id":"PAT-006","name":"도움말 검색","description":"본문 열 맨 위 카드에 제목·닫기, 입력·도움말, 상태·결과 순서. 결과는 장과 절 링크, 발췌로 보인다 · 2자 미만은 도움말만, 로딩·실패면 상태 안내를 우선 표시한다. 결과가 있으면 결과 수와 일치 부분을 보인다. 좁은 폭 조작 높이는 44px","links":[{"name":"표현 원본","url":"../examples/PAT-006.html"},{"name":"검색 결과","url":"../mockups/help-site.html#hlp001-search-results-ko"},{"name":"책 테마 CSS","url":"../../../web/help/theme/help.css"}],"html":"\u003cdiv class=\"examples help-search stack\">\n  \u003csection class=\"card card-body stack\" role=\"search\" aria-label=\"검색 결과 예시\">\n    \u003cheader class=\"row\">\u003ch2>\u003clabel for=\"search-query\">도움말 검색\u003c/label>\u003c/h2>\u003cbutton type=\"button\" class=\"button button-outline\" data-variant=\"outline\" data-state=\"default\" aria-busy=\"false\">닫기\u003c/button>\u003c/header>\n\u003cinput class=\"input\" id=\"search-query\" type=\"search\" value=\"인증서\">\u003cp class=\"label\">두 글자 이상 입력하면 결과가 바로 바뀝니다.\u003c/p>\n    \u003cp role=\"status\">검색 결과 1건\u003c/p>\n    \u003cul class=\"search-results\">\u003cli>\u003ca href=\"#certs\" id=\"certs\">설정 › TLS 파일과 신뢰 프록시\u003c/a>\u003cp>… \u003ccode>cert_file\u003c/code>은 PEM \u003cmark>인증서\u003c/mark> 체인이다 …\u003c/p>\u003c/li>\u003c/ul>\n  \u003c/section>\n  \u003csection class=\"card card-body stack\" role=\"search\" aria-label=\"검색 자료 로딩 예시\">\n    \u003cheader class=\"row\">\u003ch2>\u003clabel for=\"search-loading\">도움말 검색\u003c/label>\u003c/h2>\u003cbutton type=\"button\" class=\"button button-outline\" data-variant=\"outline\" data-state=\"default\" aria-busy=\"false\">닫기\u003c/button>\u003c/header>\n\u003cinput class=\"input\" id=\"search-loading\" type=\"search\" value=\"인증서\">\u003cp class=\"label\">두 글자 이상 입력하면 결과가 바로 바뀝니다.\u003c/p>\n    \u003cdiv class=\"alert tone-info\" data-variant=\"info\" data-state=\"default\">\u003csvg class=\"icon\" viewBox=\"0 0 16 16\" aria-hidden=\"true\" focusable=\"false\">\u003cpath d=\"M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11 M8 5v3l2 1\"/>\u003c/svg>\u003cp>검색 자료를 불러오는 중입니다.\u003c/p>\u003c/div>\n  \u003c/section>\n\u003c/div>","rules":{"적용 범위":"HLP-001 현재 언어 책 검색","허용 배치":"LAY-003","기본 조합":"본문 열 맨 위 카드에 제목·닫기, 입력·도움말, 상태·결과 순서. 결과는 장과 절 링크, 발췌로 보인다","전환 조건":"2자 미만은 도움말만, 로딩·실패면 상태 안내를 우선 표시한다. 결과가 있으면 결과 수와 일치 부분을 보인다. 좁은 폭 조작 높이는 44px","피할 대안과 이유":"검색 모달이나 카드 안 별도 스크롤은 현재 장과의 관계를 숨긴다"}},{"id":"PAT-007","name":"두 언어 첫 페이지 링크","description":"한국어·English 이름을 각 언어로 쓰고 `lang`을 표시하고, 두 링크는 같은 outline 변형으로 둔다 · 없는 페이지에서는 각 언어의 첫 페이지로 돌아감을 링크에 표시한다. 두 링크를 쌓는 폭 조건은 LAY-004와 같다","links":[{"name":"표현 원본","url":"../examples/PAT-007.html"},{"name":"언어 선택","url":"../mockups/help-site.html#hlp002-default"},{"name":"없는 페이지","url":"../mockups/help-site.html#hlp003-default"},{"name":"진입 CSS","url":"../../../web/help/site/assets/site.css"}],"html":"\u003cdiv class=\"examples help-center\">\u003csection class=\"card help-choose\" aria-labelledby=\"help-ko\">\n  \u003ch2 id=\"help-ko\">페이지를 찾을 수 없습니다\u003c/h2>\u003ch2 id=\"help-en\" lang=\"en\">Page not found\u003c/h2>\n  \u003cp>주소가 바뀌었거나 없는 페이지입니다. 도움말 첫 페이지에서 다시 찾으십시오.\u003c/p>\u003cp lang=\"en\">The page has moved or does not exist. Start again from the help home page.\u003c/p>\n  \u003cdiv class=\"help-choices\">\u003ca class=\"button button-outline\" href=\"#help-ko\" lang=\"ko\" hreflang=\"ko\">한국어 도움말 첫 페이지\u003c/a>\u003ca class=\"button button-outline\" href=\"#help-en\" lang=\"en\" hreflang=\"en\">English help home\u003c/a>\u003c/div>\n\u003c/section>\u003c/div>","rules":{"적용 범위":"HLP-002·003의 직접 이동","허용 배치":"LAY-004","기본 조합":"한국어·English 이름을 각 언어로 쓰고 `lang`을 표시하고, 두 링크는 같은 outline 변형으로 둔다","전환 조건":"없는 페이지에서는 각 언어의 첫 페이지로 돌아감을 링크에 표시한다. 두 링크를 쌓는 폭 조건은 LAY-004와 같다","피할 대안과 이유":"버튼 모양으로 언어에 우선순위를 두거나 한쪽을 숨기지 않는다"}}],"layouts":[{"id":"LAY-001","name":"운영 앱 틀","description":"상단 막대(브랜드, 주 메뉴, 도움말·언어·로그아웃), 본문 머리말, 화면별 카드. 이동해도 상단 막대의 항목·순서를 유지한다 · 1024px 미만: 브랜드 이름은 화면에서만 감추고 주 메뉴를 둘째 줄로 옮기며 카드를 한 열로 쌓는다. 활성·최근 종료 목록의 폭은 PAT-002를 따른다","links":[{"name":"표현 원본","url":"../examples/LAY-001.html"},{"name":"SCR-001 정상","url":"../mockups/dashboard.html#scr001-normal"},{"name":"앱 틀","url":"../../../web/dashboard/app/index.html"},{"name":"공통 CSS","url":"../../../web/dashboard/app/styles/components.css"}],"html":"","rules":{}},{"id":"LAY-002","name":"로그인 화면","description":"상단 막대 없이 도움말·언어 선택을 카드 위 오른쪽에 두고 카드 제목 왼쪽에 브랜드 표식을 둔다. 입력과 로그인은 전체 폭 · 1024px 미만은 조작 높이 `spacing.control-height-touch`. 카드 최대 폭 `spacing.login-max`를 유지한다","links":[{"name":"표현 원본","url":"../examples/LAY-002.html"},{"name":"SCR-003 입력","url":"../mockups/dashboard.html#scr003-input"},{"name":"로그인 CSS","url":"../../../web/dashboard/login/login.css"}],"html":"","rules":{}},{"id":"LAY-003","name":"도움말 읽기","description":"스크롤되는 상단 막대 아래 목차 열과 본문 열. 검색은 기존 본문 열 위. 본문 글 상자 최대 폭 `spacing.prose-max · 1080px 이상은 독립 목차 열(펼침 기본). 1080px 미만은 목차를 기본으로 숨기고 열면 본문 위에 쌓는다. 데스크톱의 숨김 선택에도 본문 열 폭 제한은 유지","links":[{"name":"표현 원본","url":"../examples/LAY-003.html"},{"name":"HLP-001 목차 펼침","url":"../mockups/help-site.html#hlp001-desktop-ko"},{"name":"책 테마 CSS","url":"../../../web/help/theme/help.css"}],"html":"","rules":{}},{"id":"LAY-004","name":"도움말 진입 카드","description":"중앙 브랜드 표식과 카드. 두 언어의 제목·안내와 두 선택을 같은 무게로 보인다 · 1080px 미만은 두 링크를 세로로 쌓고 터치 높이를 쓴다. 넓을 때는 같은 폭으로 나란히 둔다","links":[{"name":"표현 원본","url":"../examples/LAY-004.html"},{"name":"HLP-002 기본","url":"../mockups/help-site.html#hlp002-default"},{"name":"HLP-003 기본","url":"../mockups/help-site.html#hlp003-default"},{"name":"진입 CSS","url":"../../../web/help/site/assets/site.css"}],"html":"","rules":{}}]},"page":"patterns"};
+    const pages = {
+      index: { label: '개요', icon: 'M3 4h7v9H3z M14 4h7v5h-7z M3 17h7v3H3z M14 13h7v7h-7z',
+        description: '테마별 스타일과 구성 예시를 확인하세요. 실제 동작은 제품의 컴포넌트 미리보기에서 확인할 수 있습니다.' },
+      foundations: { label: '기초 스타일', icon: 'M4 3h6v15a3 3 0 0 1-6 0z M10 10l5-5 4 4-10 11 M14 15h7v6H7 M7 17v1' },
+      components: { label: '컴포넌트', icon: 'M12 2l4 4-4 4-4-4z M6 8l4 4-4 4-4-4z M18 8l4 4-4 4-4-4z M12 14l4 4-4 4-4-4z' },
+      patterns: { label: '패턴', icon: 'M12 3l10 5-10 5L2 8z M2 12l10 5 10-5 M2 16l10 5 10-5' },
+      layouts: { label: '페이지 템플릿', icon: 'M3 4h18v16H3z M3 9h18 M9 9v11' },
+    };
+    const tokenGroups = [
+      { id: 'colors', label: '색상' },
+      { id: 'typography', label: '타이포그래피' },
+      { id: 'spacing', label: '간격' },
+      { id: 'rounded', label: '모서리' },
+      { id: 'components', label: '컴포넌트 토큰' },
+      { id: 'other', label: '기타 토큰' },
+    ];
+    const framePolicy = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'";
+    const compact = matchMedia('(max-width: 46rem)');
+    const comparing = new URLSearchParams(location.search).get('compare') === '1';
+    document.documentElement.classList.toggle('compare', comparing);
+    const main = document.querySelector('main');
+    const nav = document.querySelector('nav');
+    const toc = document.getElementById('catalog.toc');
+    let theme = themeFromLocation();
+    let groups = groupTokens(theme.tokens);
+    let themeSelect;
+    const themeEffects = [];
+
+    function node(tag, text, className) {
+      const element = document.createElement(tag);
+      if (text != null) element.textContent = text;
+      if (className) element.className = className;
+      return element;
+    }
+
+    function groupTokens(tokens) {
+      const entries = Object.entries(tokens);
+      const known = new Set(tokenGroups.map(({ id }) => id));
+      const buckets = new Map();
+      for (const entry of entries) {
+        const prefix = entry[0].split('.', 1)[0];
+        const group = known.has(prefix) ? prefix : 'other';
+        if (!buckets.has(group)) buckets.set(group, []);
+        buckets.get(group).push(entry);
+      }
+      return tokenGroups.filter(({ id }) => buckets.has(id)).map(group => ({ ...group, entries: buckets.get(group.id) }));
+    }
+
+    function pageEntries(page) {
+      return page === 'foundations' ? groups : data.sections[page];
+    }
+
+    function themeFromLocation() {
+      const name = new URLSearchParams(location.search).get('theme');
+      return data.themes.find(theme => theme.name === name) ?? data.themes[0];
+    }
+
+    function pageHref(page, id) {
+      if (page === data.page && id) return `#${id}`;
+      const query = theme === data.themes[0] ? '' : `?${new URLSearchParams({ theme: theme.name })}`;
+      return `${page}.html${query}${id ? `#${id}` : ''}`;
+    }
+
+    function catalogLink(label, page, id) {
+      const link = node('a', label);
+      if (!comparing) link.href = pageHref(page, id);
+      return link;
+    }
+
+    function referenceLink(label, url) {
+      // Match the URL parser's whitespace handling before checking the scheme.
+      const href = url.replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, '').replace(/[\t\n\r]/g, '');
+      const scheme = /^[a-z][\w+.-]*:/i.exec(href)?.[0];
+      if (!href || /^[\\/]{2}/.test(href) || (scheme && !/^https?:$/i.test(scheme))) return null;
+      const link = node('a', label);
+      link.href = href;
+      return link;
+    }
+
+    function chooseTheme(next) {
+      const url = new URL(location.href);
+      if (next === data.themes[0]) url.searchParams.delete('theme');
+      else url.searchParams.set('theme', next.name);
+      try {
+        history.replaceState(history.state, '', url);
+      } catch (error) {
+        // Browsers can disallow rewriting the query on file URLs.
+        if (error.name !== 'SecurityError') throw error;
+        location.replace(url);
+        return;
+      }
+      showTheme(next);
+    }
+
+    function showTheme(next) {
+      if (theme === next) return;
+      theme = next;
+      groups = groupTokens(theme.tokens);
+      if (themeSelect) themeSelect.selectedIndex = data.themes.indexOf(theme);
+      document.querySelector('.brand').href = pageHref('index');
+      renderNav();
+      if (data.page === 'index' || data.page === 'foundations') renderMain();
+      else for (const apply of themeEffects) apply();
+    }
+
+    function renderHeader() {
+      const brand = document.querySelector('.brand');
+      brand.querySelector('strong').textContent = data.name;
+      brand.href = pageHref('index');
+      const controls = document.querySelector('.controls');
+      if (data.themes.length > 1) {
+        const label = node('label', '테마');
+        themeSelect = node('select');
+        for (const { name } of data.themes) themeSelect.append(node('option', name));
+        themeSelect.selectedIndex = data.themes.indexOf(theme);
+        themeSelect.addEventListener('change', () => chooseTheme(data.themes[themeSelect.selectedIndex]));
+        label.append(themeSelect);
+        controls.append(label);
+      }
+      const source = referenceLink('DESIGN.md', data.design);
+      if (source) controls.append(source);
+    }
+
+    function updateCurrentAnchor() {
+      for (const link of nav.querySelectorAll('.subnav a')) {
+        if (link.hash === location.hash) link.setAttribute('aria-current', 'location');
+        else link.removeAttribute('aria-current');
+      }
+    }
+
+    function renderNav() {
+      const list = node('ul');
+      for (const [page, { label, icon: shape }] of Object.entries(pages)) {
+        const entries = pageEntries(page);
+        if (page !== 'index' && !entries.length) continue;
+        const row = node('li');
+        const link = catalogLink(label, page);
+        link.className = 'nav-link';
+        const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        icon.setAttribute('viewBox', '0 0 24 24');
+        icon.setAttribute('aria-hidden', 'true');
+        const path = document.createElementNS(icon.namespaceURI, 'path');
+        path.setAttribute('d', shape);
+        icon.append(path);
+        link.prepend(icon);
+        row.append(link);
+        if (page === data.page) {
+          link.setAttribute('aria-current', 'page');
+          if (entries?.length) {
+            const subnav = node('ul', null, 'subnav');
+            for (const entry of entries) {
+              const item = node('li');
+              item.append(catalogLink(entry.name ?? entry.label, page, entry.id));
+              subnav.append(item);
+            }
+            row.append(subnav);
+          }
+        }
+        list.append(row);
+      }
+      nav.replaceChildren(list);
+      updateCurrentAnchor();
+    }
+
+    function renderIntro() {
+      const intro = node('div', null, 'intro');
+      const accepted = data.status === 'Accepted';
+      const status = node('span', accepted ? '채택됨' : '초안', 'status');
+      status.toggleAttribute('data-accepted', accepted);
+      const { label, description } = pages[data.page];
+      intro.append(node('h1', data.page === 'index' ? '디자인 카탈로그' : label), status);
+      if (description) intro.append(node('p', description));
+      main.append(intro);
+    }
+
+    function renderIndex() {
+      for (const [page, { label }] of Object.entries(pages)) {
+        if (page === 'index') continue;
+        const entries = pageEntries(page);
+        if (!entries.length) continue;
+        const row = node('section', null, 'overview-row');
+        const heading = node('h2');
+        heading.append(catalogLink(label, page));
+        const list = node('ul', null, 'overview-entries');
+        for (const entry of entries) {
+          const li = node('li');
+          const link = catalogLink(entry.name ?? entry.label, page, entry.id);
+          li.append(link);
+          if (page !== 'foundations' && entry.name !== entry.id) link.append(node('code', entry.id));
+          list.append(li);
+        }
+        row.append(heading, list);
+        main.append(row);
+      }
+    }
+
+    function chapter(id, name, showId = false) {
+      const section = node('section', null, 'chapter');
+      section.id = id;
+      section.tabIndex = -1;
+      const heading = node('div', null, 'section-heading');
+      const title = node('h2');
+      title.append(catalogLink(name, data.page, id));
+      heading.append(title);
+      if (showId && id !== name) heading.append(node('code', id, 'entry-id'));
+      section.append(heading);
+      return section;
+    }
+
+    function tokenPair(parent, [name, value]) {
+      const key = node('dt');
+      const definition = node('dd');
+      key.append(node('code', name));
+      definition.append(node('code', value));
+      parent.append(key, definition);
+    }
+
+    function tokenList(entries) {
+      const list = node('dl');
+      for (const entry of entries) {
+        const row = node('div', null, 'token-line');
+        tokenPair(row, entry);
+        list.append(row);
+      }
+      return list;
+    }
+
+    function usageTokens(keys) {
+      const disclosure = node('details', null, 'entry-tokens');
+      const content = node('div');
+      disclosure.append(node('summary', '사용 토큰'), content);
+      const update = () => {
+        const entries = [];
+        for (const key of keys) {
+          if (Object.hasOwn(theme.tokens, key)) entries.push([key, theme.tokens[key]]);
+        }
+        disclosure.hidden = !entries.length;
+        if (entries.length) content.replaceChildren(tokenList(entries));
+      };
+      update();
+      themeEffects.push(update);
+      return disclosure;
+    }
+
+    function setTokenVariables(style, tokens) {
+      for (const [name, value] of Object.entries(tokens)) {
+        style.setProperty(`--${name.replaceAll('.', '-')}`, value);
+      }
+    }
+
+    function visualTokens(group) {
+      const colors = group.id === 'colors';
+      const spacing = group.id === 'spacing';
+      const list = node('ul', null, colors ? 'swatches' : 'measure-list');
+      for (const entry of group.entries) {
+        const li = node('li', null, colors ? 'swatch' : 'measure');
+        const field = node('span', null, colors ? 'swatch-field' : 'measure-figure');
+        field.setAttribute('aria-hidden', 'true');
+        const sample = node('span', null, colors ? null : spacing ? 'spacing-bar' : 'radius-shape');
+        const property = colors ? 'background-color' : spacing ? 'width' : 'border-radius';
+        if (CSS.supports(property, entry[1])) {
+          sample.style.setProperty(property, entry[1]);
+          field.append(sample);
+          li.append(field);
+        }
+        const values = node('dl');
+        tokenPair(values, entry);
+        li.append(values);
+        list.append(li);
+      }
+      return list;
+    }
+
+    function typography(entries) {
+      const properties = {
+        fontFamily: 'font-family', fontSize: 'font-size', fontWeight: 'font-weight',
+        lineHeight: 'line-height', letterSpacing: 'letter-spacing', fontStyle: 'font-style',
+      };
+      const roles = new Map();
+      for (const entry of entries) {
+        const split = entry[0].lastIndexOf('.');
+        const role = split === -1 ? entry[0] : entry[0].slice(0, split);
+        if (!roles.has(role)) roles.set(role, []);
+        roles.get(role).push(entry);
+      }
+      const content = node('div');
+      for (const [role, tokens] of roles) {
+        const sample = node('p', '가나다 Aa 0123456789', 'type-sample');
+        for (const [name, value] of tokens) {
+          const property = properties[name.slice(role.length + 1)];
+          if (property) sample.style.setProperty(property, value);
+        }
+        if (sample.style.length) {
+          const block = node('div', null, 'type-role');
+          const title = node('h3');
+          title.append(node('code', role));
+          block.append(title, sample, tokenList(tokens));
+          content.append(block);
+        } else content.append(tokenList(tokens));
+      }
+      return content;
+    }
+
+    function renderFoundations() {
+      setTokenVariables(main.style, theme.tokens);
+      for (const group of groups) {
+        const section = chapter(group.id, group.label);
+        const body = node('div', null, 'foundation-body');
+        if (group.id === 'typography') body.append(typography(group.entries));
+        else if (['colors', 'spacing', 'rounded'].includes(group.id)) body.append(visualTokens(group));
+        else body.append(tokenList(group.entries));
+        section.append(body);
+        main.append(section);
+      }
+    }
+
+    function makePreview(item, widths, previewDocument) {
+      const preview = node('div', null, 'preview');
+      const scroll = node('div', null, 'preview-scroll');
+      const frame = node('iframe');
+      frame.title = `${item.name} 미리보기`;
+      frame.setAttribute('sandbox', 'allow-same-origin');
+      scroll.append(frame);
+      preview.append(scroll);
+
+      let widthOutput;
+      if (widths) {
+        const toolbar = document.getElementById('catalog.tools').content.cloneNode(true);
+        const input = toolbar.querySelector('input');
+        const fit = toolbar.querySelector('button');
+        widthOutput = toolbar.querySelector('output');
+        const applyWidth = () => {
+          if (!input.reportValidity()) return;
+          frame.style.width = input.value ? `${input.valueAsNumber}px` : '';
+          fit.disabled = !input.value;
+          scroll.scrollLeft = 0;
+          updateWidth();
+        };
+        input.addEventListener('change', applyWidth);
+        fit.addEventListener('click', () => {
+          input.value = '';
+          applyWidth();
+          input.focus();
+        });
+        preview.prepend(toolbar);
+        scroll.setAttribute('role', 'region');
+        scroll.setAttribute('aria-label', `${item.name} 미리보기 영역`);
+      }
+
+      const updateWidth = () => {
+        if (widthOutput) {
+          const width = frame.offsetWidth;
+          const overflows = width > scroll.clientWidth;
+          const text = !frame.style.width ? `${width}px` : overflows ? '가로 스크롤' : '';
+          if (widthOutput.textContent !== text) widthOutput.textContent = text;
+          if (overflows) scroll.tabIndex = 0;
+          else scroll.removeAttribute('tabindex');
+        }
+      };
+      // An outer sandbox can prevent DOM access even with allow-same-origin here.
+      // Only auto-sizing and in-place updates need access to the child document.
+      let doc;
+      themeEffects.push(() => {
+        if (doc) setTokenVariables(doc.documentElement.style, theme.tokens);
+        else frame.srcdoc = previewDocument(item.html);
+      });
+      const measure = () => {
+        if (doc?.body) {
+          const { body, documentElement: root } = doc;
+          const height = Math.max(body.scrollHeight, body.getBoundingClientRect().bottom + root.scrollTop);
+          const pixels = `${Math.max(48, Math.ceil(height + frame.clientHeight - root.clientHeight))}px`;
+          if (frame.style.height !== pixels) frame.style.height = pixels;
+        }
+        updateWidth();
+      };
+      let pending = false;
+      const observer = new ResizeObserver(() => {
+        if (pending) return;
+        pending = true;
+        requestAnimationFrame(() => {
+          pending = false;
+          measure();
+        });
+      });
+      observer.observe(scroll);
+      observer.observe(frame);
+      frame.addEventListener('load', () => {
+        if (doc?.body) observer.unobserve(doc.body);
+        doc = frame.contentDocument;
+        if (doc?.body) {
+          doc.documentElement.style.overflowY = 'hidden';
+          observer.observe(doc.body);
+        }
+        measure();
+      });
+      frame.srcdoc = previewDocument(item.html);
+      return preview;
+    }
+
+    function expandPreview(item, previewDocument) {
+      const dialog = node('dialog', null, 'expanded');
+      dialog.setAttribute('aria-label', `${item.name} 예시`);
+      const header = node('header');
+      const close = node('button', '닫기');
+      close.addEventListener('click', () => dialog.close());
+      header.append(node('strong', item.name));
+      const source = item.links[0]?.url;
+      if (source) header.append(node('code', `원본: ${decodeURIComponent(source)}`));
+      header.append(close);
+      const frame = node('iframe');
+      frame.title = `${item.name} 미리보기`;
+      frame.setAttribute('sandbox', '');
+      frame.srcdoc = previewDocument(item.html);
+      dialog.append(header, frame);
+      dialog.addEventListener('close', () => dialog.remove());
+      document.body.append(dialog);
+      dialog.showModal();
+    }
+
+    function renderEntries() {
+      const entries = data.sections[data.page];
+      if (!entries.length) main.append(node('p', '정의된 항목이 없습니다.', 'empty'));
+      // Serialize tokens through CSSOM, then escape raw-text end tags in both CSS sources.
+      let head;
+      const previewDocument = html => {
+        if (!head) {
+          const vars = document.createElement('div').style;
+          setTokenVariables(vars, theme.tokens);
+          const css = `html{-webkit-print-color-adjust:exact;print-color-adjust:exact}body{margin:0}\n${data.css}\n:root{${vars.cssText}}`.replace(/<(?=\/style)/gi, '\\3c ');
+          head = `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="${framePolicy}"><style>${css}</style></head><body>`;
+        }
+        return head + html + '</body></html>';
+      };
+      themeEffects.push(() => { head = null; });
+      if (comparing && location.hash) {
+        const item = entries.find(entry => entry.id === location.hash.slice(1));
+        if (item) main.append(makePreview(item, false, previewDocument));
+        else main.append(node('p', '비교할 항목이 없습니다.', 'empty'));
+        return;
+      }
+      for (const item of entries) {
+        const section = chapter(item.id, item.name, true);
+        if (item.description) section.append(node('p', item.description, 'description'));
+        const references = node('ul', null, 'entry-links');
+        const addLink = link => {
+          const li = node('li');
+          li.append(link);
+          references.append(li);
+        };
+        if (item.html && !comparing) {
+          const preview = node('button', '예시만 보기');
+          preview.setAttribute('aria-haspopup', 'dialog');
+          preview.addEventListener('click', () => expandPreview(item, previewDocument));
+          addLink(preview);
+        }
+        for (const [index, { name, url, page, id }] of item.links.entries()) {
+          // The working copy starts with an unstyled source fragment. Git snapshots only link to pages.
+          if (index === 0 && url) continue;
+          const link = page ? catalogLink(name, page, id) : referenceLink(name, url);
+          if (!link) continue;
+          if (page) themeEffects.push(() => { link.href = pageHref(page, id); });
+          addLink(link);
+        }
+        if (references.childElementCount) section.append(references);
+        if (item.html) section.append(makePreview(item, !comparing, previewDocument));
+        if (data.page === 'components' && item.tokens?.length) section.append(usageTokens(item.tokens));
+        main.append(section);
+      }
+    }
+
+    function renderMain() {
+      main.replaceChildren();
+      if (!comparing || !location.hash) renderIntro();
+      if (data.page === 'index') renderIndex();
+      else if (data.page === 'foundations') renderFoundations();
+      else renderEntries();
+    }
+
+    document.title = `${pages[data.page].label} | ${data.name} 디자인 카탈로그`;
+    if (!comparing) {
+      renderHeader();
+      renderNav();
+    }
+    renderMain();
+    toc.open = !compact.matches;
+    compact.addEventListener('change', ({ matches }) => { toc.open = !matches; });
+    nav.addEventListener('click', event => {
+      const link = event.target.closest('.subnav a');
+      if (link && compact.matches && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) toc.open = false;
+    });
+    addEventListener('hashchange', updateCurrentAnchor);
+    addEventListener('popstate', () => showTheme(themeFromLocation()));
+    // On a direct open, the browser may have looked for the target before rendering.
+    if (!comparing && location.hash) requestAnimationFrame(() => document.getElementById(location.hash.slice(1))?.scrollIntoView());
+  </script>
+</body>
+</html>

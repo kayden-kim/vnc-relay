@@ -1,0 +1,653 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-src about:; img-src data:; font-src data:; base-uri 'none'; form-action 'none'">
+  <title>디자인 카탈로그</title>
+  <style>
+    __CATALOG_STYLES__
+    .topbar { position: sticky; top: 0; z-index: 2; }
+    .brand strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .brand span, .controls label { color: var(--muted); font-size: 0.875rem; white-space: nowrap; }
+    .brand span::before { content: ''; display: inline-block; height: 1em; border-left: 1px solid var(--control-line); transform: skew(-18deg); margin-inline: 0.2rem 0.8rem; vertical-align: middle; }
+    .controls, .controls label, .preview-tools label { display: flex; align-items: center; gap: 0.625rem; }
+    .controls { flex: none; }
+    .controls select { max-width: min(11rem, 36vw); }
+    .controls > a { font-size: 0.8125rem; }
+
+    .shell { display: grid; grid-template-columns: 14rem minmax(0, 1fr); gap: clamp(2rem, 4vw, 4rem); align-items: start; }
+    .sidebar { position: sticky; top: 3.625rem; height: calc(100dvh - 3.625rem); overflow: auto; border-inline-end: 1px solid var(--line); padding: 2.25rem 1.25rem 2rem 0.25rem; }
+    .sidebar-label { margin: 0 0 0.625rem 0.75rem; font-size: 0.8125rem; font-weight: 500; color: var(--muted); }
+    .sidebar summary { display: none; }
+    .nav-link, .subnav a { display: flex; align-items: center; gap: 0.625rem; border-radius: var(--control-radius); color: var(--muted); text-decoration: none; font-size: 0.875rem; padding: 0.45rem 0.75rem; margin-bottom: 0.125rem; }
+    .nav-link { color: var(--ink); font-weight: 500; }
+    .nav-link svg { flex: none; width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linejoin: round; stroke-linecap: round; }
+    .nav-link:hover, .subnav a:hover { color: var(--ink); background: var(--muted-paper); }
+    .nav-link[aria-current], .subnav a[aria-current] { background: var(--selected); color: var(--ink); font-weight: 600; }
+    .subnav { border-inline-start: 1px solid var(--line); margin: 0.25rem 0 0.625rem 1.25rem; padding-inline-start: 0.5rem; }
+    .subnav a { padding-block: 0.3rem; }
+
+    main { min-width: 0; padding-block: clamp(2rem, 3.5vw, 3.5rem) 4rem; }
+    .intro { display: flex; flex-wrap: wrap; align-items: center; gap: 0.625rem 0.875rem; padding-bottom: 1.75rem; border-bottom: 1px solid var(--line); }
+    h1 { font-size: clamp(1.625rem, 3vw, 2.125rem); letter-spacing: -0.04em; font-weight: 700; }
+    .status { border-radius: 999px; background: var(--selected); color: var(--accent); padding: 0.15rem 0.625rem; font-size: 0.75rem; font-weight: 600; }
+    .status[data-accepted] { background: var(--accent); color: var(--on-accent); }
+    .intro > p:last-child { width: 100%; color: var(--muted); font-size: 0.9375rem; }
+    .chapter { padding-block: 1.75rem 2.25rem; scroll-margin-top: 4.5rem; }
+    .chapter:target:focus { outline: none; }
+    .chapter + .chapter { border-top: 1px solid var(--line); }
+    .chapter h2 { font-size: 1.375rem; }
+    .section-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem 0.625rem; }
+    .section-heading a, .overview-row h2 a { color: inherit; text-decoration: none; }
+    .section-heading a:hover, .overview-row h2 a:hover { text-decoration: underline; }
+    .entry-id, .description, .empty { color: var(--muted); }
+    .entry-id { padding: 0.125rem 0.4rem; border-radius: 0.375rem; background: var(--selected); font-size: 0.75rem; }
+    .description { margin-top: 0.5rem; max-width: 46rem; white-space: pre-line; font-size: 0.9375rem; }
+    .empty { padding-block: 1.5rem; }
+    .entry-links { display: flex; align-items: center; flex-wrap: wrap; margin-top: 0.875rem; gap: 0.4rem 1.25rem; font-size: 0.8125rem; font-weight: 500; }
+    .entry-links button { min-height: 2rem; font-size: inherit; padding: 0.25rem 0.75rem; }
+    .expanded { width: 100%; height: 100%; max-width: none; max-height: none; padding: 0; border: 0; background: var(--paper); color: var(--ink); }
+    .expanded[open] { display: flex; flex-direction: column; }
+    .expanded header { display: flex; gap: 0.75rem; align-items: center; padding: 0.625rem 1rem; border-bottom: 1px solid var(--line); }
+    .expanded code { min-width: 0; color: var(--muted); }
+    .expanded button { flex: none; margin-left: auto; }
+    .expanded iframe { border: 0; width: 100%; min-height: 0; flex: 1; }
+    .entry-tokens { margin-top: 0.75rem; }
+    .entry-tokens summary { width: fit-content; padding-block: 0.35rem; cursor: pointer; color: var(--accent); font-size: 0.875rem; font-weight: 500; }
+    .entry-tokens dl { margin-top: 0.3rem; }
+    .overview-row { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: 0.75rem 1.5rem; padding-block: 1.625rem; border-bottom: 1px solid var(--line); }
+    .overview-row h2 { font-size: 1rem; padding-block: 0.45rem; }
+    .overview-entries { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; font-size: 0.875rem; }
+    .overview-entries a { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0.5rem; padding: 0.375rem 0.75rem; border: 1px solid var(--line); border-radius: var(--control-radius); box-shadow: var(--shadow); text-decoration: none; font-weight: 500; }
+    .overview-entries a:hover { background: var(--selected); }
+    .overview-entries code { color: var(--muted); font-size: 0.75rem; }
+
+    .foundation-body { margin-top: 1.25rem; }
+    .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr)); gap: 1.5rem 1rem; }
+    .swatch { min-width: 0; }
+    .swatch-field { display: block; height: 4.5rem; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: repeating-conic-gradient(#e5e5e5 0% 25%, #fff 0% 50%) 0 / 12px 12px; }
+    .swatch-field > span { display: block; height: 100%; }
+    .swatch dt { margin-top: 0.5rem; }
+    .swatch dd, .token-line dd { color: var(--muted); }
+    .measure-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr)); gap: 1rem; }
+    .measure { padding: 1rem; border: 1px solid var(--line); border-radius: var(--radius); }
+    .measure-figure { display: flex; min-height: 3.75rem; align-items: center; }
+    .spacing-bar { display: block; height: 0.85rem; max-width: 100%; background: var(--accent); }
+    .radius-shape { width: 4rem; height: 2.75rem; border: 1px solid var(--accent); background: var(--selected); }
+    .measure dd { color: var(--muted); }
+    .type-role { padding-block: 1rem; }
+    .type-role h3 { font-size: 0.95rem; }
+    .type-sample { margin-block: 0.75rem; }
+    .token-line { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.75rem; border-bottom: 1px solid var(--line); padding-block: 0.55rem; }
+
+    .preview { min-width: 0; margin: 1.25rem 0 0; border: 1px solid var(--line); border-radius: calc(var(--radius) * 1.4); background: var(--muted-paper); overflow: clip; }
+    .preview-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.9rem; padding: 0.625rem 1rem; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 0.8125rem; background: var(--paper); }
+    .preview-tools input { width: 7rem; }
+    .preview-tools output { color: inherit; font-size: inherit; font-variant-numeric: tabular-nums; }
+    .preview-scroll { min-width: 0; overflow: auto; }
+    .preview-scroll:focus-visible { outline-offset: -2px; }
+    .preview iframe { display: block; width: 100%; height: 65vh; margin-inline: auto; border: 0; background: var(--paper); }
+    .preview iframe:focus-visible { outline-offset: -2px; }
+
+    @media (max-width: 46rem) {
+      .topbar { position: static; }
+      .shell { display: block; }
+      .sidebar { position: static; height: auto; padding: 0.55rem 0; border-inline-end: 0; border-bottom: 1px solid var(--line); overflow: visible; }
+      .sidebar-label { display: none; }
+      .sidebar summary { display: list-item; cursor: pointer; padding: 0.45rem 0.125rem; font-size: 0.875rem; font-weight: 650; }
+      .sidebar details[open] nav { padding-block: 0.3rem; }
+      main { padding-top: 1.75rem; }
+      .chapter { scroll-margin-top: 1rem; }
+      .overview-row { grid-template-columns: minmax(0, 1fr); }
+    }
+    @media (max-width: 34rem) {
+      .topbar-inner { align-items: stretch; flex-direction: column; gap: 0.75rem; padding-block: 1rem; }
+      .controls { justify-content: space-between; flex-wrap: wrap; }
+      .overview-row { padding-block: 1.125rem; gap: 0.375rem; }
+      .token-line { grid-template-columns: minmax(0, 1fr); gap: 0; }
+    }
+    /* Comparison frames share the navigation, theme and viewport of the parent. */
+    .compare .topbar, .compare .sidebar, .compare .skip-link, .compare .preview-tools,
+    .compare .entry-links, .compare .entry-tokens { display: none; }
+    .compare .shell { display: block; max-width: none; padding: 0; }
+    .compare main { padding: 0; }
+    .compare .intro, .compare .overview-row, .compare .chapter { padding: 1rem; }
+    .compare .preview { border: 0; margin: 0; border-radius: 0; }
+    .compare .preview iframe { max-width: none; height: 100vh; }
+    .compare main a { color: inherit; pointer-events: none; text-decoration: none; }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#catalog.main">본문 바로가기</a>
+  <datalist id="catalog.widths">
+    <option value="390" label="모바일"></option>
+    <option value="1024" label="데스크톱"></option>
+  </datalist>
+  <template id="catalog.tools">
+    <div class="preview-tools">
+      <label>미리보기 폭(px)
+        <input type="number" min="1" max="8192" inputmode="numeric" list="catalog.widths" placeholder="자동">
+      </label>
+      <button type="button" disabled>화면에 맞춤</button>
+      <output></output>
+    </div>
+  </template>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="index.html"><strong></strong><span>디자인 카탈로그</span></a>
+      <div class="controls"></div>
+    </div>
+  </header>
+  <div class="shell">
+    <aside class="sidebar">
+      <p class="sidebar-label" aria-hidden="true">목차</p>
+      <details id="catalog.toc" open>
+        <summary>카탈로그 목차</summary>
+        <nav aria-label="카탈로그 목차"></nav>
+      </details>
+    </aside>
+    <main id="catalog.main" tabindex="-1">
+      <noscript>카탈로그를 보려면 브라우저에서 JavaScript를 사용 설정하세요.</noscript>
+    </main>
+  </div>
+  <script>
+    // The generator inserts script-safe JSON here.
+    const data = __CATALOG_DATA__;
+    const pages = {
+      index: { label: '개요', icon: 'M3 4h7v9H3z M14 4h7v5h-7z M3 17h7v3H3z M14 13h7v7h-7z',
+        description: '테마별 스타일과 구성 예시를 확인하세요. 실제 동작은 제품의 컴포넌트 미리보기에서 확인할 수 있습니다.' },
+      foundations: { label: '기초 스타일', icon: 'M4 3h6v15a3 3 0 0 1-6 0z M10 10l5-5 4 4-10 11 M14 15h7v6H7 M7 17v1' },
+      components: { label: '컴포넌트', icon: 'M12 2l4 4-4 4-4-4z M6 8l4 4-4 4-4-4z M18 8l4 4-4 4-4-4z M12 14l4 4-4 4-4-4z' },
+      patterns: { label: '패턴', icon: 'M12 3l10 5-10 5L2 8z M2 12l10 5 10-5 M2 16l10 5 10-5' },
+      layouts: { label: '페이지 템플릿', icon: 'M3 4h18v16H3z M3 9h18 M9 9v11' },
+    };
+    const tokenGroups = [
+      { id: 'colors', label: '색상' },
+      { id: 'typography', label: '타이포그래피' },
+      { id: 'spacing', label: '간격' },
+      { id: 'rounded', label: '모서리' },
+      { id: 'components', label: '컴포넌트 토큰' },
+      { id: 'other', label: '기타 토큰' },
+    ];
+    const framePolicy = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'";
+    const compact = matchMedia('(max-width: 46rem)');
+    const comparing = new URLSearchParams(location.search).get('compare') === '1';
+    document.documentElement.classList.toggle('compare', comparing);
+    const main = document.querySelector('main');
+    const nav = document.querySelector('nav');
+    const toc = document.getElementById('catalog.toc');
+    let theme = themeFromLocation();
+    let groups = groupTokens(theme.tokens);
+    let themeSelect;
+    const themeEffects = [];
+
+    function node(tag, text, className) {
+      const element = document.createElement(tag);
+      if (text != null) element.textContent = text;
+      if (className) element.className = className;
+      return element;
+    }
+
+    function groupTokens(tokens) {
+      const entries = Object.entries(tokens);
+      const known = new Set(tokenGroups.map(({ id }) => id));
+      const buckets = new Map();
+      for (const entry of entries) {
+        const prefix = entry[0].split('.', 1)[0];
+        const group = known.has(prefix) ? prefix : 'other';
+        if (!buckets.has(group)) buckets.set(group, []);
+        buckets.get(group).push(entry);
+      }
+      return tokenGroups.filter(({ id }) => buckets.has(id)).map(group => ({ ...group, entries: buckets.get(group.id) }));
+    }
+
+    function pageEntries(page) {
+      return page === 'foundations' ? groups : data.sections[page];
+    }
+
+    function themeFromLocation() {
+      const name = new URLSearchParams(location.search).get('theme');
+      return data.themes.find(theme => theme.name === name) ?? data.themes[0];
+    }
+
+    function pageHref(page, id) {
+      if (page === data.page && id) return `#${id}`;
+      const query = theme === data.themes[0] ? '' : `?${new URLSearchParams({ theme: theme.name })}`;
+      return `${page}.html${query}${id ? `#${id}` : ''}`;
+    }
+
+    function catalogLink(label, page, id) {
+      const link = node('a', label);
+      if (!comparing) link.href = pageHref(page, id);
+      return link;
+    }
+
+    function referenceLink(label, url) {
+      // Match the URL parser's whitespace handling before checking the scheme.
+      const href = url.replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, '').replace(/[\t\n\r]/g, '');
+      const scheme = /^[a-z][\w+.-]*:/i.exec(href)?.[0];
+      if (!href || /^[\\/]{2}/.test(href) || (scheme && !/^https?:$/i.test(scheme))) return null;
+      const link = node('a', label);
+      link.href = href;
+      return link;
+    }
+
+    function chooseTheme(next) {
+      const url = new URL(location.href);
+      if (next === data.themes[0]) url.searchParams.delete('theme');
+      else url.searchParams.set('theme', next.name);
+      try {
+        history.replaceState(history.state, '', url);
+      } catch (error) {
+        // Browsers can disallow rewriting the query on file URLs.
+        if (error.name !== 'SecurityError') throw error;
+        location.replace(url);
+        return;
+      }
+      showTheme(next);
+    }
+
+    function showTheme(next) {
+      if (theme === next) return;
+      theme = next;
+      groups = groupTokens(theme.tokens);
+      if (themeSelect) themeSelect.selectedIndex = data.themes.indexOf(theme);
+      document.querySelector('.brand').href = pageHref('index');
+      renderNav();
+      if (data.page === 'index' || data.page === 'foundations') renderMain();
+      else for (const apply of themeEffects) apply();
+    }
+
+    function renderHeader() {
+      const brand = document.querySelector('.brand');
+      brand.querySelector('strong').textContent = data.name;
+      brand.href = pageHref('index');
+      const controls = document.querySelector('.controls');
+      if (data.themes.length > 1) {
+        const label = node('label', '테마');
+        themeSelect = node('select');
+        for (const { name } of data.themes) themeSelect.append(node('option', name));
+        themeSelect.selectedIndex = data.themes.indexOf(theme);
+        themeSelect.addEventListener('change', () => chooseTheme(data.themes[themeSelect.selectedIndex]));
+        label.append(themeSelect);
+        controls.append(label);
+      }
+      const source = referenceLink('DESIGN.md', data.design);
+      if (source) controls.append(source);
+    }
+
+    function updateCurrentAnchor() {
+      for (const link of nav.querySelectorAll('.subnav a')) {
+        if (link.hash === location.hash) link.setAttribute('aria-current', 'location');
+        else link.removeAttribute('aria-current');
+      }
+    }
+
+    function renderNav() {
+      const list = node('ul');
+      for (const [page, { label, icon: shape }] of Object.entries(pages)) {
+        const entries = pageEntries(page);
+        if (page !== 'index' && !entries.length) continue;
+        const row = node('li');
+        const link = catalogLink(label, page);
+        link.className = 'nav-link';
+        const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        icon.setAttribute('viewBox', '0 0 24 24');
+        icon.setAttribute('aria-hidden', 'true');
+        const path = document.createElementNS(icon.namespaceURI, 'path');
+        path.setAttribute('d', shape);
+        icon.append(path);
+        link.prepend(icon);
+        row.append(link);
+        if (page === data.page) {
+          link.setAttribute('aria-current', 'page');
+          if (entries?.length) {
+            const subnav = node('ul', null, 'subnav');
+            for (const entry of entries) {
+              const item = node('li');
+              item.append(catalogLink(entry.name ?? entry.label, page, entry.id));
+              subnav.append(item);
+            }
+            row.append(subnav);
+          }
+        }
+        list.append(row);
+      }
+      nav.replaceChildren(list);
+      updateCurrentAnchor();
+    }
+
+    function renderIntro() {
+      const intro = node('div', null, 'intro');
+      const accepted = data.status === 'Accepted';
+      const status = node('span', accepted ? '채택됨' : '초안', 'status');
+      status.toggleAttribute('data-accepted', accepted);
+      const { label, description } = pages[data.page];
+      intro.append(node('h1', data.page === 'index' ? '디자인 카탈로그' : label), status);
+      if (description) intro.append(node('p', description));
+      main.append(intro);
+    }
+
+    function renderIndex() {
+      for (const [page, { label }] of Object.entries(pages)) {
+        if (page === 'index') continue;
+        const entries = pageEntries(page);
+        if (!entries.length) continue;
+        const row = node('section', null, 'overview-row');
+        const heading = node('h2');
+        heading.append(catalogLink(label, page));
+        const list = node('ul', null, 'overview-entries');
+        for (const entry of entries) {
+          const li = node('li');
+          const link = catalogLink(entry.name ?? entry.label, page, entry.id);
+          li.append(link);
+          if (page !== 'foundations' && entry.name !== entry.id) link.append(node('code', entry.id));
+          list.append(li);
+        }
+        row.append(heading, list);
+        main.append(row);
+      }
+    }
+
+    function chapter(id, name, showId = false) {
+      const section = node('section', null, 'chapter');
+      section.id = id;
+      section.tabIndex = -1;
+      const heading = node('div', null, 'section-heading');
+      const title = node('h2');
+      title.append(catalogLink(name, data.page, id));
+      heading.append(title);
+      if (showId && id !== name) heading.append(node('code', id, 'entry-id'));
+      section.append(heading);
+      return section;
+    }
+
+    function tokenPair(parent, [name, value]) {
+      const key = node('dt');
+      const definition = node('dd');
+      key.append(node('code', name));
+      definition.append(node('code', value));
+      parent.append(key, definition);
+    }
+
+    function tokenList(entries) {
+      const list = node('dl');
+      for (const entry of entries) {
+        const row = node('div', null, 'token-line');
+        tokenPair(row, entry);
+        list.append(row);
+      }
+      return list;
+    }
+
+    function usageTokens(keys) {
+      const disclosure = node('details', null, 'entry-tokens');
+      const content = node('div');
+      disclosure.append(node('summary', '사용 토큰'), content);
+      const update = () => {
+        const entries = [];
+        for (const key of keys) {
+          if (Object.hasOwn(theme.tokens, key)) entries.push([key, theme.tokens[key]]);
+        }
+        disclosure.hidden = !entries.length;
+        if (entries.length) content.replaceChildren(tokenList(entries));
+      };
+      update();
+      themeEffects.push(update);
+      return disclosure;
+    }
+
+    function setTokenVariables(style, tokens) {
+      for (const [name, value] of Object.entries(tokens)) {
+        style.setProperty(`--${name.replaceAll('.', '-')}`, value);
+      }
+    }
+
+    function visualTokens(group) {
+      const colors = group.id === 'colors';
+      const spacing = group.id === 'spacing';
+      const list = node('ul', null, colors ? 'swatches' : 'measure-list');
+      for (const entry of group.entries) {
+        const li = node('li', null, colors ? 'swatch' : 'measure');
+        const field = node('span', null, colors ? 'swatch-field' : 'measure-figure');
+        field.setAttribute('aria-hidden', 'true');
+        const sample = node('span', null, colors ? null : spacing ? 'spacing-bar' : 'radius-shape');
+        const property = colors ? 'background-color' : spacing ? 'width' : 'border-radius';
+        if (CSS.supports(property, entry[1])) {
+          sample.style.setProperty(property, entry[1]);
+          field.append(sample);
+          li.append(field);
+        }
+        const values = node('dl');
+        tokenPair(values, entry);
+        li.append(values);
+        list.append(li);
+      }
+      return list;
+    }
+
+    function typography(entries) {
+      const properties = {
+        fontFamily: 'font-family', fontSize: 'font-size', fontWeight: 'font-weight',
+        lineHeight: 'line-height', letterSpacing: 'letter-spacing', fontStyle: 'font-style',
+      };
+      const roles = new Map();
+      for (const entry of entries) {
+        const split = entry[0].lastIndexOf('.');
+        const role = split === -1 ? entry[0] : entry[0].slice(0, split);
+        if (!roles.has(role)) roles.set(role, []);
+        roles.get(role).push(entry);
+      }
+      const content = node('div');
+      for (const [role, tokens] of roles) {
+        const sample = node('p', '가나다 Aa 0123456789', 'type-sample');
+        for (const [name, value] of tokens) {
+          const property = properties[name.slice(role.length + 1)];
+          if (property) sample.style.setProperty(property, value);
+        }
+        if (sample.style.length) {
+          const block = node('div', null, 'type-role');
+          const title = node('h3');
+          title.append(node('code', role));
+          block.append(title, sample, tokenList(tokens));
+          content.append(block);
+        } else content.append(tokenList(tokens));
+      }
+      return content;
+    }
+
+    function renderFoundations() {
+      setTokenVariables(main.style, theme.tokens);
+      for (const group of groups) {
+        const section = chapter(group.id, group.label);
+        const body = node('div', null, 'foundation-body');
+        if (group.id === 'typography') body.append(typography(group.entries));
+        else if (['colors', 'spacing', 'rounded'].includes(group.id)) body.append(visualTokens(group));
+        else body.append(tokenList(group.entries));
+        section.append(body);
+        main.append(section);
+      }
+    }
+
+    function makePreview(item, widths, previewDocument) {
+      const preview = node('div', null, 'preview');
+      const scroll = node('div', null, 'preview-scroll');
+      const frame = node('iframe');
+      frame.title = `${item.name} 미리보기`;
+      frame.setAttribute('sandbox', 'allow-same-origin');
+      scroll.append(frame);
+      preview.append(scroll);
+
+      let widthOutput;
+      if (widths) {
+        const toolbar = document.getElementById('catalog.tools').content.cloneNode(true);
+        const input = toolbar.querySelector('input');
+        const fit = toolbar.querySelector('button');
+        widthOutput = toolbar.querySelector('output');
+        const applyWidth = () => {
+          if (!input.reportValidity()) return;
+          frame.style.width = input.value ? `${input.valueAsNumber}px` : '';
+          fit.disabled = !input.value;
+          scroll.scrollLeft = 0;
+          updateWidth();
+        };
+        input.addEventListener('change', applyWidth);
+        fit.addEventListener('click', () => {
+          input.value = '';
+          applyWidth();
+          input.focus();
+        });
+        preview.prepend(toolbar);
+        scroll.setAttribute('role', 'region');
+        scroll.setAttribute('aria-label', `${item.name} 미리보기 영역`);
+      }
+
+      const updateWidth = () => {
+        if (widthOutput) {
+          const width = frame.offsetWidth;
+          const overflows = width > scroll.clientWidth;
+          const text = !frame.style.width ? `${width}px` : overflows ? '가로 스크롤' : '';
+          if (widthOutput.textContent !== text) widthOutput.textContent = text;
+          if (overflows) scroll.tabIndex = 0;
+          else scroll.removeAttribute('tabindex');
+        }
+      };
+      // An outer sandbox can prevent DOM access even with allow-same-origin here.
+      // Only auto-sizing and in-place updates need access to the child document.
+      let doc;
+      themeEffects.push(() => {
+        if (doc) setTokenVariables(doc.documentElement.style, theme.tokens);
+        else frame.srcdoc = previewDocument(item.html);
+      });
+      const measure = () => {
+        if (doc?.body) {
+          const { body, documentElement: root } = doc;
+          const height = Math.max(body.scrollHeight, body.getBoundingClientRect().bottom + root.scrollTop);
+          const pixels = `${Math.max(48, Math.ceil(height + frame.clientHeight - root.clientHeight))}px`;
+          if (frame.style.height !== pixels) frame.style.height = pixels;
+        }
+        updateWidth();
+      };
+      let pending = false;
+      const observer = new ResizeObserver(() => {
+        if (pending) return;
+        pending = true;
+        requestAnimationFrame(() => {
+          pending = false;
+          measure();
+        });
+      });
+      observer.observe(scroll);
+      observer.observe(frame);
+      frame.addEventListener('load', () => {
+        if (doc?.body) observer.unobserve(doc.body);
+        doc = frame.contentDocument;
+        if (doc?.body) {
+          doc.documentElement.style.overflowY = 'hidden';
+          observer.observe(doc.body);
+        }
+        measure();
+      });
+      frame.srcdoc = previewDocument(item.html);
+      return preview;
+    }
+
+    function expandPreview(item, previewDocument) {
+      const dialog = node('dialog', null, 'expanded');
+      dialog.setAttribute('aria-label', `${item.name} 예시`);
+      const header = node('header');
+      const close = node('button', '닫기');
+      close.addEventListener('click', () => dialog.close());
+      header.append(node('strong', item.name));
+      const source = item.links[0]?.url;
+      if (source) header.append(node('code', `원본: ${decodeURIComponent(source)}`));
+      header.append(close);
+      const frame = node('iframe');
+      frame.title = `${item.name} 미리보기`;
+      frame.setAttribute('sandbox', '');
+      frame.srcdoc = previewDocument(item.html);
+      dialog.append(header, frame);
+      dialog.addEventListener('close', () => dialog.remove());
+      document.body.append(dialog);
+      dialog.showModal();
+    }
+
+    function renderEntries() {
+      const entries = data.sections[data.page];
+      if (!entries.length) main.append(node('p', '정의된 항목이 없습니다.', 'empty'));
+      // Serialize tokens through CSSOM, then escape raw-text end tags in both CSS sources.
+      let head;
+      const previewDocument = html => {
+        if (!head) {
+          const vars = document.createElement('div').style;
+          setTokenVariables(vars, theme.tokens);
+          const css = `html{-webkit-print-color-adjust:exact;print-color-adjust:exact}body{margin:0}\n${data.css}\n:root{${vars.cssText}}`.replace(/<(?=\/style)/gi, '\\3c ');
+          head = `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="${framePolicy}"><style>${css}</style></head><body>`;
+        }
+        return head + html + '</body></html>';
+      };
+      themeEffects.push(() => { head = null; });
+      if (comparing && location.hash) {
+        const item = entries.find(entry => entry.id === location.hash.slice(1));
+        if (item) main.append(makePreview(item, false, previewDocument));
+        else main.append(node('p', '비교할 항목이 없습니다.', 'empty'));
+        return;
+      }
+      for (const item of entries) {
+        const section = chapter(item.id, item.name, true);
+        if (item.description) section.append(node('p', item.description, 'description'));
+        const references = node('ul', null, 'entry-links');
+        const addLink = link => {
+          const li = node('li');
+          li.append(link);
+          references.append(li);
+        };
+        if (item.html && !comparing) {
+          const preview = node('button', '예시만 보기');
+          preview.setAttribute('aria-haspopup', 'dialog');
+          preview.addEventListener('click', () => expandPreview(item, previewDocument));
+          addLink(preview);
+        }
+        for (const [index, { name, url, page, id }] of item.links.entries()) {
+          // The working copy starts with an unstyled source fragment. Git snapshots only link to pages.
+          if (index === 0 && url) continue;
+          const link = page ? catalogLink(name, page, id) : referenceLink(name, url);
+          if (!link) continue;
+          if (page) themeEffects.push(() => { link.href = pageHref(page, id); });
+          addLink(link);
+        }
+        if (references.childElementCount) section.append(references);
+        if (item.html) section.append(makePreview(item, !comparing, previewDocument));
+        if (data.page === 'components' && item.tokens?.length) section.append(usageTokens(item.tokens));
+        main.append(section);
+      }
+    }
+
+    function renderMain() {
+      main.replaceChildren();
+      if (!comparing || !location.hash) renderIntro();
+      if (data.page === 'index') renderIndex();
+      else if (data.page === 'foundations') renderFoundations();
+      else renderEntries();
+    }
+
+    document.title = `${pages[data.page].label} | ${data.name} 디자인 카탈로그`;
+    if (!comparing) {
+      renderHeader();
+      renderNav();
+    }
+    renderMain();
+    toc.open = !compact.matches;
+    compact.addEventListener('change', ({ matches }) => { toc.open = !matches; });
+    nav.addEventListener('click', event => {
+      const link = event.target.closest('.subnav a');
+      if (link && compact.matches && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) toc.open = false;
+    });
+    addEventListener('hashchange', updateCurrentAnchor);
+    addEventListener('popstate', () => showTheme(themeFromLocation()));
+    // On a direct open, the browser may have looked for the target before rendering.
+    if (!comparing && location.hash) requestAnimationFrame(() => document.getElementById(location.hash.slice(1))?.scrollIntoView());
+  </script>
+</body>
+</html>

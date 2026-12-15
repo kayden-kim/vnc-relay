@@ -344,19 +344,43 @@ components:
 
 이 문서는 운영 대시보드의 공통 시각 기준을 정하는 디자인 시스템이다. `docs/design/DESIGN.md`에 둔다. 화면 동작은 [대시보드 화면 스펙](../specs/dashboard.md)이, 교환 형식은 [관리 API v1 계약](../contracts/management-api-v1.md)이 정한다. 이 문서는 동작과 문구를 새로 정하지 않고 색·글꼴·간격·배치만 정한다.
 
-**이 문서는 채택된 기준(Accepted)이다.** 대시보드 구현은 이 문서의 토큰과 컴포넌트 기준을 따라야 한다. 설정 화면·로그 화면·메트릭 화면·접속 출처 화면·도움말 사이트와 대시보드 도움말 링크에도 적용한다. 메트릭 화면 확장은 사용자 결정 2026-11-19로 채택했다. 접속 출처 화면 확장과 주소 차단 확장은 사용자 결정 2026-11-20으로 채택했다. 남은 미결정 사항은 [미결정 사항](#미결정-사항)에서 관리한다.
+**이 문서는 기존 디자인을 새 문서 형식으로 정리한 초안(Draft)이다.** 구현 기준은 아래 「이전 채택 커밋」에 있는 정의와 당시 시안 채택 범위다. 새 선택 ID와 예시는 기존 시각 구성을 설명하며 새 채택 근거가 아니다. 메트릭 화면 확장은 사용자 결정 2026-11-19, 접속 출처와 주소 차단 확장은 2026-11-20 채택 기록을 보존한다. 다른 결정도 [이전 채택 이력](README.md#이전-채택-이력)에서 찾을 수 있다.
 
 
 | 항목 | 값 |
 | --- | --- |
-| 상태 | Accepted |
+| 상태 | Draft |
+| 이전 채택 커밋 | c81314be513812541cc4fecf526c5c41d41429cc |
 | 적용 대상 | 운영 대시보드(SCR-001 운영 현황, SCR-002 세션 상세, SCR-003 관리자 로그인, SCR-004 설정 보기, SCR-005 동적 설정 편집, SCR-006 로그, SCR-007 메트릭, SCR-008 접속 출처), 도움말 사이트. 라이트 테마만 둔다. Windows 트레이 앱의 알림 영역 아이콘도 [아이콘 규칙](#아이콘-규칙)의 브랜드 표식을 따른다 |
 | 관련 PRD·스펙 | [PRD](../requirements/PRD.md) FR-06·AC-31, [대시보드 화면 스펙](../specs/dashboard.md) DASH-015·DASH-021·DASH-023. 트레이 아이콘은 PRD FR-10과 [Windows 트레이 앱 스펙](../specs/windows-tray.md)의 공통 시각 기준 |
 | 관련 아키텍처 문서·ADR | [공통 컴포넌트 설계](../architectures/dashboard-components.md), [xtask 모듈 설계](../architectures/xtask.md). 관련 ADR은 없다. 정적 HTML·JS 선택은 [PRD 확정 기준](../requirements/PRD.md#확정-기준)이 정한다 |
-| 기준 시안 | [dashboard.html](mockups/dashboard.html), 도움말 사이트의 [help-site.html](mockups/help-site.html) |
-| 토큰 원본 | 이 파일의 YAML 머리말 |
+| 기준 시안 | [이전 채택 이력](README.md#이전-채택-이력)의 고정 버전. 현재 [대시보드](mockups/dashboard.html)와 [도움말](mockups/help-site.html) 시안은 초안 |
+| 토큰 원본 | [카탈로그용 토큰](examples/tokens.json) |
+| 추가 테마 | 없음 |
+| 공통 표현 스타일 | [시각 예시 CSS](examples/expressions.css) |
+| 시각 카탈로그 | [카탈로그](catalog/index.html) |
 | 컴포넌트 미리보기 | `web/dashboard/preview/`. `cargo xtask dashboard-serve`로 띄운다. 로컬 전용이며 실행 파일에 넣지 않는다. 명세의 컴포넌트를 상태별로 보여 준다 |
-| 명세·도구 버전 | [DESIGN.md 명세](https://github.com/google-labs-code/design.md/blob/main/docs/spec.md) `version: alpha`. 검사 도구 버전은 검증 기록에 적는다 |
+| 명세·도구 버전 | [DESIGN.md 명세](https://github.com/google-labs-code/design.md/blob/main/docs/spec.md) `version: alpha`. 카탈로그 생성기는 [저장소 스크립트](../../scripts/design_catalog.py)를 사용한다 |
+
+제품 토큰의 원본은 이 문서의 YAML이다. [카탈로그용 형식으로 변환하는 방법](../conventions/frontend.md#시각-카탈로그-원본과-생성)은 프런트엔드 컨벤션을 따른다.
+
+### 현행 선택 기준
+
+아래 ID는 이전 채택본의 표현을 새 형식으로 연결한다. 적용 기준은 위의 이전 채택 커밋이고, 예시는 실제 화면과 비교할 수 있는 정적 조각이다. 장면과 구현 원본은 별도로 연결한다.
+
+| 선택 ID | 이름 | 적용 범위 | 허용 배치 | 기본 조합 | 전환 조건 | 피할 대안과 이유 | 대표 화면·원본 | 시각 예시 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| LAY-001 | 운영 앱 틀 | 인증된 대시보드 SCR-001·002·004~008, 320px 이상 | 없음 | 상단 막대(브랜드, 주 메뉴, 도움말·언어·로그아웃), 본문 머리말, 화면별 카드. 이동해도 상단 막대의 항목·순서를 유지한다 | 1024px 미만: 브랜드 이름은 화면에서만 감추고 주 메뉴를 둘째 줄로 옮기며 카드를 한 열로 쌓는다. 활성·최근 종료 목록의 폭은 PAT-002를 따른다 | 왼쪽 메뉴는 표 공간을 줄인다. 모바일에서 메뉴를 숨기지 않는다 | [SCR-001 정상](mockups/dashboard.html#scr001-normal), [앱 틀](../../web/dashboard/app/index.html), [공통 CSS](../../web/dashboard/app/styles/components.css) | [운영 앱 틀](examples/LAY-001.html) |
+| LAY-002 | 로그인 화면 | SCR-003, 인증 전, 320px 이상 | 없음 | 상단 막대 없이 도움말·언어 선택을 카드 위 오른쪽에 두고 카드 제목 왼쪽에 브랜드 표식을 둔다. 입력과 로그인은 전체 폭 | 1024px 미만은 조작 높이 `spacing.control-height-touch`. 카드 최대 폭 `spacing.login-max`를 유지한다 | 보호 화면의 탐색을 노출하면 로그인 전 할 수 없는 행동이 보인다 | [SCR-003 입력](mockups/dashboard.html#scr003-input), [로그인 CSS](../../web/dashboard/login/login.css) | [로그인 화면](examples/LAY-002.html) |
+| LAY-003 | 도움말 읽기 | HLP-001, 공개 도움말 책, 320px 이상 | 없음 | 스크롤되는 상단 막대 아래 목차 열과 본문 열. 검색은 기존 본문 열 위. 본문 글 상자 최대 폭 `spacing.prose-max` | 1080px 이상은 독립 목차 열(펼침 기본). 1080px 미만은 목차를 기본으로 숨기고 열면 본문 위에 쌓는다. 데스크톱의 숨김 선택에도 본문 열 폭 제한은 유지 | 목차를 본문에 덮으면 내용과 키보드 초점이 가려진다 | [HLP-001 목차 펼침](mockups/help-site.html#hlp001-desktop-ko), [책 테마 CSS](../../web/help/theme/help.css) | [도움말 읽기](examples/LAY-003.html) |
+| LAY-004 | 도움말 진입 카드 | HLP-002·003, 공개 사이트 루트·없는 페이지, 320px 이상 | 없음 | 중앙 브랜드 표식과 카드. 두 언어의 제목·안내와 두 선택을 같은 무게로 보인다 | 1080px 미만은 두 링크를 세로로 쌓고 터치 높이를 쓴다. 넓을 때는 같은 폭으로 나란히 둔다 | 한국어·English 가운데 하나를 주요 버튼으로 칠하지 않는다 | [HLP-002 기본](mockups/help-site.html#hlp002-default), [HLP-003 기본](mockups/help-site.html#hlp003-default), [진입 CSS](../../web/help/site/assets/site.css) | [도움말 진입 카드](examples/LAY-004.html) |
+| PAT-001 | 조회 머리말과 상태 | SCR-001·002·004·006~008의 조회 | LAY-001 | 제목·마지막 성공 갱신, 해당 화면의 조회 도구, 머리말 아래 상태 안내 순서. 오류에서 마지막 성공 데이터와 새 실패를 구별한다 | 1024px 미만은 제목·갱신 시각과 도구를 쌓는다. 첫 조회 전과 첫 실패는 모르는 값을 0으로 표시하지 않는다. 이전 성공 조회가 있으면 실패 시 이전 값·시각을 유지한다 | 실패를 0이나 빈 목록으로 보이면 운영자가 실제 연결 상태를 오해한다 | [이전 데이터가 있는 조회 실패](mockups/dashboard.html#scr001-failed), [공통 알림·배지 CSS](../../web/dashboard/app/styles/components.css) | [조회 머리말과 상태](examples/PAT-001.html) |
+| PAT-002 | 표와 카드 목록 | SCR-001·007·008의 운영 데이터 표 | LAY-001 | 카드 제목 아래 표. 숫자 열은 오른쪽, 방향별 전송량 묶음은 왼쪽. 좁은 배치에서도 필드·행 순서와 표의 접근성 의미를 유지한다 | 모든 대상 표는 1024px 미만에 카드 목록. 활성 세션·최근 종료 목록은 더 높은 1440px 경계를 먼저 적용한다 | 열 숨김·페이지 가로 스크롤은 주소와 수량 비교에 필요한 정보를 가린다 | [SCR-001 정상](mockups/dashboard.html#scr001-normal), [공통 표 CSS](../../web/dashboard/app/styles/components.css) | [표와 카드 목록](examples/PAT-002.html) |
+| PAT-003 | 영향 확인 대화상자 | SCR-002 세션 종료, SCR-005 변경 적용, SCR-008 주소 차단·해제 | LAY-001 | 대상·영향, 취소, 완료 결과가 분명한 확인 버튼 순서. 대상 화면을 뒤에 두고 작업을 혼동하지 않게 한다 | 종료·차단 확인은 destructive, 설정 적용·차단 해제는 primary. 1024px 미만에는 취소를 위로 쌓는다. 요청 중에는 해당 동작의 중복 실행을 막는다 | 위험 색을 행마다 쓰면 실제 실행 확인이 눈에 띄지 않는다 | [종료 확인](mockups/dashboard.html#scr002-dialog), [주소 차단 확인](mockups/dashboard.html#scr008-deny-block-dialog-ko), [대화상자 CSS](../../web/dashboard/app/styles/components.css) | [영향 확인 대화상자](examples/PAT-003.html) |
+| PAT-004 | 설정 키 묶음 | SCR-004 설정 보기, SCR-005 동적 설정 편집 | LAY-001 | 제목 아래 계약 순서로 키 묶음을 두고 각 키와 실행 값 또는 편집 입력을 연결한다. 키는 고정 폭으로 보인다 | 보기에서는 편집 가능 여부와 파일 상태를 안내한다. 편집에서 숫자·목록은 용도별 입력으로 표시하며 검증 오류는 해당 입력·줄 아래에 둔다 | 파일 값과 실행 값을 같은 뜻으로 표시하면 현재 적용 상태를 오해한다 | [설정 보기](mockups/dashboard.html#scr004-normal-ko), [동적 설정 편집](mockups/dashboard.html#scr005-editable-ko), [공통 CSS](../../web/dashboard/app/styles/components.css) | [설정 키 묶음](examples/PAT-004.html) |
+| PAT-005 | 로그 필터와 결과 | SCR-006 최근 로그 조회 | LAY-001 | 수준·사건 이름·값 검색 도구를 목록 위에 둔다. 결과 제목과 행의 자세히 열기 위치는 유지한다 | 좁은 폭은 도구를 쌓는다. 세션 지정으로 들어오면 세션 필터를 보이고, 빈 결과와 보관 꺼짐은 각각 구분한다 | 필터를 결과 아래 두거나 조회 실패를 빈 결과처럼 표시하면 다음 행동을 고르기 어렵다 | [로그 정상 장면](mockups/dashboard.html#scr006-normal-ko), [공통 CSS](../../web/dashboard/app/styles/components.css) | [로그 필터와 결과](examples/PAT-005.html) |
+| PAT-006 | 도움말 검색 | HLP-001 현재 언어 책 검색 | LAY-003 | 본문 열 맨 위 카드에 제목·닫기, 입력·도움말, 상태·결과 순서. 결과는 장과 절 링크, 발췌로 보인다 | 2자 미만은 도움말만, 로딩·실패면 상태 안내를 우선 표시한다. 결과가 있으면 결과 수와 일치 부분을 보인다. 좁은 폭 조작 높이는 44px | 검색 모달이나 카드 안 별도 스크롤은 현재 장과의 관계를 숨긴다 | [검색 결과](mockups/help-site.html#hlp001-search-results-ko), [책 테마 CSS](../../web/help/theme/help.css) | [도움말 검색](examples/PAT-006.html) |
+| PAT-007 | 두 언어 첫 페이지 링크 | HLP-002·003의 직접 이동 | LAY-004 | 한국어·English 이름을 각 언어로 쓰고 `lang`을 표시하고, 두 링크는 같은 outline 변형으로 둔다 | 없는 페이지에서는 각 언어의 첫 페이지로 돌아감을 링크에 표시한다. 두 링크를 쌓는 폭 조건은 LAY-004와 같다 | 버튼 모양으로 언어에 우선순위를 두거나 한쪽을 숨기지 않는다 | [언어 선택](mockups/help-site.html#hlp002-default), [없는 페이지](mockups/help-site.html#hlp003-default), [진입 CSS](../../web/help/site/assets/site.css) | [두 언어 첫 페이지 링크](examples/PAT-007.html) |
 
 ### 디자인 방향
 
@@ -556,7 +580,9 @@ components:
 - UI 문구 규칙: 화면 문구는 [화면 스펙](../specs/dashboard.md)이 정한다. 문구 확정은 [화면 스펙 9절](../specs/dashboard.md#9-화면-문구)이 관리한다. 이 문서는 문구를 정하지 않는다.
 - 화면 언어: 한국어와 영어 두 가지다. 언어 선택 규칙은 [화면 스펙의 화면 언어](../specs/dashboard.md#화면-언어)를 따른다. 두 언어가 같은 글꼴 스택과 토큰을 쓴다. 문서 루트의 `lang` 속성을 고른 언어(`ko`·`en`)로 바꾼다. 영어 문구가 한국어보다 길 수 있으므로 버튼·레이블·카드 제목에 고정 폭을 두지 않는다. 언어 이름은 각 언어로 쓴다("한국어", "English").
 
-### 표시 형식
+### 공통 표기
+
+#### 표시 형식
 
 값의 의미와 단위는 [화면 스펙 3절](../specs/dashboard.md#시각전송량-표시-형식)이 정한다. 이 절은 그 스펙이 맡긴 자릿수·전환 경계를 정한다. 화면 언어를 바꿔도 형식은 같다. 단위 글씨만 언어에 따라 바뀐다.
 
@@ -743,6 +769,54 @@ shadcn/ui처럼 경계선과 얕은 그림자로 층을 나눈다.
 | Distribution bars | 시간 분포 표의 분포 열 | 정적. 호버·초점·툴팁 없음 | 구간마다 같은 폭의 막대 하나. 막대 높이는 그 행의 가장 큰 구간 개수에 비례하되 `spacing.chart-stroke`(2px)보다 낮아지지 않는다. 개수 0은 막대가 없다. 바닥선 `colors.border`, 막대 `colors.chart-line-1`. 축·눈금 글씨 없음. `role="img"`와 CPY-247 이름. 상세는 [메트릭 화면 확장](#메트릭-화면-확장) | DASH-071·DASH-078 |
 | Cause table | 원인별 수 표 6개 | 행 hover(`colors.muted`) | Data table 재사용. 카드마다 표 하나. 행은 수가 큰 순서다. 속성 값은 번역하지 않은 원문이다. 종료 원인은 SCR-001과 같은 배지다. 수 칸은 수 막대와 숫자다. 행이 없으면 머리글 아래 "기록 없음" 한 행이다 | DASH-071 |
 | Count bar | 원인별 수 표의 수 칸 | 정적. 보조 기술에 드러나지 않음 | 띠 `colors.border` 위에 채움 `colors.chart-line-1`. 채움 길이는 그 표에서 가장 큰 수에 비례하되 0이 아닌 수는 `spacing.chart-stroke`(2px)보다 짧아지지 않는다. 숫자 글씨가 값을 전한다. `aria-hidden="true"` | DASH-071·DASH-078 |
+
+### 버튼 시각 예시
+
+| 항목 | 기준 |
+| --- | --- |
+| 용도 | 대시보드의 주요·보조·위험 행동 및 상단 막대 로그아웃. 아래 정적 예시는 상태 표현만 비교한다 |
+| 시각 예시 | [버튼](examples/Button.html) |
+| 필수 조합 | primary:default, primary:hover, primary:focus-visible, primary:disabled, primary:busy, outline:default, outline:hover, outline:focus-visible, outline:disabled, outline:busy, ghost:default, ghost:hover, ghost:focus-visible, destructive:default, destructive:hover, destructive:focus-visible, destructive:disabled, destructive:busy, navbar:default, navbar:hover, navbar:focus-visible |
+| 사용 토큰 | components.button-primary.height, components.button-outline.height, colors.primary, colors.destructive, colors.ring, colors.navbar-ring, spacing.control-height-touch |
+| 상태별 스타일 | 정적 호버·포커스는 캡션과 함께 고정 표시한다. 실제 호버와 키보드 포커스도 동작하나 버튼은 제품 요청을 보내지 않는다 |
+| 사용 화면 | [로그인](mockups/dashboard.html#scr003-input), [종료 요청 중](mockups/dashboard.html#scr002-terminating) |
+| 실행 예시 | [실제 컴포넌트 미리보기](../conventions/frontend.md#컴포넌트-미리보기) |
+
+### 배지 시각 예시
+
+| 항목 | 기준 |
+| --- | --- |
+| 용도 | 실행 상태와 조회 경과·실패·확인 불가를 구별한다 |
+| 시각 예시 | [배지](examples/Badge.html) |
+| 필수 조합 | success:default, info:default, warning:default, destructive:default, neutral:default |
+| 사용 토큰 | colors.success, colors.info, colors.warning, colors.destructive, colors.neutral, typography.badge.fontSize, rounded.sm |
+| 접근성 표시 | 상태 이름을 항상 보이며 상태를 나타내는 도형은 장식으로 숨긴다 |
+| 사용 화면 | [운영 현황](mockups/dashboard.html#scr001-normal), [조회 실패](mockups/dashboard.html#scr007-failed-ko) |
+| 실행 예시 | [실제 컴포넌트 미리보기](../conventions/frontend.md#컴포넌트-미리보기) |
+
+### 입력 시각 예시
+
+| 항목 | 기준 |
+| --- | --- |
+| 용도 | 로그인 폼에서 계정명과 비밀번호를 입력한다. 설치와 관리에 쓰는 실제 자격 증명은 시안에 넣지 않는다 |
+| 시각 예시 | [입력](examples/Input.html) |
+| 필수 조합 | text:default, text:focus-visible, text:invalid, password:default, password:focus-visible, password:invalid |
+| 사용 토큰 | colors.input, colors.destructive, colors.ring, typography.input.fontSize, spacing.control-height-touch |
+| 접근성 표시 | 보이는 레이블을 입력과 연결한다. 오류 입력은 `aria-invalid`와 해당 안내 문장을 함께 쓴다 |
+| 사용 화면 | [로그인 입력 오류](mockups/dashboard.html#scr003-invalid) |
+| 실행 예시 | [실제 컴포넌트 미리보기](../conventions/frontend.md#컴포넌트-미리보기) |
+
+### 안내 시각 예시
+
+| 항목 | 기준 |
+| --- | --- |
+| 용도 | 조회 경과·실패, 재조회가 필요한 결과 불명, 로그인 필요, 설정 적용 성공의 다음 행동을 알린다 |
+| 시각 예시 | [안내](examples/Alert.html) |
+| 필수 조합 | success:default, info:default, warning:default, destructive:default, neutral:default |
+| 사용 토큰 | colors.success-border, colors.info-border, colors.warning-border, colors.destructive-border, colors.neutral-border, rounded.lg |
+| 접근성 표시 | 도형과 상태 문구를 함께 보여 준다. 시각 예시는 정적이며 알림의 낭독은 실제 화면에서 대조한다 |
+| 사용 화면 | [조회 실패](mockups/dashboard.html#scr001-failed), [저장 성공](mockups/dashboard.html#scr004-success-ko) |
+| 실행 예시 | [실제 컴포넌트 미리보기](../conventions/frontend.md#컴포넌트-미리보기) |
 
 ### 설정 화면 확장
 
@@ -1000,13 +1074,17 @@ shadcn/ui처럼 경계선과 얕은 그림자로 층을 나눈다.
 
 ### 예외
 
-화면별 예외는 범위·이유·재검토 조건을 함께 적는다. 아래 세 항목은 [도움말 사이트 확장](#도움말-사이트-확장)의 예외다. 대시보드 화면 전용 예외는 없다.
+아래는 [이전에 채택한 도움말 사이트 확장](README.md#이전-채택-이력)의 예외를 화면별로 식별한 것이다. HLP-002·003의 1080px 배치는 목차와 무관한 공통 LAY-004 규칙으로 기록한다. 대시보드 화면 전용 예외는 없다.
 
-| 범위 | 예외 | 이유 | 재검토 조건 |
-| --- | --- | --- | --- |
-| 도움말 사이트(HLP-001~003) | 중단점이 1080px(`@media (max-width: 1079.98px)`)다. 대시보드는 1024px다 | mdBook 0.5.4 템플릿의 인라인 스크립트가 폭 1080px로 목차의 처음 상태를 정한다. 그 파일은 수정하지 않고 싣는다. 다른 값을 쓰면 1024~1079px에서 목차 상태와 배치가 어긋난다 | mdBook 버전을 바꾸거나 템플릿을 직접 관리하게 되면 1024px로 맞출지 다시 정한다 |
-| 도움말 사이트 본문의 표·코드 블록 | 표를 카드 목록으로 바꾸지 않고 코드 줄을 줄바꿈하지 않는다. 둘 다 자기 영역 안에서만 가로로 스크롤한다. 페이지 가로 스크롤은 여전히 없다 | 문서 표는 Markdown에서 만들어져 카드 변환 규칙에 쓸 열 구조 정보가 없다. 코드 줄을 바꾸면 명령·설정이 바뀐 것처럼 보인다 | 넓은 표가 읽기 어렵다는 확인이 나오면 표를 나누는 작성 규칙을 [도움말 작성 규칙](../help/AGENTS.md)에 더한다 |
-| 도움말 사이트 데스크톱 목차 | 목차 열의 항목 목록이 화면 안에 남는다(sticky) | 목차는 본문과 다른 열이라 본문과 키보드 초점을 가리지 않는다. [접근성 기준](#접근성-기준)의 포커스 가림 항목은 본문 위에 겹치는 머리글·바닥글을 막는 규칙이다 | 목차가 본문 위에 겹치는 배치로 바뀌면 다시 정한다 |
+| ID | 대상 스펙 | 화면 ID | 대상과 범위 | 예외 기준 | 이유·채택 근거 | 재검토 조건 |
+| --- | --- | --- | --- | --- | --- | --- |
+| DESIGN-EX-001 | [도움말 사이트](../specs/help-site.md) | HLP-001 | 목차와 본문 열 | 대시보드 1024px와 다른 1080px 중단점을 쓴다 | mdBook 0.5.4 템플릿의 인라인 스크립트가 폭 1080px로 목차의 처음 상태를 정한다. 다른 값을 쓰면 1024~1079px에서 목차 상태와 배치가 어긋난다. [이전 채택 이력](README.md#이전-채택-이력) | mdBook 버전을 바꾸거나 템플릿을 직접 관리하게 되면 1024px로 맞출지 다시 정한다 |
+| DESIGN-EX-002 | [도움말 사이트](../specs/help-site.md) | HLP-001 | 본문의 표·코드 블록 | 표를 카드 목록으로 바꾸지 않고 코드 줄을 줄바꿈하지 않는다. 둘 다 자기 영역 안에서만 가로 스크롤한다 | 문서 표는 Markdown으로 만들며 대시보드 카드 변환의 열 구조가 없다. 코드 줄을 바꾸면 명령·설정이 바뀐 것처럼 보인다. [이전 채택 이력](README.md#이전-채택-이력) | 넓은 표가 읽기 어렵다는 확인이 나오면 [도움말 작성 규칙](../help/AGENTS.md)에 표를 나누는 규칙을 더한다 |
+| DESIGN-EX-003 | [도움말 사이트](../specs/help-site.md) | HLP-001 | 데스크톱 목차 | 독립 목차 열의 항목 목록이 화면에 남는다(sticky) | 본문과 다른 열이라 본문과 키보드 초점을 가리지 않는다. [접근성 기준](#접근성-기준)의 포커스 가림 항목은 본문 위에 겹치는 머리글·바닥글을 막는 규칙이다. [이전 채택 이력](README.md#이전-채택-이력) | 목차가 본문 위에 겹치는 배치로 바뀌면 다시 정한다 |
+
+### 선택 기준 변경 이력
+
+폐기하거나 대체한 ID는 없다. 이번 초안은 이전 디자인에 새 선택 ID를 붙인다.
 
 ### 검증
 
@@ -1014,7 +1092,8 @@ shadcn/ui처럼 경계선과 얕은 그림자로 층을 나눈다.
 - 통과 조건: lint 오류 0건. 대비는 [대비 기준](#대비-기준) 표의 기준 이상이다.
 - 생성 산출물 대조: `cargo xtask tokens --check`가 이 문서의 YAML에서 만든 CSS를 저장된 CSS 파일과 시안 토큰 블록에 대조한다. 절차와 방법은 [프런트엔드 컨벤션 2절](../conventions/frontend.md#2-토큰-적용과-재사용)이 정한다.
 - 자동 검증 결과: `cargo xtask scenarios`가 생성하는 `scenario-report.md`와 CI 실행 결과에서 확인한다([테스트 컨벤션](../conventions/testing.md)).
-- 시각 검토 범위: SCR-001~007, 도움말 사이트, 대시보드 도움말 링크, 트레이 아이콘. 데스크톱·모바일 폭에서 관련 기준을 대조한다.
+- 초안 카탈로그: [시각 카탈로그](catalog/index.html)에서 라이트 테마의 토큰, 실제 문구를 넣은 컴포넌트·패턴·배치를 확인한다. 새 형식의 브라우저 확인 기록은 아래 이전 검증과 구분한다.
+- 시각 검토 범위: SCR-001~008, 도움말 사이트, 대시보드 도움말 링크, 트레이 아이콘. 데스크톱·모바일 폭에서 관련 기준을 대조한다.
 
 문서 검사만으로 실제 화면의 접근성과 시각 품질이 검증되지는 않는다. 시안만 확인한 결과는 구현 검증의 증거가 아니다. 아래 표는 수동 대조와 별도 브라우저 확인의 최신 기록이다. 에이전트 대조는 사람의 비교 판정을 대신하지 않는다.
 

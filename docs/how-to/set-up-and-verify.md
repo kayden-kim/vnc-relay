@@ -211,7 +211,8 @@ Linux 전용 `tests/relay_dead_peer_linux.rs`는 사용자·네트워크 네임�
    | 배포 묶음(`xtask/src/package.rs`), GitHub Actions 워크플로(`.github/workflows/`), 작업 공간 버전 | `cargo xtask package`, `cargo test --package xtask`. 워크플로를 바꾸면 push 뒤 `ci` 실행 결과를 확인한다([릴리스 how-to](release.md)) | 종료 코드 0, `package:`·`sha256:` 줄, `ci` 결론 `success` |
    | 라인 커버리지 도구(`xtask/src/coverage.rs`), `scenarios` 시험 실행(`xtask/src/scenarios/test_run.rs`) | `cargo test --package xtask`, 이어 [라인 커버리지 측정 how-to](measure-coverage.md) 3절 3단계의 `cargo xtask coverage` | 종료 코드 0, `라인 커버리지:` 줄과 `coverage: 통과` |
    | 시험용 접속 ticket 도구(`xtask/src/ticket.rs`) | `cargo test --package xtask`. 실제 VNC Relay로 확인할 때는 [수동 운영 안내 3.10.1절](operate-relay.md#3101-시험용-키와-ticket으로-확인하기)을 따른다 | 종료 코드 0, 3.10.1절의 기대 결과 |
-   | 문서 링크·목록, 문서 검사 도구 | `just docs-check`([문서 검사](#331-문서-검사)) | 종료 코드 0, `오류 0개` |
+   | 문서 링크·목록, PRD 요구사항과 스펙 수용 테스트의 연결, 문서 검사 도구 | `just docs-check`([문서 검사](#331-문서-검사)) | 종료 코드 0, `오류 0개` |
+   | `docs/design/`(DESIGN.md, 시각 카탈로그 원본, HTML 시안, 디자인 목록), 화면 스펙의 선택 표·화면 상태, 디자인 검사 도구 | `just design-catalog`로 카탈로그를 다시 만든 뒤 `just design-check`([문서 검사](#331-문서-검사)) | 종료 코드 0, 세 줄 모두 오류 없음: `docs-check: … 오류 0개`, `design-check: … 오류 0개`, `design-catalog: … 대조` |
 
    한 crate만 빠르게 확인할 때는 `cargo test --package <패키지 이름>`을 쓸 수 있다. Rust 코드 변경의 완료를 보고하기 전에는 6단계를 실행해야 한다.
 
@@ -222,7 +223,11 @@ Linux 전용 `tests/relay_dead_peer_linux.rs`는 사용자·네트워크 네임�
 `git`, `just`, `uv`가 필요하다. `uv`는 Python 3.11 이상과 스크립트에 지정한 패키지를 사용한다. 처음 실행할 때 필요한 런타임이나 패키지를 내려받을 수 있다.
 Windows에서는 `just 1.59.0`, `uv 0.12.2`로 확인했다.
 
-저장소 루트에서 `just docs-check`를 실행한다. 이 명령은 Git이 관리하거나 무시하지 않는 Markdown의 로컬 링크·이미지 경로·제목 앵커와 `docs/`의 유형별 목록을 검사한다. 문서를 수정하지 않는다.
+저장소 루트에서 `just docs-check`를 실행한다. 이 명령은 Git이 관리하거나 무시하지 않는 Markdown의 로컬 링크·이미지 경로·제목 앵커와 `docs/`의 유형별 목록을 검사한다. PRD 요구사항 표의 `관련 스펙 시나리오`와 스펙 수용 테스트 표의 `요구사항 ID`가 양쪽에서 맞는지도 검사한다([요구사항과 시나리오 연결](../AGENTS.md#요구사항과-시나리오-연결)). 문서를 수정하지 않는다.
+
+디자인 문서·시안·화면 스펙의 선택 표를 바꾸면 `just design-catalog`로 `docs/design/catalog/`를 다시 만든 뒤 `just design-check`를 실행한다. `design-check`는 `docs-check`를 먼저 실행하므로 따로 반복하지 않는다. 이어 디자인 선택·시안 채택 범위(`design-check:` 줄)와 카탈로그·원본 일치(`design-catalog:` 줄)를 대조한다. 검사 통과는 디자인 채택이 아니다. 채택은 [디자인 목록](../design/README.md)의 기록을 따른다.
+
+이전 채택 목록이 파일 단위 승인만 기록한 형식(`문서 · 상태 · 대상 화면 스펙 · 답하는 질문`)이면 `design-check`는 이전 시안을 지정 커밋에서 읽고 작업본의 장면은 현재 스펙과 대조한다. 작업본은 `Draft`로만 검사한다. 이때 나온 알림은 기존 채택 사실을 알리며, 작업본의 승인으로 보지 않는다. 이전 채택본에 생성된 카탈로그가 없으면 `design-compare` 대신 그 커밋의 토큰과 실제 HTML 시안을 작업본과 대조한다.
 
 오류가 없으면 `오류 0개`를 출력하고 종료 코드 0을 반환한다. 오류가 있으면 파일과 줄 번호를 출력하고 종료 코드 1을 반환한다. 도움말의 글꼴 라이선스 링크는 [저장소 원본](../../web/dashboard/fonts/LICENSE.txt)으로 대조한다. 게시 결과의 링크는 [도움말 빌드 검사](publish-help.md)에서 확인한다.
 

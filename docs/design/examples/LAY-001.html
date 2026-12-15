@@ -1,0 +1,18 @@
+<div class="dashboard">
+  <header class="appbar">
+    <span class="brand"><!-- include: parts/brand.html --><strong>VNC Relay</strong></span>
+    <nav class="main-nav" aria-label="주 메뉴"><a href="#active-heading" aria-current="page">운영 현황</a><a href="#active-heading">메트릭</a><a href="#active-heading">접속 출처</a><a href="#active-heading">로그</a><a href="#active-heading">설정</a></nav>
+    <div class="appbar-tools"><a href="#active-heading">도움말</a><select class="input" aria-label="언어"><option>한국어</option><option>English</option></select><!-- include: parts/button.html {"label":"로그아웃","variant":"navbar","state":"default","busy":"false"} --></div>
+  </header>
+  <main class="dashboard-main">
+    <header class="page-head"><div><h1>운영 현황</h1><p class="label">마지막 성공 갱신: 2026-10-16 14:03:25 GMT+9</p></div><!-- include: parts/button.html {"label":"새로고침","variant":"outline","state":"default","busy":"false"} --></header>
+    <div class="overview">
+      <section class="card"><h2 class="card-head">VNC Relay 요약</h2><div class="card-body"><span class="label">실행 상태</span><p><!-- include: parts/badge.html {"tone":"success","label":"준비됨","path":"M3 8l3 3 7-7"} --></p><span class="label">가동 시간</span><p class="metric">1일 02:03:04</p></div></section>
+      <section class="card"><h2 class="card-head">중계 연결</h2><div class="card-body gauge" aria-label="중계 연결 사용량, 312, 상한 1,000"><span class="metric">312</span><span class="label">상한 1,000</span></div></section>
+      <section class="card"><h2 class="card-head">관리 연결</h2><div class="card-body gauge gauge-management" aria-label="관리 연결 사용량, 6, 상한 100"><span class="metric">6</span><span class="label">상한 100</span></div></section>
+    </div>
+    <section class="card"><h2 class="card-head">대기 연결 <!-- include: parts/badge-text.html {"tone":"neutral","label":"0건","path":"M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11 M8 7v4m0-6v.25"} --></h2><p class="card-body">대기 연결이 없습니다.</p></section>
+    <!-- include: parts/session-table.html -->
+    <section class="card"><h2 class="card-head">최근 종료 목록 <!-- include: parts/badge-text.html {"tone":"neutral","label":"0건","path":"M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11 M8 7v4m0-6v.25"} --></h2><p class="card-body">최근 종료된 세션이 없습니다.</p></section>
+  </main>
+</div>

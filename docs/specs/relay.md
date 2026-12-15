@@ -163,42 +163,42 @@ ticket을 켠 뷰어의 Mode I 요청은 `mode1.enabled = true`이면 문법 검
 
 테스트 코드는 `specs/`를 기준으로 한 이 문서의 상대 경로와 시나리오 ID를 메타 정보에 기록한다(예: `relay.md:RLY-001`). 연결 방식은 [검증 기록](../AGENTS.md#검증-기록)을 따른다. 테스트 위치와 결과는 이 문서에 적지 않는다.
 
-| 시나리오 ID | 요구사항 ID | 조건과 입력 | 기대 결과 |
-| --- | --- | --- | --- |
-| RLY-001 | FR-01 / RLY-R01 | 허용된 출발지에서 설정한 뷰어·서버 TCP 진입점에 각각 접속 | 지정된 역할의 초기 교환 수락 |
-| RLY-002 | FR-01 / RLY-R02 | 동일한 유효 초기 메시지를 분할·병합해 전송 | 청크 경계와 무관하게 같은 요청 해석 |
-| RLY-003 | FR-01 / RLY-R03 | 초기 메시지와 알려진 후속 바이트를 함께 전송 | 후속 바이트가 중계 스트림 앞부분에 한 번만 도착 |
-| RLY-004 | FR-01 / RLY-R04 | 형식이 잘못된 초기 요청(빈 값, 숫자가 아닌 중계 ID, 잘못된 Mode I 대상 문법) | 거절, 등록 없음, 원인 기록 |
-| RLY-005 | FR-01 / RLY-R04 | 미완료 상태에서 단절·H 경과를 각각 발생 | 미완료 단절과 시간 초과 구분, 자원 회수 |
-| RLY-006 | FR-02 / RLY-R05 | TCP Mode I로 허용된 실제 VNC 서버 접속 | 실제 뷰어 화면과 입력 동작 |
-| RLY-007 | FR-02 / RLY-R05 | 금지 IP 또는 금지 포트 대상 요청 | 대상 연결이 발생하지 않음 |
-| RLY-008 | FR-02 / RLY-R05 | 허용 이름이 금지 최종 IP로 해석됨 | 최종 IP 정책으로 연결 거절 |
-| RLY-009 | FR-02 / RLY-R06 | 주소 해석 실패·연결 거절·C 경과를 각각 발생 | 세 원인 구분, 대상 연결 자원 회수 |
-| RLY-010 | FR-03 / RLY-R07 | TCP 서버 선접속 후 같은 ID 뷰어 접속 | 한 쌍 매칭, 실제 화면·입력 동작 |
-| RLY-011 | FR-03 / RLY-R07 | TCP 뷰어 선접속 후 같은 ID 서버 접속 | 반대 접속 순서에서도 같은 결과 |
-| RLY-012 | FR-03 / RLY-R07 | 서로 다른 ID, 같은 역할, 정규화 시 충돌할 ID | 호환 비교 규칙상 다른 연결은 매칭되지 않음 |
-| RLY-013 | FR-03 / RLY-R08 | 같은 ID의 양 역할이 동시에 여러 개 도착 | 한 연결은 한 세션에만 속함, 후발 처리는 채택 정책과 일치 |
-| RLY-014 | FR-03 / RLY-R09 | 상대 도착과 대기 단절·W 만료를 경합시킴 | 유효한 한 전이만 발생, 종료된 연결은 매칭되지 않음 |
-| RLY-015 | FR-03 / RLY-R10 | 대기·활성 ID에 같은 역할 후발 연결 | 후발 연결은 대기 등록 없이 바로 닫힘(TCP FIN, WS·WSS close 4004), 기존 연결·활성 세션 유지 |
-| RLY-016 | FR-03 / RLY-R11 | 종료 후 같은 ID 재접속, 이전 정리 작업 지연 | 새 세션 식별자, 이전 정리가 새 세션에 영향 없음 |
-| RLY-017 | FR-04 / RLY-R12 | 서로 다른 바이트열을 두 방향에서 동시 전송 | 각 상대가 정확한 순서·내용을 수신 |
-| RLY-018 | FR-04 / RLY-R13 | 수신자를 지연시키며 버퍼 상한까지 전송 | 버퍼는 B 이내, 수신 재개 뒤 순서 보존 |
-| RLY-019 | FR-04 / RLY-R12·RLY-R14 | 요청 전송 뒤 한쪽 TCP half-close, 상대가 응답 | 요청·응답 소진 뒤 정리 |
-| RLY-020 | FR-04 / RLY-R14 | EOF·연결 오류·관리자 종료를 각각 발생 | 해당 세션 자원 회수, 원인과 활성 수 일치 |
-| RLY-021 | FR-01·FR-04 / RLY-R15 | 한 연결에 오류, 다른 세션에서 지속 전송 | 다른 세션의 바이트와 수명이 유지됨 |
-| RLY-022 | FR-01·FR-03 / RLY-R17 | 비활성 모드에 유효한 요청 | 대상 연결·대기 등록 전에 거절 |
-| RLY-023 | FR-01·7절 / RLY-R16 | TCP 뷰어·TCP 서버·WS 뷰어·WS 서버·WSS 뷰어·WSS 서버에 해당 진입점 비허용 클라이언트 IP로 접속. 허용 IP를 주장하는 비신뢰 데이터·헤더 동봉 | 초기 교환·대기 등록·대상 연결 전에 거절, 기존 세션 유지. TCP는 accept에서, WS·WSS는 accept 합집합 또는 upgrade 역할별 목록에서 거절. |
-| RLY-024 | FR-01·7절 / RLY-R16 | 6개 진입점 각각에서 자기 `allow`에만 있는 클라이언트 IP로 다른 진입점도 요청. 공유 WS·WSS는 accept 통과 후 반대 역할 경로를 요청 | 해당 진입점의 목록만 허용하고 다른 목록으로 우회 불가. WS·WSS 반대 역할은 upgrade에서 403. |
-| RLY-025 | FR-03·FR-04 / RLY-R18 | 대기 중인 서버 쪽 네트워크를 응답 없이 끊음 | K 안에 대기 등록 해제·자원 회수, 같은 ID로 새 서버 연결을 대기 등록할 수 있음 |
-| RLY-026 | FR-04 / RLY-R18 | 활성 세션의 한쪽 상대 네트워크를 응답 없이 끊음 | K 안에 세션 정리, 반대쪽 연결도 종료, 종료 원인은 끊긴 연결 감지, 다른 세션 영향 없음 |
-| RLY-027 | FR-04 / RLY-R19 | 양 끝이 살아 있고 데이터가 없는 활성 세션을 K보다 오래 유지 | 세션 유지, 이후 데이터 정상 전달 |
-| RLY-028 | FR-01·FR-03·FR-05 / RLY-R04·RLY-R10·RLY-R20 | WS·WSS 서버에서 Mode I 요청. 이어서 TCP·WS·WSS의 같은 ID·같은 역할 중복을 대기·활성 상태에 각각 입력 | 서버는 Mode II만 허용하고 Mode I은 `handshake_invalid`로 거절, 등록·대상 연결 없음. 같은 ID·같은 역할 후발 연결은 전송과 관계없이 `duplicate_id`(TCP FIN, WS·WSS close 4004), 기존 연결·세션 유지 |
-| RLY-029 | FR-03·7절·AC-50 / RLY-R21 | 뷰어 ticket을 켠 역할에서 `101` 뒤 Mode II 초기 요청의 중계 ID를 `rid`와 같게·다르게 전송. `0123`과 `123`도 비교. 같은 요청 ID로 기다리던 서버도 둠 | 같으면 대기 등록·매칭. 다르면 close 4012 `ticket_relay_mismatch`, `connection_rejected(stage=initial_exchange, reason=ticket_relay_mismatch)`에 `ticket_jti`·`mode`·`relay_id_ref` 기록. 대기 등록 없음, 기다리던 서버 연결 유지 |
-| RLY-030 | FR-03·7절·AC-50 / RLY-R21 | 뷰어 ticket을 켠 역할에서 `101` 뒤 문법에 맞는 Mode I 초기 요청 전송. `mode1.enabled = true`·`false`를 각각 적용 | `true`이면 문법 검사 뒤 close 4012 `ticket_relay_mismatch`, `connection_rejected(stage=initial_exchange, reason=ticket_relay_mismatch)`. `false`이면 기존 close 1008 `mode_disabled`가 먼저 적용됨. 두 경우 모두 대상 연결 시도·대기 등록 없음 |
-| RLY-031 | FR-03·7절·AC-50 / RLY-R22 | `sx`가 있는 ticket 연결이 초기 교환 중·대기 중·활성 세션 중 `sx`에 도달. 양쪽 ticket의 `sx`가 다른 세션과 한쪽만 `sx`가 있는 세션, `sx` 없는 ticket 연결도 둠 | 초기 교환 중: close 4013과 `connection_aborted(stage=initial_exchange, reason=session_expired)`. 대기 중: close 4013과 `waiting_removed(reason=session_expired)`. 활성 세션: WS·WSS 쪽 close 4013, TCP 쪽 소켓 닫힘, `session_closed(close_cause=session_expired)`와 최근 종료 목록 `session_expired`. 양쪽에 `sx`가 있으면 이른 시각에 끝나고, 한쪽만 있으면 그 시각에 끝남. `sx` 없는 ticket은 종료 시각 없음 |
-| RLY-032 | FR-03·7절·AC-50 / RLY-R21 | 서버 ticket을 켠 `/relay/server`에서 `101` 뒤 `ID:` 초기 요청의 중계 ID를 `rid`와 같게·다르게 전송. 그 요청 ID를 기다리던 뷰어도 둠 | 같으면 대기 등록·매칭. 다르면 close 4012 `ticket_relay_mismatch`, `connection_rejected(stage=initial_exchange, reason=ticket_relay_mismatch)`에 `ticket_jti`·`mode`·`relay_id_ref` 기록. 대기 등록 없음, 기다리던 뷰어 연결 유지 |
-| RLY-033 | FR-01·7절·AC-66 / RLY-R23 | (a) TCP 뷰어·TCP 서버 진입점에 차단 목록과 허용 목록에 모두 있는 주소(203.0.113.9), 차단 목록에만 있는 주소, 허용 목록에만 있는 주소(198.51.100.7)로 접속. 차단 항목은 단일 IP·CIDR·범위로 각각 시험. (b) 초기 교환 중인 연결이 있는 상태에서 그 주소를 차단 목록에 더해 교체한 뒤 초기 요청을 마침. (c) 관리·상태 리스너에 차단 주소로 접속 | (a) 차단 주소는 허용 목록에 있어도 수락 직후 데이터를 읽기 전에 소켓이 닫히고 `connection_rejected(stage=accept, reason=ip_denied)`. 허용 목록에 없는 차단 주소의 사유도 `ip_denied`. 허용 목록에만 있는 주소는 기존대로 초기 교환. (b) 등록 직전 재검사에서 `connection_rejected(stage=register, reason=ip_denied)`, TCP 닫힘, 대기 등록·대상 연결 없음. (c) 관리·상태 리스너 접속은 차단되지 않음 |
-| RLY-034 | FR-03·FR-04·7절·AC-66 / RLY-R23 | 같은 주소(203.0.113.9)의 TCP 서버 대기 연결, TCP 뷰어·TCP 서버로 이룬 Mode II 활성 세션(그 주소가 뷰어인 경우와 서버인 경우), Mode I 활성 세션(뷰어는 다른 주소이고 대상 주소만 그 주소인 경우)을 둠. 다른 주소의 대기 연결·활성 세션과 이미 정리 중인 세션도 둠. 그 주소를 차단 목록에 더하는 재로드·편집을 적용. 이어서 같은 목록을 다시 저장하고, 항목을 지우기만 하는 변경도 적용 | 대기 연결은 대기에서 빠지고 닫힘(`waiting_removed.reason=ip_denied`). 같은 ID로 새 접속하면 다른 주소는 대기 등록됨. Mode II 활성 세션은 차단 주소가 어느 쪽이든 세션 전체와 반대쪽 연결까지 끊김(`session_closed.close_cause=ip_denied`, 관리자 계정명 없음, 최근 종료 목록 `ip_denied`). Mode I 대상 주소만 차단 주소인 세션은 유지. 다른 주소의 연결·세션은 유지하고 정리 중인 세션은 기존 종료 원인 유지. 같은 목록 재저장과 항목 삭제는 끊을 연결 없음 |
+| 시나리오 ID | 요구사항 ID | 관련 규칙 | 조건과 입력 | 기대 결과 |
+| --- | --- | --- | --- | --- |
+| RLY-001 | FR-01 | RLY-R01 | 허용된 출발지에서 설정한 뷰어·서버 TCP 진입점에 각각 접속 | 지정된 역할의 초기 교환 수락 |
+| RLY-002 | AC-06, FR-01 | RLY-R02 | 동일한 유효 초기 메시지를 분할·병합해 전송 | 청크 경계와 무관하게 같은 요청 해석 |
+| RLY-003 | AC-06, FR-01, NFR-07 | RLY-R03 | 초기 메시지와 알려진 후속 바이트를 함께 전송 | 후속 바이트가 중계 스트림 앞부분에 한 번만 도착 |
+| RLY-004 | FR-01 | RLY-R04 | 형식이 잘못된 초기 요청(빈 값, 숫자가 아닌 중계 ID, 잘못된 Mode I 대상 문법) | 거절, 등록 없음, 원인 기록 |
+| RLY-005 | AC-07, FR-01 | RLY-R04 | 미완료 상태에서 단절·H 경과를 각각 발생 | 미완료 단절과 시간 초과 구분, 자원 회수 |
+| RLY-006 | AC-01, FR-02 | RLY-R05 | TCP Mode I로 허용된 실제 VNC 서버 접속 | 실제 뷰어 화면과 입력 동작 |
+| RLY-007 | AC-01, FR-02, NFR-04 | RLY-R05 | 금지 IP 또는 금지 포트 대상 요청 | 대상 연결이 발생하지 않음 |
+| RLY-008 | AC-01, FR-02, NFR-04 | RLY-R05 | 허용 이름이 금지 최종 IP로 해석됨 | 최종 IP 정책으로 연결 거절 |
+| RLY-009 | AC-07, FR-02 | RLY-R06 | 주소 해석 실패·연결 거절·C 경과를 각각 발생 | 세 원인 구분, 대상 연결 자원 회수 |
+| RLY-010 | AC-02, FR-03 | RLY-R07 | TCP 서버 선접속 후 같은 ID 뷰어 접속 | 한 쌍 매칭, 실제 화면·입력 동작 |
+| RLY-011 | AC-02, FR-03 | RLY-R07 | TCP 뷰어 선접속 후 같은 ID 서버 접속 | 반대 접속 순서에서도 같은 결과 |
+| RLY-012 | AC-03, FR-03, NFR-08 | RLY-R07 | 서로 다른 ID, 같은 역할, 정규화 시 충돌할 ID | 호환 비교 규칙상 다른 연결은 매칭되지 않음 |
+| RLY-013 | AC-03, FR-03, NFR-08 | RLY-R08 | 같은 ID의 양 역할이 동시에 여러 개 도착 | 한 연결은 한 세션에만 속함, 후발 처리는 채택 정책과 일치 |
+| RLY-014 | FR-03 | RLY-R09 | 상대 도착과 대기 단절·W 만료를 경합시킴 | 유효한 한 전이만 발생, 종료된 연결은 매칭되지 않음 |
+| RLY-015 | AC-04, FR-03 | RLY-R10 | 대기·활성 ID에 같은 역할 후발 연결 | 후발 연결은 대기 등록 없이 바로 닫힘(TCP FIN, WS·WSS close 4004), 기존 연결·활성 세션 유지 |
+| RLY-016 | AC-04, FR-03 | RLY-R11 | 종료 후 같은 ID 재접속, 이전 정리 작업 지연 | 새 세션 식별자, 이전 정리가 새 세션에 영향 없음 |
+| RLY-017 | FR-04, NFR-07 | RLY-R12 | 서로 다른 바이트열을 두 방향에서 동시 전송 | 각 상대가 정확한 순서·내용을 수신 |
+| RLY-018 | AC-08, FR-04 | RLY-R13 | 수신자를 지연시키며 버퍼 상한까지 전송 | 버퍼는 B 이내, 수신 재개 뒤 순서 보존 |
+| RLY-019 | AC-07, FR-04 | RLY-R12 · RLY-R14 | 요청 전송 뒤 한쪽 TCP half-close, 상대가 응답 | 요청·응답 소진 뒤 정리 |
+| RLY-020 | AC-07, FR-04 | RLY-R14 | EOF·연결 오류·관리자 종료를 각각 발생 | 해당 세션 자원 회수, 원인과 활성 수 일치 |
+| RLY-021 | FR-01, FR-04 | RLY-R15 | 한 연결에 오류, 다른 세션에서 지속 전송 | 다른 세션의 바이트와 수명이 유지됨 |
+| RLY-022 | FR-01 | RLY-R17 | 비활성 모드에 유효한 요청 | 대상 연결·대기 등록 전에 거절 |
+| RLY-023 | AC-15, FR-01 | [PRD 7절](../requirements/PRD.md#7-보안-및-신뢰-경계) · RLY-R16 | TCP 뷰어·TCP 서버·WS 뷰어·WS 서버·WSS 뷰어·WSS 서버에 해당 진입점 비허용 클라이언트 IP로 접속. 허용 IP를 주장하는 비신뢰 데이터·헤더 동봉 | 초기 교환·대기 등록·대상 연결 전에 거절, 기존 세션 유지. TCP는 accept에서, WS·WSS는 accept 합집합 또는 upgrade 역할별 목록에서 거절. |
+| RLY-024 | AC-15, FR-01 | [PRD 7절](../requirements/PRD.md#7-보안-및-신뢰-경계) · RLY-R16 | 6개 진입점 각각에서 자기 `allow`에만 있는 클라이언트 IP로 다른 진입점도 요청. 공유 WS·WSS는 accept 통과 후 반대 역할 경로를 요청 | 해당 진입점의 목록만 허용하고 다른 목록으로 우회 불가. WS·WSS 반대 역할은 upgrade에서 403. |
+| RLY-025 | AC-26, FR-03, FR-04, NFR-12 | RLY-R18 | 대기 중인 서버 쪽 네트워크를 응답 없이 끊음 | K 안에 대기 등록 해제·자원 회수, 같은 ID로 새 서버 연결을 대기 등록할 수 있음 |
+| RLY-026 | AC-26, FR-04, NFR-09, NFR-12 | RLY-R18 | 활성 세션의 한쪽 상대 네트워크를 응답 없이 끊음 | K 안에 세션 정리, 반대쪽 연결도 종료, 종료 원인은 끊긴 연결 감지, 다른 세션 영향 없음 |
+| RLY-027 | AC-26, FR-04 | RLY-R19 | 양 끝이 살아 있고 데이터가 없는 활성 세션을 K보다 오래 유지 | 세션 유지, 이후 데이터 정상 전달 |
+| RLY-028 | AC-44, FR-01, FR-03, FR-05 | RLY-R04 · RLY-R10 · RLY-R20 | WS·WSS 서버에서 Mode I 요청. 이어서 TCP·WS·WSS의 같은 ID·같은 역할 중복을 대기·활성 상태에 각각 입력 | 서버는 Mode II만 허용하고 Mode I은 `handshake_invalid`로 거절, 등록·대상 연결 없음. 같은 ID·같은 역할 후발 연결은 전송과 관계없이 `duplicate_id`(TCP FIN, WS·WSS close 4004), 기존 연결·세션 유지 |
+| RLY-029 | AC-50, FR-03, FR-05, FR-08 | [PRD 7절](../requirements/PRD.md#7-보안-및-신뢰-경계) · RLY-R21 | 뷰어 ticket을 켠 역할에서 `101` 뒤 Mode II 초기 요청의 중계 ID를 `rid`와 같게·다르게 전송. `0123`과 `123`도 비교. 같은 요청 ID로 기다리던 서버도 둠 | 같으면 대기 등록·매칭. 다르면 close 4012 `ticket_relay_mismatch`, `connection_rejected(stage=initial_exchange, reason=ticket_relay_mismatch)`에 `ticket_jti`·`mode`·`relay_id_ref` 기록. 대기 등록 없음, 기다리던 서버 연결 유지 |
+| RLY-030 | AC-50, FR-03, FR-05, FR-08 | [PRD 7절](../requirements/PRD.md#7-보안-및-신뢰-경계) · RLY-R21 | 뷰어 ticket을 켠 역할에서 `101` 뒤 문법에 맞는 Mode I 초기 요청 전송. `mode1.enabled = true`·`false`를 각각 적용 | `true`이면 문법 검사 뒤 close 4012 `ticket_relay_mismatch`, `connection_rejected(stage=initial_exchange, reason=ticket_relay_mismatch)`. `false`이면 기존 close 1008 `mode_disabled`가 먼저 적용됨. 두 경우 모두 대상 연결 시도·대기 등록 없음 |
+| RLY-031 | AC-50, FR-03, FR-05, FR-08 | [PRD 7절](../requirements/PRD.md#7-보안-및-신뢰-경계) · RLY-R22 | `sx`가 있는 ticket 연결이 초기 교환 중·대기 중·활성 세션 중 `sx`에 도달. 양쪽 ticket의 `sx`가 다른 세션과 한쪽만 `sx`가 있는 세션, `sx` 없는 ticket 연결도 둠 | 초기 교환 중: close 4013과 `connection_aborted(stage=initial_exchange, reason=session_expired)`. 대기 중: close 4013과 `waiting_removed(reason=session_expired)`. 활성 세션: WS·WSS 쪽 close 4013, TCP 쪽 소켓 닫힘, `session_closed(close_cause=session_expired)`와 최근 종료 목록 `session_expired`. 양쪽에 `sx`가 있으면 이른 시각에 끝나고, 한쪽만 있으면 그 시각에 끝남. `sx` 없는 ticket은 종료 시각 없음 |
+| RLY-032 | AC-50, FR-03, FR-05, FR-08 | [PRD 7절](../requirements/PRD.md#7-보안-및-신뢰-경계) · RLY-R21 | 서버 ticket을 켠 `/relay/server`에서 `101` 뒤 `ID:` 초기 요청의 중계 ID를 `rid`와 같게·다르게 전송. 그 요청 ID를 기다리던 뷰어도 둠 | 같으면 대기 등록·매칭. 다르면 close 4012 `ticket_relay_mismatch`, `connection_rejected(stage=initial_exchange, reason=ticket_relay_mismatch)`에 `ticket_jti`·`mode`·`relay_id_ref` 기록. 대기 등록 없음, 기다리던 뷰어 연결 유지 |
+| RLY-033 | AC-66, FR-01 | [PRD 7절](../requirements/PRD.md#7-보안-및-신뢰-경계) · RLY-R23 | (a) TCP 뷰어·TCP 서버 진입점에 차단 목록과 허용 목록에 모두 있는 주소(203.0.113.9), 차단 목록에만 있는 주소, 허용 목록에만 있는 주소(198.51.100.7)로 접속. 차단 항목은 단일 IP·CIDR·범위로 각각 시험. (b) 초기 교환 중인 연결이 있는 상태에서 그 주소를 차단 목록에 더해 교체한 뒤 초기 요청을 마침. (c) 관리·상태 리스너에 차단 주소로 접속 | (a) 차단 주소는 허용 목록에 있어도 수락 직후 데이터를 읽기 전에 소켓이 닫히고 `connection_rejected(stage=accept, reason=ip_denied)`. 허용 목록에 없는 차단 주소의 사유도 `ip_denied`. 허용 목록에만 있는 주소는 기존대로 초기 교환. (b) 등록 직전 재검사에서 `connection_rejected(stage=register, reason=ip_denied)`, TCP 닫힘, 대기 등록·대상 연결 없음. (c) 관리·상태 리스너 접속은 차단되지 않음 |
+| RLY-034 | AC-66, FR-03, FR-04 | [PRD 7절](../requirements/PRD.md#7-보안-및-신뢰-경계) · RLY-R23 | 같은 주소(203.0.113.9)의 TCP 서버 대기 연결, TCP 뷰어·TCP 서버로 이룬 Mode II 활성 세션(그 주소가 뷰어인 경우와 서버인 경우), Mode I 활성 세션(뷰어는 다른 주소이고 대상 주소만 그 주소인 경우)을 둠. 다른 주소의 대기 연결·활성 세션과 이미 정리 중인 세션도 둠. 그 주소를 차단 목록에 더하는 재로드·편집을 적용. 이어서 같은 목록을 다시 저장하고, 항목을 지우기만 하는 변경도 적용 | 대기 연결은 대기에서 빠지고 닫힘(`waiting_removed.reason=ip_denied`). 같은 ID로 새 접속하면 다른 주소는 대기 등록됨. Mode II 활성 세션은 차단 주소가 어느 쪽이든 세션 전체와 반대쪽 연결까지 끊김(`session_closed.close_cause=ip_denied`, 관리자 계정명 없음, 최근 종료 목록 `ip_denied`). Mode I 대상 주소만 차단 주소인 세션은 유지. 다른 주소의 연결·세션은 유지하고 정리 중인 세션은 기존 종료 원인 유지. 같은 목록 재저장과 항목 삭제는 끊을 연결 없음 |
 
 ## 8. 미결정 사항
 
