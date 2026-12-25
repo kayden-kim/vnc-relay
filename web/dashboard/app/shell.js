@@ -65,9 +65,17 @@ export function buildNavbar({ t, lang, idPrefix, active = 'operations', onLangua
   return { navbar, select, logout };
 }
 
+// While a sign-out exchange runs, only that exchange may choose where the page goes (the router asks).
+let signingOut = false;
+
+export function isSigningOut() {
+  return signingOut;
+}
+
 // Sign-out request. Resolves to the URL to move to: the login page on 204 or 401,
 // or the login page with the unconfirmed notice when the outcome is unknown.
 export async function signOutUrl(request, csrfToken) {
+  signingOut = true;
   try {
     const token =
       csrfToken ?? parseSession(await getSession(request, { timeoutMs: LOGOUT_TIMEOUT_MS })).csrfToken;
@@ -75,5 +83,7 @@ export async function signOutUrl(request, csrfToken) {
     return LOGIN_URL;
   } catch (error) {
     return isUnauthorized(error) ? LOGIN_URL : LOGOUT_UNCONFIRMED_URL;
+  } finally {
+    signingOut = false;
   }
 }

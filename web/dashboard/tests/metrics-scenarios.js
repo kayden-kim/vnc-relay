@@ -15,7 +15,7 @@ import {
   formatPercent,
   formatShortSeconds,
 } from '../app/format.js';
-import { axisOf, niceCeil } from '../app/metrics-model.js';
+import { axisOf, buildCharts, niceCeil } from '../app/metrics-model.js';
 import { checkHelpLanguageChange } from './help-link-checks.js';
 import {
   DURATION_BOUNDS, T0, buckets, defaultMetrics, histogram, iso, metricsBody, points as pointsOf, scalar,
@@ -304,6 +304,16 @@ async function case070() {
 }
 
 async function case070Gaps() {
+  // The wall clock stepped back: the older point is ahead of the newest one and stays off the chart.
+  const stepped = pointsOf(7, 8).map((point, index) => ({
+    seq: point.seq,
+    atMs: index === 0 ? 20000 : 10000,
+    values: { ...point.values, process_memory_usage: index === 0 ? 100000000 : 2048 },
+  }));
+  const memory = buildCharts(stepped, '1h').find((one) => one.id === 'memory');
+  check('070 clock step: only the point inside the window sets the maximum and scale',
+    memory.series[0].entries.length === 1 && memory.series[0].max === 2048 && memory.axis.top === 2048);
+
   // Sessions: null at seq 10-12 and seq 20 missing. A missing seq breaks every connection group that contains it.
   const retained = pointsOf(1, 40, (seq) => ({ session_count: seq >= 10 && seq <= 12 ? null : 3 })).filter((point) => point.seq !== 20);
   mount(fakeApi(() => okBody(retained)));
@@ -692,7 +702,48 @@ async function case079() {
 
 // ---- DASH-080, 081: trend period ----
 
+// A restarted relay answers the next poll: neither the old points nor its deltas stay.
+async function relayRestart() {
+  const younger = (points, latestSeq) => {
+    const metrics = defaultMetrics({ 'process.uptime': scalar('process.uptime', 'gauge', 's', [[{}, 1]]) });
+    const restartedBody = metricsBody({ metrics, points });
+    restartedBody.as_of = iso(T0 + 3620000);
+    if (latestSeq !== undefined) restartedBody.history.latest_seq = latestSeq;
+    return ok(restartedBody);
+  };
+  for (const [name, firstPoll] of [
+    ['caught up', () => younger(pointsOf(6, 7))],
+    ['behind the cursor', () => younger([], 1)],
+  ]) {
+    const m = mount(fakeApi((call, n) => {
+      if (n === 1) return okBody(pointsOf(1, 5));
+      return n === 2 ? firstPoll() : younger(pointsOf(6, 7));
+    }, { pollSecs: 1 }));
+    await waitFor(settled);
+    await waitFor(() => sessionPlot().length === 2, 3000);
+    check(`080 restart ${name}: only the new process's points stay`, sessionPlot().length === 2);
+    const refetch = m.api.calls[2];
+    check(`080 restart ${name}: asked again without a cursor, still a poll`,
+      !!refetch && !refetch.query.has('history_after') && isPoll(refetch));
+  }
+}
+
 async function case080() {
+  await relayRestart();
+
+  // Two selections during one poll, ending on the first period, still ask once as a user action.
+  const slow = deferred();
+  const twice = mount(fakeApi((call, n) => (n === 2 ? slow.promise : okBody(pointsOf(1, 5))), { pollSecs: 1 }));
+  await waitFor(settled);
+  await waitFor(() => twice.api.calls.length === 2, 3000);
+  choosePeriod('24h');
+  choosePeriod('1h');
+  slow.resolve(okBody(pointsOf(6, 6)));
+  await waitFor(() => twice.api.calls.length === 3 && settled(), 500);
+  const again = twice.api.calls[2];
+  check('080 twice: one user query without history_after follows the dropped poll',
+    !!again && !isPoll(again) && !again.query.has('history_after') && sessionPlot().length === 5);
+
   // Last hour → last 24 hours → last hour. The 24-hour answer waits, so the screen in between can be read.
   const gate = deferred();
   const m = mount(fakeApi((call, n) => {

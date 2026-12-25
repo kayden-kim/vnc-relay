@@ -159,13 +159,44 @@ async function case055() {
   event.dispatchEvent(new Event('change'));
   await waitFor(ready);
   check('055: failed filter snapshot keeps old rows as stale', same(rows(), [100]) && text().includes(t.staleMessage));
-  await waitFor(() => recoveryApi.calls.length >= 3 && ready());
+  // The refresh button stays enabled during a hidden poll, so wait for the rows the poll brings.
+  await waitFor(() => same(rows(), [95]));
   pause();
   const retry = recoveryApi.calls[2];
   check('055: automatic snapshot recovery has no cursor and is marked as poll',
     retry.query.get('event') === 'server_ready' && !retry.query.has('after') &&
     !retry.query.has('before') && retry.init.headers['X-Relay-Poll'] === '1');
   check('055: recovered snapshot replaces the previous filter rows', same(rows(), [95]));
+
+  for (const name of ['ticket_accepted', 'ticket_tcp_bypass', 'ticket_plaintext_ws', 'ip_db_loaded', 'ip_db_unavailable']) {
+    const chosen = mount();
+    await waitFor(ready);
+    pause();
+    const box = host.querySelector('#logs-event');
+    box.value = name;
+    box.dispatchEvent(new Event('change'));
+    await waitFor(ready);
+    check(`055: ${name} is selectable by exact name`, query(chosen.api).get('event') === name);
+  }
+
+  // A filter change during the first session read starts no second one.
+  const sessionGate = deferred();
+  let sessionReads = 0;
+  const base = fakeApi();
+  mount({ calls: base.calls, request: (path, init) => {
+    if (path !== '/api/v1/session') return base.request(path, init);
+    sessionReads += 1;
+    return sessionGate.promise.then(() => base.request(path, init));
+  } });
+  const early = host.querySelector('#logs-event');
+  early.value = 'server_ready';
+  early.dispatchEvent(new Event('change'));
+  await wait(40);
+  sessionGate.resolve();
+  await waitFor(ready);
+  pause();
+  check('055: one session read for both filters', sessionReads === 1);
+  check('055: only the latest filter is read', base.calls.length === 1 && query(base).get('event') === 'server_ready');
 }
 async function case056() {
   const m = mount();
@@ -234,6 +265,33 @@ async function case057() {
   check('057: restart discards old list and fetches fresh', same(rows(), [1]) && !restarted.calls[2].query.has('after'));
   check('057: automatic restart recovery remains a poll', restarted.calls[2].init.headers['X-Relay-Poll'] === '1');
 }
+// Apart from dash-057: each check waits for poll periods, and one page load has 10 s of virtual time.
+async function case057Cursor() {
+  // The new process already passed the confirmed cursor; its buffer starts earlier than the old one did.
+  const caughtUp = fakeApi((call, n) => n === 1
+    ? ok(page([item(9), item(10)], { oldest_seq: 5, latest_seq: 10 }))
+    : call.query.has('after') ? ok(page([item(11)], { oldest_seq: 1, latest_seq: 11 })) : ok(page([item(11)], { oldest_seq: 1, latest_seq: 11 })));
+  mount(caughtUp);
+  await waitFor(() => caughtUp.calls.length === 3 && ready());
+  await wait(40);
+  pause();
+  check('057: a restart that caught up discards the old list', same(rows(), [11]) && !caughtUp.calls[2].query.has('after'));
+
+  // New events arrive as fast as pages are read: the poll still ends and shows what it read.
+  let latest = 4;
+  const busy = fakeApi(async (call, n) => {
+    if (n === 1) return ok(page());
+    await wait(20);
+    latest += 1;
+    const next = Number(call.query.get('after')) + 1;
+    return ok(page([item(next)], { latest_seq: latest, has_more: true }));
+  });
+  mount(busy);
+  await waitFor(ready);
+  await waitFor(() => rows()[0] > 4, 2500);
+  pause();
+  check('057: a poll publishes while events keep arriving', rows()[0] === 5 && busy.calls.length === 2);
+}
 async function case058() {
   const api = fakeApi((call, n) => n === 1
     ? ok(page([item(3), item(4)], { has_more: true }))
@@ -256,6 +314,13 @@ async function case059() {
     check('059: invalid ID keeps its alert heading style', getComputedStyle(host.querySelector('.logs-session-error .alert-title')).fontWeight === '700');
     check('059: even an empty invalid filter can be cleared', !!host.querySelector('#logs-session-clear'));
   }
+  const bad = mount(fakeApi(), '');
+  const picker = host.querySelector('#logs-language');
+  picker.focus();
+  picker.value = lang === 'ko' ? 'en' : 'ko';
+  picker.dispatchEvent(new Event('change'));
+  check('059: language focus stays on the invalid screen', document.activeElement?.id === 'logs-language');
+  check('059: language change sends no request', bad.api.calls.length === 0);
   const m = mount(fakeApi(), SESSION_ID);
   await waitFor(ready);
   pause();
@@ -312,6 +377,16 @@ async function case060() {
     check('060: file entries are in ascending seq order', lines.every((entry, index) => entry.viewer_conn_id === `c-${index + 1}`));
     check('060: filename uses UTC timestamp', /^vnc-relay-logs-\d{8}T\d{6}Z\.jsonl$/.test(names[0]));
     check('060: user headers only', api.calls.every((call) => !call.init.headers['X-Relay-Poll']));
+    const evicted = fakeApi((call, n) => n === 1 ? ok(page()) : !call.query.has('before')
+      ? ok(page([item(4), item(5)], { latest_seq: 5, has_more: true }))
+      : ok(page([item(2), item(3)], { oldest_seq: 2, latest_seq: 6 })));
+    mount(evicted);
+    await waitFor(ready);
+    pause();
+    host.querySelector('#logs-download').click();
+    await waitFor(() => blobs.length === 2);
+    check('060: an eviction that leaves older entries is still reported', text().includes(t.logsGapNotice));
+    blobs.length = 1;
     const broken = fakeApi((call, n) => n === 1 ? ok(page()) : n === 2 ? ok(page([item(2)], { has_more: true })) : fail(500));
     mount(broken);
     await waitFor(ready);
@@ -501,8 +576,21 @@ async function case067() {
   await waitFor(() => listMark() === null, 1500);
   check('DASH-067 slow: updating removed when the poll settles', listMark() === null && refreshLabel() === t.refresh);
 }
+// Apart from dash-067 for the same reason as dash-057-cursor.
+async function case067Refresh() {
+  // Either refresh button during a hidden poll shows that poll as busy and sends nothing.
+  for (const selector of ['#logs-refresh', '.alert[data-tone="destructive"] button']) {
+    const gate = deferred();
+    const held = mount(fakeApi((call, n) => (n === 1 ? ok(page()) : n === 2 ? fail(500) : gate.promise), { pollSecs: 1, timeoutSecs: 5 }));
+    await waitFor(ready);
+    await waitFor(() => held.api.calls.length === 3, 4000);
+    host.querySelector(selector).click();
+    check(`DASH-067 ${selector}: the running poll shows as updating at once`, refreshLabel() === t.refreshing);
+    check(`DASH-067 ${selector}: no second request and no abort`, held.api.calls.length === 3 && !held.api.calls[2].init.signal.aborted);
+  }
+}
 
-const CASES = { 'dash-054': case054, 'dash-055': case055, 'dash-056': case056, 'dash-057': case057, 'dash-058': case058, 'dash-059': case059, 'dash-060': case060, 'dash-061': case061, 'dash-063': case063, 'dash-064': case064, 'dash-067': case067 };
+const CASES = { 'dash-054': case054, 'dash-055': case055, 'dash-056': case056, 'dash-057': case057, 'dash-057-cursor': case057Cursor, 'dash-058': case058, 'dash-059': case059, 'dash-060': case060, 'dash-061': case061, 'dash-063': case063, 'dash-064': case064, 'dash-067': case067, 'dash-067-refresh': case067Refresh };
 const caseName = params.get('case');
 try {
   if (caseName?.startsWith('shot-')) await shot(caseName.slice(5));

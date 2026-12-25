@@ -39,6 +39,7 @@ import {
   countBarWidth,
   distributionItems,
   historyAfter,
+  isNewProcess,
   keyIndicators,
   mergeHistory,
   parseMetrics,
@@ -122,6 +123,8 @@ export function mountMetrics(root, deps = {}) {
     // at the last hour on every entry (dashboard.md SCR-007).
     selected: '1h',
     shown: '1h',
+    // Counts period selections, so a read that started before one is dropped even when the same period is chosen again.
+    selection: 0,
     // Counts successful responses, so the body rebuilds only when there is new data.
     dataVersion: 0,
     refocusRefresh: false,
@@ -200,13 +203,14 @@ export function mountMetrics(root, deps = {}) {
   // One metrics request for the chosen window. Entry, refresh, and a period change (`manual`) send no history_after and
   // no X-Relay-Poll, and replace the kept points. An automatic poll sends X-Relay-Poll: 1 and, while the kept points
   // belong to the chosen window, the largest kept seq; otherwise its points replace the kept ones too. Only the last
-  // 24 hours adds history_window=24h. Requests never overlap. A request that ends after the period changed is dropped
+  // 24 hours adds history_window=24h. Requests never overlap. A request that ends after a period selection is dropped
   // and the chosen window is asked for at once (dashboard.md 4.1).
   async function load(manual) {
     if (state.ended || state.inFlight) return;
     clearTimeout(state.pollTimer);
     const epoch = ++state.epoch;
     const period = state.selected;
+    const { selection } = state;
     beginQuery(state, manual, renderIfLive);
     update();
     try {
@@ -223,9 +227,18 @@ export function mountMetrics(root, deps = {}) {
       const path = query === '' ? METRICS_PATH : `${METRICS_PATH}?${query}`;
       const parsed = parseMetrics(await getQuery(request, path, { poll: !manual, timeoutMs: state.timeoutMs }), period);
       if (epoch !== state.epoch || state.ended) return;
-      if (period !== state.selected) {
+      if (selection !== state.selection) {
         endQuery(state);
         void load(true);
+        return;
+      }
+      if (after !== null && isNewProcess(state.data, parsed, after)) {
+        // Nothing of the earlier process stays. The next poll carries no cursor.
+        state.points = [];
+        state.data = null;
+        state.lastSuccessAt = null;
+        endQuery(state);
+        void load(false);
         return;
       }
       state.points = mergeHistory(state.points, parsed.points, after === null, HISTORY_WINDOWS[period].capacity);
@@ -246,7 +259,7 @@ export function mountMetrics(root, deps = {}) {
         leave(LOGIN_URL);
         return;
       }
-      if (period !== state.selected) {
+      if (selection !== state.selection) {
         void load(true);
         return;
       }
@@ -274,6 +287,7 @@ export function mountMetrics(root, deps = {}) {
   function onPeriodChange(next) {
     if (state.ended || next === state.selected) return;
     state.selected = next;
+    state.selection += 1;
     state.refocusRefresh = false;
     if (state.inFlight) {
       if (showBusy(state)) update();

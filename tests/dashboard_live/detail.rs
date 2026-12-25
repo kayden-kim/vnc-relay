@@ -548,6 +548,8 @@ pub fn malformed_detail_ids_make_no_api_request_and_differ_from_real_not_found()
     for id in [
         "bad%20id",
         "bad%2Fid",
+        "",
+        "a/b",
         "%",
         "%E0%A4%A",
         "%3Cscript%3E",

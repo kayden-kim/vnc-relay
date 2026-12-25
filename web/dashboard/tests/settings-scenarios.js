@@ -870,6 +870,18 @@ async function case042() {
   late.resolve(ok(config()));
   await WAIT(50);
   check('DASH-042: late stale GET cannot replace recovery', inputOf(stale.root, WAITING)?.value === '400');
+
+  const gate = deferred();
+  const held = mount(fakeApi({ [GET]: (n) => (n === 1 ? ok(config()) : gate.promise), [PATCH]: () => fail(409, 'config_conflict') }), { edit: true });
+  await ready(held, true);
+  setValue(held.root, WAITING, '250');
+  await apply(held.root);
+  await waitFor(() => has(held.root, w.conflict));
+  buttonOf(held.root, 'reload').click();
+  check('DASH-042: fields take no input while the reload runs', inputsOf(held.root).every((input) => input.disabled));
+  gate.resolve(ok(config({ revision: NEXT_REV })));
+  await waitFor(() => inputOf(held.root, WAITING)?.disabled === false);
+  check('DASH-042: fields take input again after the reload', inputOf(held.root, WAITING)?.disabled === false);
 }
 async function case043() {
   const outcomes = [

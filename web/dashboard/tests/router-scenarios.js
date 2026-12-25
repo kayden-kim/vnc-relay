@@ -190,7 +190,7 @@ async function caseDash006() {
     },
   });
   const navigations = [];
-  mountRouter(host, {
+  const router = mountRouter(host, {
     request: api.request,
     storage: { getItem: () => null, setItem() {} },
     preferredLanguages: [lang === 'en' ? 'en-US' : 'ko-KR'],
@@ -280,6 +280,59 @@ async function caseDash006() {
     api.count('PATCH /api/v1/config') === 1 && titleOf(host) === t.operations);
   check('settings router: internal routes never leave the dashboard', navigations.length === 0);
   checkLayout('DASH-006');
+  router.dispose();
+  location.hash = '';
+  await malformedDetailHashes();
+  await signOutKeepsTheRoute();
+}
+
+function mountPlainRouter(api, navigations) {
+  return mountRouter(host, {
+    request: api.request,
+    storage: { getItem: () => null, setItem() {} },
+    preferredLanguages: [lang === 'en' ? 'en-US' : 'ko-KR'],
+    navigate: (url) => navigations.push(url),
+  });
+}
+
+// An empty id or one with a slash is an invalid session id, not another screen.
+async function malformedDetailHashes() {
+  for (const hash of ['#/sessions/', '#/sessions/a/b']) {
+    location.hash = hash;
+    const api = fakeApi();
+    const router = mountPlainRouter(api, []);
+    await wait(60);
+    check(`router ${hash}: invalid id notice`, host.textContent.includes(t.invalidSessionId));
+    check(`router ${hash}: no API request`, api.calls.length === 0);
+    router.dispose();
+    location.hash = '';
+    await wait(20);
+  }
+}
+
+// While the sign-out exchange runs, no link or hash change mounts another screen.
+async function signOutKeepsTheRoute() {
+  let answer;
+  const api = fakeApi({ 'DELETE /api/v1/session': () => new Promise((done) => { answer = done; }) });
+  const navigations = [];
+  const router = mountPlainRouter(api, navigations);
+  await waitFor(() => detailLinkOf(host) !== null);
+  host.querySelector('#operations-logout').click();
+  await waitFor(() => api.count('DELETE /api/v1/session') === 1);
+  const before = api.calls.length;
+  let held = false;
+  const record = (event) => { held = event.defaultPrevented; event.preventDefault(); };
+  document.addEventListener('click', record, { once: true });
+  host.querySelectorAll('.navbar-nav .navbar-item')[0].click();
+  check('router sign-out: a link that loads a new document is held', held);
+  location.hash = '#/metrics';
+  await wait(100);
+  check('router sign-out: a hash change mounts no screen', api.calls.length === before && host.querySelector('.metrics-main') === null);
+  answer(fail(500, 'internal'));
+  await waitFor(() => navigations.length > 0);
+  check('router sign-out: the exchange chooses the notice', JSON.stringify(navigations) === '["/login/?notice=logout-unconfirmed"]');
+  router.dispose();
+  location.hash = '';
 }
 
 // DASH-025: a language chosen on the list holds on the detail screen and after going back. No request carries it.

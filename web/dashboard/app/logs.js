@@ -46,6 +46,7 @@ import {
   beginQuery,
   clearBusyTimer,
   endQuery,
+  showBusy,
 } from './query.js';
 import {
   el,
@@ -64,13 +65,18 @@ const KNOWN_EVENTS = [
   'trust_all_proxies',
   'allow_all_target',
   'status_listen_not_loopback',
+  'ticket_tcp_bypass',
+  'ticket_plaintext_ws',
   'reload_change_detected',
   'reload_applied',
   'reload_rejected',
   'reload_restart_required',
   'reload_watch_failed',
+  'ip_db_loaded',
+  'ip_db_unavailable',
   'log_reopen_failed',
   'connection_accepted',
+  'ticket_accepted',
   'connection_rejected',
   'connection_aborted',
   'waiting_registered',
@@ -248,6 +254,20 @@ export function mountLogs(root, deps = {}, { sessionId = null } = {}) {
     return params;
   }
 
+  // One session read at a time: a filter change during it starts no second one.
+  let sessionRead = null;
+  function readSession() {
+    sessionRead ??= getSession(request, { timeoutMs: BOOTSTRAP_TIMEOUT_MS })
+      .then((body) => {
+        const session = parseSession(body);
+        state.csrfToken = session.csrfToken;
+        state.timeoutMs = session.queryTimeoutMs;
+        state.pollIntervalMs = session.pollMs;
+      })
+      .finally(() => { sessionRead = null; });
+    return sessionRead;
+  }
+
   async function fetchInitialLogs({ poll = false } = {}) {
     if (!state.validSession || state.levelError || state.ended || state.downloading) return;
     clearTimeout(state.pollTimer);
@@ -268,11 +288,8 @@ export function mountLogs(root, deps = {}, { sessionId = null } = {}) {
 
     try {
       if (state.timeoutMs === null) {
-        const session = parseSession(await getSession(request, { timeoutMs: BOOTSTRAP_TIMEOUT_MS }));
+        await readSession();
         if (epoch !== state.epoch || state.ended) return;
-        state.csrfToken = session.csrfToken;
-        state.timeoutMs = session.queryTimeoutMs;
-        state.pollIntervalMs = session.pollMs;
       }
 
       const params = currentFilterParams();
@@ -350,8 +367,10 @@ export function mountLogs(root, deps = {}, { sessionId = null } = {}) {
       const allNewItems = [];
       let lastPage = null;
       let gap = state.gapNotice;
+      // The newest seq of the first page. Later arrivals wait for the next poll, so this one always ends.
+      let horizon = null;
 
-      while (hasMore && !state.ended && epoch === state.epoch) {
+      while (hasMore && (horizon === null || afterSeq < horizon) && !state.ended && epoch === state.epoch) {
         const params = {
           ...currentFilterParams(),
           after: afterSeq,
@@ -362,7 +381,9 @@ export function mountLogs(root, deps = {}, { sessionId = null } = {}) {
           }),
         );
         if (epoch !== state.epoch || state.ended) return;
-        if ((res.latestSeq ?? 0) < afterSeq) {
+        // Within one process neither end of the buffer moves back (management contract 1.15).
+        if ((res.latestSeq ?? 0) < afterSeq ||
+            (res.oldestSeq !== null && res.oldestSeq < state.oldestRetainedSeq)) {
           state.logs = [];
           state.expandedSeqs.clear();
           state.lastSeenSeq = null;
@@ -372,6 +393,7 @@ export function mountLogs(root, deps = {}, { sessionId = null } = {}) {
         }
 
         lastPage = res;
+        horizon ??= res.latestSeq ?? 0;
         // Compare each page with the cursor confirmed before that page.
         if (res.oldestSeq !== null && res.oldestSeq > afterSeq + 1) {
           gap = true;
@@ -421,6 +443,15 @@ export function mountLogs(root, deps = {}, { sessionId = null } = {}) {
     } finally {
       schedulePoll();
     }
+  }
+
+  // Both refresh buttons. A running read is only shown as busy; a new one starts when none runs.
+  function onRefresh() {
+    if (state.inFlight) {
+      if (showBusy(state)) render();
+      return;
+    }
+    void fetchInitialLogs();
   }
 
   async function loadOlder() {
@@ -499,6 +530,7 @@ export function mountLogs(root, deps = {}, { sessionId = null } = {}) {
       state.downloadBuffer = collectedEntries;
       let beforeSeq = null;
       let hasMore = true;
+      let firstOldestSeq = null;
       const startTime = new Date();
 
       while (hasMore && !state.ended) {
@@ -517,7 +549,10 @@ export function mountLogs(root, deps = {}, { sessionId = null } = {}) {
           }),
         );
         if (state.ended || controller.signal.aborted) return;
-        if (beforeSeq !== null && res.oldestSeq !== null && res.oldestSeq >= beforeSeq) {
+        // The buffer start moved up during the collection: entries not yet read may be gone.
+        if (beforeSeq === null) {
+          firstOldestSeq = res.oldestSeq;
+        } else if (res.oldestSeq !== null && res.oldestSeq > firstOldestSeq) {
           state.gapNotice = true;
         }
 
@@ -656,12 +691,10 @@ export function mountLogs(root, deps = {}, { sessionId = null } = {}) {
       variant: 'outline',
       label: busy ? (state.initialLoading ? copyObj.loading : copyObj.refreshing) : copyObj.refresh,
       icon: 'refresh',
-      disabled: !state.validSession || state.levelError || state.inFlight || state.downloading,
+      disabled: !state.validSession || state.levelError || busy || state.downloading,
     });
     refreshBtn.id = 'logs-refresh';
-    refreshBtn.addEventListener('click', () => {
-      void fetchInitialLogs();
-    });
+    refreshBtn.addEventListener('click', onRefresh);
 
     acts.append(toggle, refreshBtn);
 
@@ -883,8 +916,7 @@ export function mountLogs(root, deps = {}, { sessionId = null } = {}) {
       });
       alertNode.classList.add('logs-session-error');
       main.append(alertNode);
-      root.append(navbar.navbar, main);
-      return { dispose };
+      return attach();
     }
 
     if (state.gapNotice) {
@@ -923,11 +955,10 @@ export function mountLogs(root, deps = {}, { sessionId = null } = {}) {
           variant: 'outline',
           label: copyObj.refresh,
           icon: 'refresh',
+          disabled: busy || state.downloading,
         }),
       });
-      failAlert.querySelector('button')?.addEventListener('click', () => {
-        void fetchInitialLogs();
-      });
+      failAlert.querySelector('button')?.addEventListener('click', onRefresh);
       main.append(failAlert);
     }
 
@@ -1145,18 +1176,22 @@ export function mountLogs(root, deps = {}, { sessionId = null } = {}) {
     main.append(listCard);
     for (const row of listCard.querySelectorAll('tbody tr')) row.setAttribute('role', 'row');
     for (const cell of listCard.querySelectorAll('td')) cell.setAttribute('role', 'cell');
-    root.append(navbar.navbar, main);
-    if (focusId) {
-      const next = document.getElementById(focusId);
-      next?.focus();
-      if (selection && next?.setSelectionRange) next.setSelectionRange(...selection);
-    } else if (focusDetail) {
-      document.getElementById(focusDetail)?.querySelector('.act button')?.focus();
-    } else if (focusHref !== null && focusHref !== undefined) {
-      [...root.querySelectorAll('a[href]')].find((link) => link.getAttribute('href') === focusHref)?.focus();
-    }
+    return attach();
 
-    return { dispose };
+    // Shows the built page and puts the focus back where it was.
+    function attach() {
+      root.append(navbar.navbar, main);
+      if (focusId) {
+        const next = document.getElementById(focusId);
+        next?.focus();
+        if (selection && next?.setSelectionRange) next.setSelectionRange(...selection);
+      } else if (focusDetail) {
+        document.getElementById(focusDetail)?.querySelector('.act button')?.focus();
+      } else if (focusHref !== null && focusHref !== undefined) {
+        [...root.querySelectorAll('a[href]')].find((link) => link.getAttribute('href') === focusHref)?.focus();
+      }
+      return { dispose };
+    }
   }
 
   function dispose() {

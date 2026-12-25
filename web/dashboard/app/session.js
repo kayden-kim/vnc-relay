@@ -45,6 +45,8 @@ export function mountSession(root, id, deps = {}) {
     terminateTimeoutMs: null,
     busy: false,
     outcome: null,
+    // A terminate ended without a completed answer and no detail read has succeeded since.
+    recheckDue: false,
     logoutBusy: false,
     ended: false,
   };
@@ -123,7 +125,8 @@ export function mountSession(root, id, deps = {}) {
       confirmLabel: t.terminateConfirm,
       cancelLabel: t.cancel,
       destructive: true,
-      returnFocus: terminate,
+      // A read that failed while the dialog was open leaves terminate disabled; focus then goes to refresh.
+      returnFocus: () => (terminate.disabled ? refresh : terminate),
       onConfirm: () => {
         queueMicrotask(() => page?.heading.focus());
         void terminateSessionNow();
@@ -171,8 +174,10 @@ export function mountSession(root, id, deps = {}) {
     return !state.ended && state.ready && !state.invalid && !state.gone && !state.busy;
   }
 
+  // A running read does not disable terminate: confirm names the session id itself and drops that read.
+  // After an unfinished terminate the state is read before another one can start (spec §5, DASH-013).
   function canTerminate() {
-    return canPoll() && !state.logoutBusy && !query.inFlight && !query.failed && query.data !== null;
+    return canPoll() && !state.logoutBusy && !state.recheckDue && !query.failed && query.data !== null;
   }
 
   function schedule() {
@@ -202,6 +207,7 @@ export function mountSession(root, id, deps = {}) {
       query.data = query.parse(body);
       query.failed = false;
       query.lastSuccessAt = Date.now();
+      state.recheckDue = false;
     } catch (error) {
       if (epoch !== state.epoch || run !== generation) {
         return;
@@ -330,7 +336,8 @@ export function mountSession(root, id, deps = {}) {
 
   // Runs after the confirm dialog. Duplicate starts are blocked. A completed terminate shows not-found and stops polling.
   async function terminateSessionNow() {
-    if (!canTerminate()) {
+    // A read that failed behind the open dialog must not swallow the confirmation: the server answers for the id.
+    if (!canPoll() || state.logoutBusy) {
       return;
     }
     const epoch = state.epoch;
@@ -370,6 +377,7 @@ export function mountSession(root, id, deps = {}) {
         state.outcome = 'unknown';
         break;
     }
+    state.recheckDue = true;
     renderAll();
     void runQuery(true);
   }

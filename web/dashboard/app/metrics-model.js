@@ -155,7 +155,7 @@ function parseHistoryPoint(raw) {
 // fit, including the interval or capacity of another window, becomes an 'invalid' failure.
 export function parseMetrics(body, period) {
   const data = object(body);
-  timestampMs(data.as_of);
+  const asOfMs = timestampMs(data.as_of);
   const resource = object(data.resource);
   const metrics = new Map();
   for (const raw of array(data.metrics)) {
@@ -182,7 +182,17 @@ export function parseMetrics(body, period) {
     version: typeof resource['service.version'] === 'string' ? resource['service.version'] : null,
     metrics,
     points,
+    asOfMs,
+    latestSeq: history.latest_seq,
   };
+}
+
+// Whether a poll answered by `parsed` comes from another relay process than `previous`: its newest seq is behind the
+// cursor `after`, or its process started after the previous response was made (metrics contract 1.3, 1.8).
+export function isNewProcess(previous, parsed, after) {
+  if (parsed.latestSeq === null || parsed.latestSeq < after) return true;
+  const uptimeSecs = metricValue(parsed.metrics, 'process.uptime');
+  return uptimeSecs !== null && parsed.asOfMs - uptimeSecs * 1000 > previous.asOfMs;
 }
 
 // Retained points after a successful response (dashboard.md 4.1). A request without history_after (`replace`) gets
@@ -431,7 +441,8 @@ export function buildCharts(points, period) {
     }
     const series = chart.series.map((build) => {
       const all = build(points);
-      const visible = all.filter((entry) => entry.atMs !== null && entry.atMs >= from);
+      // A wall clock that stepped back leaves older points ahead of the right edge.
+      const visible = all.filter((entry) => entry.atMs !== null && entry.atMs >= from && entry.atMs <= latestMs);
       const values = visible.filter((entry) => entry.value !== null).map((entry) => entry.value);
       const newest = all.length > 0 ? all[all.length - 1] : null;
       return {

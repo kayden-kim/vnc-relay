@@ -480,6 +480,7 @@ fn automatic_polls_under_one_second_keep_the_status_marks_in_browser() {
         ("operations", "dash-067-slow"),
         ("session", "dash-067"),
         ("logs", "dash-067"),
+        ("logs", "dash-067-refresh"),
     ] {
         for lang in LANGS {
             for width in [1280, 390] {
@@ -520,6 +521,12 @@ fn logs_searches_values_and_validates_scalar_length_in_browser() {
 #[test]
 fn logs_polls_incrementally_pauses_and_notices_gaps_in_browser() {
     check_localized_case("/tests/logs.html", "dash-057");
+}
+
+/// spec: dashboard.md:DASH-057 partial
+#[test]
+fn logs_drops_a_caught_up_restart_and_ends_a_poll_under_steady_events_in_browser() {
+    check_localized_case_at("/tests/logs.html", "dash-057-cursor", &[1280, 390]);
 }
 
 /// spec: dashboard.md:DASH-058 partial

@@ -545,6 +545,18 @@ const dayTotals = { attempts: 4321, rejected: 0, aborted: 0, sessions: 0 };
 const byWindow = (call) => okBody(call, windowOf(call) === '24h' ? { totals: dayTotals } : {});
 
 async function case087() {
+  // Two selections during one poll, ending on the first period, still ask once as a user action.
+  const slow = deferred();
+  const twice = mount(fakeApi((call, n) => (n === 2 ? slow.promise : byWindow(call)), { pollSecs: 1 }));
+  await waitFor(settled);
+  await waitFor(() => twice.api.calls.length === 2, 3000);
+  choosePeriod('24h');
+  choosePeriod('1h');
+  slow.resolve(byWindow(twice.api.calls[1]));
+  await waitFor(() => twice.api.calls.length === 3 && settled(), 500);
+  check('087 twice: one user query follows the dropped poll',
+    twice.api.calls.length === 3 && !isPoll(twice.api.calls[2]) && windowOf(twice.api.calls[2]) === '1h');
+
   const gate = deferred();
   const m = mount(fakeApi((call, n) => (n === 2 ? gate.promise : byWindow(call))));
   await waitFor(settled);
@@ -869,7 +881,30 @@ async function case089() {
   check('089 during a poll: the row shows the new state', denyButtonOf(IP)?.dataset.denyAction === 'unblock');
 }
 
+// The file holds an entry the relay has not applied yet: a whole-list PATCH would drop it.
+async function pendingDenyList() {
+  const IP = '203.0.113.9';
+  for (const [action, running] of [['block', ['192.0.2.99']], ['unblock', [IP]]]) {
+    for (const [keys, patches] of [[[DENY], 0], [['limits.waiting'], 1]]) {
+      const store = denyServer(running);
+      store.onGet = () => {
+        const read = configBody(store);
+        read.file = { state: 'pending', config_keys: keys, diagnostics: [] };
+        return ok(read);
+      };
+      const m = mount(store.api());
+      await waitFor(settled);
+      await openAndConfirm(IP);
+      await waitFor(() => resultNode() !== null && !dialogOpen());
+      const sent = m.api.configCalls.filter((call) => call.method === 'PATCH').length;
+      check(`090 ${action} with ${keys[0]} pending: ${patches} PATCH`, sent === patches);
+      if (patches === 0) resultIs(`090 ${action} pending deny list`, t.denyFileState, 'warning');
+    }
+  }
+}
+
 async function case090() {
+  await pendingDenyList();
   const IP = '203.0.113.9';
 
   // (a) A single entry: unblock removes the row's entries from the current list.

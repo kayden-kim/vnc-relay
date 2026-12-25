@@ -83,6 +83,8 @@ export function mountSources(root, deps = {}) {
     lastSuccessAt: null,
     // The period the select names. It starts at the last hour on every entry (dashboard.md 4.1).
     selected: '1h',
+    // Counts period selections, so a read that started before one is dropped even when the same period is chosen again.
+    selection: 0,
     // Counts successful responses, so the body rebuilds only when there is new data.
     dataVersion: 0,
     refocusRefresh: false,
@@ -152,7 +154,7 @@ export function mountSources(root, deps = {}) {
 
   // One sources request for the chosen period. Entry, refresh, and a period change (`manual`) send no X-Relay-Poll;
   // an automatic poll sends X-Relay-Poll: 1. Every success replaces all values, since the response is not
-  // incremental. Requests never overlap. A request that ends after the period changed is dropped and the chosen
+  // incremental. Requests never overlap. A request that ends after a period selection is dropped and the chosen
   // period is asked for at once (dashboard.md 4.1).
   async function load(manual) {
     if (state.ended || state.inFlight) return;
@@ -160,6 +162,7 @@ export function mountSources(root, deps = {}) {
     const forDeny = manual && state.deny.requerying && !state.deny.pendingRequery;
     const epoch = ++state.epoch;
     const period = state.selected;
+    const { selection } = state;
     beginQuery(state, manual, renderIfLive);
     update();
     try {
@@ -173,7 +176,7 @@ export function mountSources(root, deps = {}) {
       const path = `${SOURCES_PATH}?window=${period}`;
       const parsed = parseSources(await getQuery(request, path, { poll: !manual, timeoutMs: state.timeoutMs }), period);
       if (epoch !== state.epoch || state.ended) return;
-      if (period !== state.selected) {
+      if (selection !== state.selection) {
         endQuery(state);
         void load(true);
         return;
@@ -195,7 +198,7 @@ export function mountSources(root, deps = {}) {
         leave(LOGIN_URL);
         return;
       }
-      if (period !== state.selected) {
+      if (selection !== state.selection) {
         void load(true);
         return;
       }
@@ -233,6 +236,7 @@ export function mountSources(root, deps = {}) {
   function onPeriodChange(next) {
     if (state.ended || next === state.selected) return;
     state.selected = next;
+    state.selection += 1;
     state.refocusRefresh = false;
     if (state.inFlight) {
       if (showBusy(state)) update();

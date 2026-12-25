@@ -8,8 +8,10 @@ import { mountSettings } from './settings.js';
 import { mountLogs } from './logs.js';
 import { mountMetrics } from './metrics.js';
 import { mountSources } from './sources.js';
+import { isSigningOut } from './shell.js';
 
-const SESSION_HASH = /^#\/sessions\/([^/]+)$/;
+// The whole suffix is the id, so an empty id or one with a slash shows the invalid-id notice.
+const SESSION_HASH = /^#\/sessions\/(.*)$/;
 
 // Route of a hash. The id is decoded. When decoding fails the raw text is kept, and the id check then rejects it.
 export function routeOf(hash) {
@@ -62,6 +64,8 @@ export function mountRouter(root, deps = {}) {
   const screenDeps = { ...deps, navigate };
 
   function show() {
+    // A screen mounted during sign-out would read with the dying session and replace the sign-out outcome.
+    if (isSigningOut()) return;
     current?.dispose();
     current = null;
     root.replaceChildren();
@@ -83,10 +87,18 @@ export function mountRouter(root, deps = {}) {
     }
   }
 
+  // A link to `/` from a hash route loads a new document, which would drop the pending sign-out.
+  function holdLinks(event) {
+    const link = event.target.closest('a[href]');
+    if (link && link.target !== '_blank' && isSigningOut()) event.preventDefault();
+  }
+
+  root.addEventListener('click', holdLinks);
   globalThis.addEventListener('hashchange', show);
   show();
   return {
     dispose() {
+      root.removeEventListener('click', holdLinks);
       globalThis.removeEventListener('hashchange', show);
       current?.dispose();
       current = null;

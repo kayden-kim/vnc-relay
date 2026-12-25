@@ -44,7 +44,10 @@ export async function changeDenyList(request, { csrfToken, timeoutMs, action, ad
   if (!item || !Array.isArray(item.value) || !item.value.every((entry) => typeof entry === 'string')) {
     return notice('denyConfigReadFailed', 'destructive');
   }
-  if (!canEdit(config) || !item.editable) return notice('denyFileState', 'warning');
+  // `items` holds the running list. While the file's list differs from it, a whole-list PATCH would drop the file's entries.
+  if (!canEdit(config) || !item.editable || config.file.config_keys.includes(DENY_KEY)) {
+    return notice('denyFileState', 'warning');
+  }
 
   const next = action === 'block' ? listForBlock(item.value, address) : listForUnblock(item.value, entries);
   if (next === null) return action === 'block' ? { kind: 'done' } : { kind: 'nothing' };

@@ -170,7 +170,8 @@ export function mountSettings(root, deps = {}, { edit = false, applied = null } 
     input.dataset.configKey = item.key;
     if (boolean) input.checked = state.inputs.get(item.key);
     else input.value = state.inputs.get(item.key);
-    input.disabled = state.saving || state.notice === 'settingsUnknown';
+    // A reload replaces every input, so nothing is accepted while it runs.
+    input.disabled = state.loading || state.saving || state.notice === 'settingsUnknown';
     if (input.tagName === 'TEXTAREA') {
       input.classList.add('config-list-input');
       input.rows = 3;

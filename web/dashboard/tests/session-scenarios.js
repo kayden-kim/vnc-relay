@@ -285,6 +285,31 @@ async function caseDash009() {
   check('DASH-009: focus returns to terminate without a focused opener', document.activeElement === terminateOf(root));
   check('DASH-009: cancel without a focused opener sends no request', api.count(TERMINATE) === 0);
   checkLayout('DASH-009');
+  await pollBehindDialog('cancel');
+}
+
+// An automatic poll that starts behind the open dialog and does not answer swallows neither cancel nor confirm.
+async function pollBehindDialog(action) {
+  const api = fakeApi({
+    'GET /api/v1/session': () => session(1),
+    [DETAIL]: (n) => (n === 1 ? ok({ as_of: AS_OF, session: activeSession() }) : new Promise(() => {})),
+  });
+  const { root, handle } = mount(api);
+  await waitFor(() => enabled(root));
+  terminateOf(root).focus();
+  terminateOf(root).click();
+  await waitFor(() => api.count(DETAIL) === 2);
+  check(`DASH-009 poll behind the dialog (${action}): the dialog stays open`, dialogOf(root)?.open === true);
+  (action === 'cancel' ? cancelOf(root) : confirmOf(root)).click();
+  if (action === 'cancel') {
+    check('DASH-009 poll behind the dialog: focus returns to terminate', document.activeElement === terminateOf(root));
+    check('DASH-009 poll behind the dialog: no terminate', api.count(TERMINATE) === 0);
+  } else {
+    await waitFor(() => noticeOf(root) === t.notFound, 1000);
+    check('DASH-010 poll behind the dialog: confirm sends terminate once', api.count(TERMINATE) === 1);
+    check('DASH-010 poll behind the dialog: the outcome shows', noticeOf(root) === t.notFound);
+  }
+  handle.dispose();
 }
 
 // DASH-010: the action is blocked while terminate runs. A completed terminate shows not-found and sends no second terminate.
@@ -306,6 +331,7 @@ async function caseDash010() {
   check('DASH-010: no detail read after completion', api.count(DETAIL) === 1);
   check('DASH-010: back link remains', backOf(root) !== null);
   checkLayout('DASH-010');
+  await pollBehindDialog('confirm');
 }
 
 // DASH-007: a session gone before the detail read, or gone during a refresh, shows not-found, keeps terminate off, and keeps the list link.
@@ -414,16 +440,23 @@ async function rejectedNotice() {
 
 // DASH-013: an unknown terminate result is not resent. A state read follows.
 async function caseDash013() {
+  let answer;
   const api = fakeApi({
     [TERMINATE]: () => {
       throw new TypeError('connection lost');
     },
+    [DETAIL]: (n) => (n === 2
+      ? new Promise((resolve) => { answer = () => resolve(ok({ as_of: AS_OF, session: activeSession() })); })
+      : ok({ as_of: AS_OF, session: activeSession() })),
   });
   const { root } = mount(api);
   await waitFor(() => enabled(root));
   terminateOf(root).click();
   confirmOf(root).click();
-  await waitFor(() => api.count(DETAIL) === 2 && enabled(root));
+  await waitFor(() => api.count(DETAIL) === 2 && answer !== undefined);
+  check('DASH-013: terminate unavailable until the state read answers', !enabled(root));
+  answer();
+  await waitFor(() => enabled(root));
   await wait(200);
   check('DASH-013: unknown shows the unknown notice', noticeOf(root) === t.terminateUnknown);
   check('DASH-013: unknown offers the re-check action', labelOf(noticeActionOf(root)) === t.recheck);
