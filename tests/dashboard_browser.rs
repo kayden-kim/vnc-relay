@@ -917,6 +917,7 @@ fn run_chromium(
             "--disable-gpu",
             "--no-first-run",
             "--no-default-browser-check",
+            browser_port::KEEP_LOCAL_PORTS,
         ])
         .arg(format!("--user-data-dir={}", dir.join("profile").display()))
         .arg(format!("--window-size={width},900"))

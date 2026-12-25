@@ -50,8 +50,10 @@ impl Fixture {
                 .port();
         }
         let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/relay.toml");
+        // Git for Windows can check the example out with CRLF.
         let mut text = fs::read_to_string(example)
-            .unwrap_or_else(|e| panic!("read distribution example: {e}"));
+            .unwrap_or_else(|e| panic!("read distribution example: {e}"))
+            .replace("\r\n", "\n");
         // Only listener ports change; account and log paths remain relative.
         for (original, port) in [5901, 5500, 18080, 18081].into_iter().zip(ports) {
             let old = format!("127.0.0.1:{original}\"");

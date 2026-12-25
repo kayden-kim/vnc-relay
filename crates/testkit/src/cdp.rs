@@ -138,6 +138,7 @@ impl Browser {
                     "--remote-debugging-address=127.0.0.1",
                     "--remote-debugging-port=0",
                     "--window-size=1280,900",
+                    crate::browser_port::KEEP_LOCAL_PORTS,
                 ])
                 .arg(format!("--user-data-dir={}", dir.display()))
                 .arg(format!(

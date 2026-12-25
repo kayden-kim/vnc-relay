@@ -2426,7 +2426,11 @@ mod tests {
             .settings
             .change(|settings| settings.relay.deny = deny_fixture_peer());
         harness.runtime.close_denied(harness.clock.as_ref());
-        let _ = task.await.expect("task");
+        // A session that keeps running would wait here forever.
+        let _ = tokio::time::timeout(Duration::from_secs(60), task)
+            .await
+            .expect("the denied session closes")
+            .expect("task");
         let snapshot = harness.snapshot();
         assert!(snapshot.active.is_empty());
         assert_eq!(snapshot.recent_closed[0].close_cause, CloseCause::IpDenied);

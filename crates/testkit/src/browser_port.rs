@@ -1,7 +1,6 @@
-//! Loopback ports that a headless browser may load. Chromium refuses some
-//! ports with `net::ERR_UNSAFE_PORT`. A Windows dynamic port range that starts
-//! at 1024 can give such a port to `127.0.0.1:0`. No scenario markers belong in
-//! this module.
+//! Loopback connections of a headless browser. Chromium refuses some ports with
+//! `net::ERR_UNSAFE_PORT`. A Windows dynamic port range that starts at 1024 can
+//! give such a port to `127.0.0.1:0`. No scenario markers belong in this module.
 
 use std::net::TcpListener;
 
@@ -13,6 +12,12 @@ const BLOCKED: &[u16] = &[
     995, 1719, 1720, 1723, 2049, 3659, 4045, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669,
     6697, 10080,
 ];
+
+/// Every Chromium that the tests start needs this argument. On Windows 11 22H2
+/// and Server 2025, Chromium picks random local ports. When one is still in
+/// TIME_WAIT, the request fails with `net::ERR_NO_BUFFER_SPACE` and the page
+/// under test stops (<https://issues.chromium.org/issues/572515601>).
+pub const KEEP_LOCAL_PORTS: &str = "--disable-features=TcpPortRandomizationWin";
 
 /// Binds `127.0.0.1` on a port that the operating system chooses and the
 /// browser does not block. Rejected listeners stay bound until the return, so
