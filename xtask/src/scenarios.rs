@@ -85,6 +85,8 @@ fn load_specs(root: &Path, problems: &mut Vec<Problem>) -> Result<Vec<Spec>, Err
 struct LinkedTest {
     /// `<file>` and `<module path>::<fn>` for the report.
     file: String,
+    /// The source file itself, to check that the target was compiled from it.
+    path: PathBuf,
     name: String,
     key: TestKey,
     markers: Vec<Marker>,
@@ -129,6 +131,7 @@ fn collect_marked_tests(
                         .join("::");
                     linked.push(LinkedTest {
                         file: file.clone(),
+                        path: path.clone(),
                         key: (target.clone(), name.clone()),
                         name,
                         markers: test.markers,
@@ -211,7 +214,7 @@ fn link(
                         .push(TestEntry {
                             file: test.file.clone(),
                             name: test.name.clone(),
-                            outcome: run.outcomes.get(&test.key).copied(),
+                            outcome: run.outcome(&test.key, &test.path),
                             partial: marker.partial,
                         });
                 }
@@ -277,6 +280,41 @@ mod tests {
                 .collect(),
             dependencies: Vec::new(),
         }
+    }
+
+    #[test]
+    fn marker_in_a_file_the_target_was_not_compiled_from_gets_no_result() {
+        let target = PathBuf::from("/w/tests/multi/main.rs");
+        let key: TestKey = (target.clone(), "cases::check".to_owned());
+        let linked = |file: &str, id: &str| LinkedTest {
+            file: file.to_owned(),
+            path: PathBuf::from(file),
+            name: "cases::check".to_owned(),
+            key: key.clone(),
+            markers: vec![Marker {
+                line: 1,
+                spec: "a.md".to_owned(),
+                id: id.to_owned(),
+                partial: false,
+            }],
+        };
+        // `cases.rs` stayed on disk after `cases` became an inline module of main.rs.
+        let tests = [
+            linked("/w/tests/multi/cases.rs", "A-001"),
+            linked("/w/tests/multi/main.rs", "A-002"),
+        ];
+        let run = TestRun {
+            outcomes: [(key.clone(), test_run::Outcome::Passed)].into(),
+            sources: [(target.clone(), [target].into())].into(),
+            success: true,
+        };
+        let specs = [Spec {
+            path: "a.md".to_owned(),
+            scenarios: vec!["A-001".to_owned(), "A-002".to_owned()],
+        }];
+        let rows = link(&specs, &tests, &run, &mut Vec::new());
+        let statuses: Vec<Status> = rows.iter().map(|row| row.status).collect();
+        assert_eq!(statuses, [Status::NotRun, Status::Passed]);
     }
 
     #[test]

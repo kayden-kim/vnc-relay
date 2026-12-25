@@ -224,7 +224,7 @@ Linux 전용 `tests/relay_dead_peer_linux.rs`는 사용자·네트워크 네임�
 `git`, `just`, `uv`가 필요하다. `uv`는 Python 3.11 이상과 스크립트에 지정한 패키지를 사용한다. 처음 실행할 때 필요한 런타임이나 패키지를 내려받을 수 있다.
 Windows에서는 `just 1.59.0`, `uv 0.12.2`로 확인했다.
 
-저장소 루트에서 `just docs-check`를 실행한다. 이 명령은 Git이 관리하거나 무시하지 않는 Markdown의 로컬 링크·이미지 경로·제목 앵커와 `docs/`의 유형별 목록을 검사한다. PRD 요구사항 표의 `관련 스펙 시나리오`와 스펙 수용 테스트 표의 `요구사항 ID`가 양쪽에서 맞는지도 검사한다([요구사항과 시나리오 연결](../AGENTS.md#요구사항과-시나리오-연결)). 문서를 수정하지 않는다.
+저장소 루트에서 `just docs-check`를 실행한다. 이 명령은 Git이 관리하거나 무시하지 않는 Markdown의 로컬 링크·이미지 경로·제목 앵커와 `docs/`의 유형별 목록을 검사한다. PRD 요구사항 표의 `관련 스펙 시나리오`와 스펙 수용 테스트 표의 `요구사항 ID`가 양쪽에서 맞는지도 검사한다([요구사항과 시나리오 연결](../AGENTS.md#요구사항과-시나리오-연결)). 문서를 수정하지 않는다. `scripts/docs_check.py`나 `scripts/design_check.py`를 바꾸면 `uv run --script scripts/test_docs_checks.py`도 실행한다.
 
 디자인 문서·시안·화면 스펙의 선택 표를 바꾸면 `just design-catalog`로 `docs/design/catalog/`를 다시 만든 뒤 `just design-check`를 실행한다. `design-check`는 `docs-check`를 먼저 실행하므로 따로 반복하지 않는다. 이어 디자인 선택·시안 채택 범위(`design-check:` 줄)와 카탈로그·원본 일치(`design-catalog:` 줄)를 대조하고 [제품 CSS](#332-화면-구현-검사)를 검사한다. 검사 통과는 디자인 채택이 아니다. 채택은 [디자인 목록](../design/README.md)의 기록을 따른다.
 

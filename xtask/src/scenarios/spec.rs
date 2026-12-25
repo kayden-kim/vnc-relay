@@ -13,16 +13,41 @@ pub fn parse(text: &str) -> (Vec<String>, Vec<String>) {
     let mut problems = Vec::new();
     let mut found_section = false;
     let mut in_section = false;
+    // The opening fence of the code block the line is in.
+    let mut fence: Option<(char, usize)> = None;
     for (index, line) in text.lines().enumerate() {
-        if line.starts_with("## ") {
-            in_section = line.contains("수용 테스트");
+        // Markdown allows up to three spaces before a block; four make it code.
+        let block = line.trim_start_matches(' ');
+        if line.len() - block.len() > 3 {
+            continue;
+        }
+        let marker = block.chars().next().filter(|c| matches!(c, '`' | '~'));
+        let run = marker.map_or(0, |c| block.len() - block.trim_start_matches(c).len());
+        if let Some((open, length)) = fence {
+            if marker == Some(open) && run >= length && block[run..].trim().is_empty() {
+                fence = None;
+            }
+            continue;
+        }
+        if run >= 3 {
+            fence = marker.map(|c| (c, run));
+            continue;
+        }
+        if block.starts_with("## ") {
+            in_section = block.contains("수용 테스트");
             found_section |= in_section;
             continue;
         }
-        if !in_section || !line.starts_with('|') {
+        if !in_section || !block.contains('|') {
             continue;
         }
-        let Some(first) = line.split('|').nth(1).map(str::trim) else {
+        // The leading `|` of a table row is optional.
+        let cells = block.strip_prefix('|').unwrap_or(block);
+        let Some(first) = cells
+            .split('|')
+            .next()
+            .map(|cell| cell.trim().trim_matches('`'))
+        else {
             continue;
         };
         if !is_scenario_id(first) {
@@ -77,6 +102,24 @@ mod tests {
 ";
         let (ids, problems) = parse(text);
         assert_eq!(ids, ["RLY-001", "RLY-002", "RLY-003"]);
+        assert!(problems.is_empty());
+    }
+
+    #[test]
+    fn reads_indented_rows_and_skips_code_examples() {
+        let text = "\
+## 7. 수용 테스트
+   | RLY-001 | 들여쓴 행 |
+RLY-002 | 앞 세로줄 없는 행 |
+    | RLY-003 | 네 칸은 코드다 |
+````markdown
+```
+| RLY-004 | 예시 |
+````
+| RLY-005 | 예시 뒤 |
+";
+        let (ids, problems) = parse(text);
+        assert_eq!(ids, ["RLY-001", "RLY-002", "RLY-005"]);
         assert!(problems.is_empty());
     }
 

@@ -182,7 +182,8 @@ class Scenes(HTMLParser):
     def _enter(self, tag, scene):
         ancestors = list(self._stack)
         start = self.get_starttag_text()
-        if tag == "link":
+        if tag == "link" or tag in PRESENTATION:
+            # Attributes such as `media` decide whether shared CSS and scripts apply.
             self._style.update(start.encode() + b"\0")
         if not scene:
             self._shell(start)
@@ -620,10 +621,9 @@ def check_index(root, design, status, base, owners, mockups, history, error, not
             covered[target].update(matched)
         registered.add(target)
     for path, parser in mockups.items():
-        missing = {frame[:2] for frame in parser.frames}
-        missing.difference_update(frame[:2] for frame in covered[path])
-        for screen, state in missing:
-            error(index, 1, f"목록에 없는 시안 장면: {path.relative_to(design.parent).as_posix()} {screen} / {state}")
+        for frame in parser.frames.keys() - covered[path]:
+            scene = " / ".join(part for part in frame if part)
+            error(index, 1, f"목록에 없는 시안 장면: {path.relative_to(design.parent).as_posix()} {scene}")
     for path in (set(mockups) | {design}) - registered:
         error(index, 1, f"디자인 목록에 등록해야 합니다: {path.name}")
 

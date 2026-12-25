@@ -77,6 +77,21 @@ class StyleTests(Project):
         self.assertIn("!important", errors[2])
         self.assertIn(".ui-button → &:focus", errors[3])
 
+    def test_element_selectors_that_outrank_a_shared_class_are_overrides(self):
+        self.config["protected"].append("button")
+        for css in (".page-actions button { display: none }", "#main > button { display: none }",
+                    ".a button:hover, .b { display: none }", ".a { button { display: none } }",
+                    ".a :is(input, button) { display: none }", "button[disabled] { display: none }"):
+            with self.subTest(css=css):
+                errors = self.violations(css)
+                self.assertEqual(len(errors), 1, errors)
+                self.assertIn("공통 스타일 덮어쓰기", errors[0])
+        # A lone element selector loses to `.button`; other elements and own classes stay free.
+        self.assertEqual(self.violations('''button { display: none } div button { display: none }
+            .a input:focus { display: none } .a .icon-button { display: none }
+            .a button.own { display: none } .a :not(button) { display: none }
+            :where(.a) button { display: none } .a button span { display: none }'''), [])
+
     def test_exception_does_not_cover_new_values_duplicates_or_another_scope(self):
         design = self.root / "docs/design/DESIGN.md"
         design.parent.mkdir(parents=True)

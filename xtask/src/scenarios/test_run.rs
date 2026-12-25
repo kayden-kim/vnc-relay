@@ -1,6 +1,6 @@
 //! Runs `cargo test --workspace` and records the outcome of each test.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -25,6 +25,10 @@ pub type TestKey = (PathBuf, String);
 
 pub struct TestRun {
     pub outcomes: HashMap<TestKey, Outcome>,
+    /// Source files each test target was compiled from, keyed by its root
+    /// source file (rustc dep-info). A file left out of the module tree or
+    /// removed by `#[cfg]` is not in the set.
+    pub sources: HashMap<PathBuf, HashSet<PathBuf>>,
     /// Exit status of `cargo test`. False when any test failed, including
     /// tests without markers.
     pub success: bool,
@@ -40,6 +44,7 @@ pub fn run(
     env: &[(OsString, OsString)],
 ) -> Result<TestRun, Error> {
     let (executables, programs) = build(workspace, env)?;
+    let sources = compiled_sources(&workspace.root, &executables, &programs)?;
     let total = list_counts(&programs, env);
     let (reader, writer) = std::io::pipe()?;
     let mut command = cargo::command();
@@ -82,8 +87,60 @@ pub fn run(
     let exit = child.wait()?;
     Ok(TestRun {
         outcomes: parser.outcomes,
+        sources,
         success: exit.success(),
     })
+}
+
+impl TestRun {
+    /// The outcome of the test `key` that is written in `file`. `None` when the
+    /// target was not compiled from `file`: a test of the same name elsewhere
+    /// must not be counted for it.
+    pub fn outcome(&self, key: &TestKey, file: &Path) -> Option<Outcome> {
+        self.sources.get(&key.0)?.contains(file).then_some(())?;
+        self.outcomes.get(key).copied()
+    }
+}
+
+/// Reads the dep-info file that rustc writes next to each test executable.
+fn compiled_sources(
+    root: &Path,
+    executables: &HashMap<String, PathBuf>,
+    programs: &[PathBuf],
+) -> Result<HashMap<PathBuf, HashSet<PathBuf>>, Error> {
+    let mut sources: HashMap<PathBuf, HashSet<PathBuf>> = HashMap::new();
+    for program in programs {
+        let Some(target) = program
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .and_then(|stem| executables.get(stem))
+        else {
+            continue;
+        };
+        let path = program.with_extension("d");
+        let text = std::fs::read_to_string(&path)
+            .map_err(|error| Error::new(format!("{}: {error}", path.display())))?;
+        sources
+            .entry(target.clone())
+            .or_default()
+            .extend(dep_info_files(&text).map(|file| root.join(file)));
+    }
+    Ok(sources)
+}
+
+/// The prerequisites of the first rule of a Makefile-style dep-info file.
+/// A space inside a path is written as `\ `.
+fn dep_info_files(text: &str) -> impl Iterator<Item = String> {
+    let prerequisites = text
+        .lines()
+        .find_map(|line| line.split_once(": "))
+        .map_or("", |(_, files)| files);
+    prerequisites
+        .replace("\\ ", "\0")
+        .split_ascii_whitespace()
+        .map(|file| file.replace('\0', " "))
+        .collect::<Vec<_>>()
+        .into_iter()
 }
 
 /// Builds every test target. Returns the executable file stems (`name-hash`)
@@ -240,6 +297,15 @@ fn parse_test_line(rest: &str) -> Option<(&str, Outcome)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dep_info_lists_the_files_of_the_first_rule_with_escaped_spaces() {
+        let text = "D:\\w\\deps\\a-1.d: tests\\a.rs my\\ dir\\b.rs\n\ntests\\a.rs:\n";
+        assert_eq!(
+            dep_info_files(text).collect::<Vec<_>>(),
+            ["tests\\a.rs", "my dir\\b.rs"]
+        );
+    }
 
     #[test]
     fn records_outcomes_per_test_target() {

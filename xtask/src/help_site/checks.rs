@@ -239,15 +239,20 @@ pub fn check_references(
                     tag.attribute("src").unwrap_or("")
                 ));
             }
-            let Some(url) = URL_ATTRIBUTES
+            let url = URL_ATTRIBUTES
                 .iter()
                 .find(|(name, _)| *name == tag.name)
-                .and_then(|(_, attribute)| tag.attribute(attribute))
-            else {
-                continue;
-            };
-            if let Some(problem) = check_url(inventory, repository_has, path, tag, url) {
-                problems.push(format!("{path}: {problem}"));
+                .and_then(|(_, attribute)| tag.attribute(attribute));
+            // A browser may load any candidate of `srcset` instead of `src`.
+            let candidates = tag
+                .attribute("srcset")
+                .filter(|_| matches!(tag.name.as_str(), "img" | "source"))
+                .map(srcset_urls)
+                .unwrap_or_default();
+            for url in url.into_iter().chain(candidates) {
+                if let Some(problem) = check_url(inventory, repository_has, path, tag, url) {
+                    problems.push(format!("{path}: {problem}"));
+                }
             }
         }
     }
@@ -256,6 +261,29 @@ pub fn check_references(
             if let Some(problem) = check_style_url(inventory, path, &url) {
                 problems.push(format!("{path}: {problem}"));
             }
+        }
+    }
+}
+
+/// The URL of each image candidate of a `srcset` value, as HTML splits it: a
+/// URL ends at white space (it may hold commas), and descriptors end at a comma.
+fn srcset_urls(value: &str) -> Vec<&str> {
+    let mut urls = Vec::new();
+    let mut rest = value;
+    loop {
+        rest = rest.trim_start_matches(|c: char| c.is_ascii_whitespace() || c == ',');
+        if rest.is_empty() {
+            return urls;
+        }
+        let end = rest
+            .find(|c: char| c.is_ascii_whitespace())
+            .unwrap_or(rest.len());
+        let (url, after) = rest.split_at(end);
+        rest = after;
+        let trimmed = url.trim_end_matches(',');
+        urls.push(trimmed);
+        if trimmed.len() == url.len() {
+            rest = rest.find(',').map_or("", |comma| &rest[comma..]);
         }
     }
 }
@@ -509,6 +537,30 @@ mod tests {
                 "ko/index.html: 사이트 밖을 가리킨다: /other/",
                 "ko/index.html: 그림의 대체 텍스트가 비어 있다: images/none.png",
                 "ko/index.html: 그림 파일이 없다: images/none.png",
+            ]
+        );
+    }
+
+    #[test]
+    fn every_srcset_candidate_must_exist() {
+        let inventory = site(
+            &[(
+                "ko/index.html",
+                concat!(
+                    "<img src=\"a.png\" alt=\"x\" srcset=\"a.png 1x, missing-2x.png 2x\">",
+                    "<picture><source srcset=\"a.png, gone.png 640w\"></picture>",
+                    "<img src=\"a.png\" alt=\"x\" srcset=\"data:image/png;base64,AA== 1x,a.png 2x\">"
+                ),
+            )],
+            &["ko/a.png"],
+        );
+        assert_eq!(
+            problems(&inventory),
+            [
+                "ko/index.html: 그림 파일이 없다: missing-2x.png",
+                "ko/index.html: 링크 대상이 없다: gone.png",
+                // The same rule as `src`; the comma inside the URL does not split it.
+                "ko/index.html: 허용하지 않는 주소 형식: data:image/png;base64,AA==",
             ]
         );
     }

@@ -53,6 +53,9 @@ def parse(path):
 def anchors(path):
     headings, next_suffix = set(), {}
     custom = CustomAnchors()
+    if path.suffix.lower() == ".html":
+        custom.feed(path.read_text(encoding="utf-8-sig"))
+        return custom.names
     tokens = parse(path)
     for index, token in enumerate(tokens):
         if token.type == "heading_open":
@@ -107,9 +110,10 @@ def check_links(root, source, error):
             target, fragment = link
             if not target.is_relative_to(root) or not target.exists():
                 error(source, line, f"로컬 링크 대상을 찾을 수 없습니다: {unquote(url)}")
-            elif fragment and target.suffix.lower() == ".md" and target.is_file():
+            elif fragment and (suffix := target.suffix.lower()) in {".md", ".html"} and target.is_file():
                 if fragment not in anchors(target):
-                    error(source, line, f"Markdown 앵커를 찾을 수 없습니다: {unquote(url)}")
+                    kind = "Markdown" if suffix == ".md" else "HTML"
+                    error(source, line, f"{kind} 앵커를 찾을 수 없습니다: {unquote(url)}")
 
 
 def is_project_doc(path):

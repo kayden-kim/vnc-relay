@@ -42,7 +42,6 @@ impl Target {
 
 pub struct Dependency {
     pub name: String,
-    pub req: String,
     /// `normal`, `dev`, or `build`.
     pub kind: String,
 }
@@ -97,7 +96,6 @@ fn package(value: &Value) -> Result<Package, Error> {
         .map(|dependency| {
             Ok(Dependency {
                 name: text(dependency, "name")?.to_owned(),
-                req: text(dependency, "req")?.to_owned(),
                 kind: dependency["kind"].as_str().unwrap_or("normal").to_owned(),
             })
         })

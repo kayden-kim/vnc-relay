@@ -2,7 +2,13 @@
 # requires-python = ">=3.11"
 # dependencies = ["markdown-it-py==4.0.0", "mdurl==0.1.2", "tinycss2==1.5.1"]
 # ///
-"""Check dashboard and help CSS. Rust/CDP tests cover rendered controls."""
+"""Check dashboard and help CSS. Rust/CDP tests cover rendered controls.
+
+A screen rule overrides a shared component when its selector names a protected class, or when it
+ends in a `button` or `dialog` element without its own class or id and outranks a lone class
+(for example `.actions button`). Other elements, `[type=...]` or `*` subjects without the element
+name, `&` nesting on a bare element, and what a selector matches in the rendered page are not checked.
+"""
 
 from collections import Counter
 from contextlib import closing
@@ -23,6 +29,8 @@ from docs_check import rows
 
 SPACING = re.compile(r"(?:(?:margin|padding)(?:-(?:top|bottom|left|right|(?:block|inline)(?:-start|-end)?))?|(?:row-|column-)?gap)")
 COLORS = re.compile(r"(?:.*-color|color|background(?:-image)?|border(?:-\w+)*|outline|(?:box|text)-shadow|fill|stroke)")
+# Elements that only a shared component renders. Screens own plain inputs, selects and links.
+SHARED_ELEMENTS = frozenset({"button", "dialog"})
 
 
 def literal(tokens, spacing):
@@ -60,7 +68,52 @@ def uses_shared_class(tokens, protected):
     return False
 
 
-def declarations(nodes, protected, parents=(), shared=False):
+def compounds(prelude):
+    """Yield each selector of a list as its compound selectors, split at the combinators."""
+    parts, part = [], []
+    for token in (*prelude, None):
+        end = token is None or token == ","
+        if end or token.type == "whitespace" or token in (">", "+", "~"):
+            if part:
+                parts.append(part)
+                part = []
+            if end and parts:
+                yield parts
+                parts = []
+        elif token.type != "comment":
+            part.append(token)
+
+
+def outranks_element(compound):
+    """True when the compound adds class-level or id specificity."""
+    previous = None
+    for i, token in enumerate(compound):
+        if token.type in ("hash", "[] block") or token == ".":
+            return True
+        if previous == ":" and (i < 2 or compound[i - 2] != ":"):
+            if token.type == "ident":
+                return True
+            if token.type == "function" and token.lower_name != "where":
+                if token.lower_name not in ("is", "not", "has"):
+                    return True
+                if any(outranks_element(part) for parts in compounds(token.arguments) for part in parts):
+                    return True
+        previous = token
+    return False
+
+
+def shared_element(compound, elements):
+    """True when the subject compound is a shared element with no class or id of its own."""
+    if any(token == "." or token.type == "hash" for token in compound):
+        return False
+    if compound[0].type == "ident" and compound[0].lower_value in elements:
+        return True
+    return any(token.type == "function" and token.lower_name in ("is", "where")
+               and any(shared_element(parts[-1], elements) for parts in compounds(token.arguments))
+               for token in compound)
+
+
+def declarations(nodes, protected, parents=(), shared=False, outranked=False):
     for node in nodes:
         if node.type == "error":
             raise ValueError(f"CSS {node.source_line}행: {node.message}")
@@ -79,8 +132,15 @@ def declarations(nodes, protected, parents=(), shared=False):
             prefix = f"@{node.at_keyword}" if node.type == "at-rule" else ""
             selector = (prefix + tinycss2.serialize(node.prelude)).strip()
             nested = tinycss2.parse_blocks_contents(node.content, skip_whitespace=True, skip_comments=True)
-            yield from declarations(nested, protected, (*parents, selector),
-                                    shared or (not prefix and uses_shared_class(node.prelude, protected)))
+            overrides, ranked = False, outranked
+            if not prefix:
+                elements = SHARED_ELEMENTS & protected
+                overrides = uses_shared_class(node.prelude, protected)
+                for parts in compounds(node.prelude):
+                    ranks = outranked or any(outranks_element(part) for part in parts)
+                    overrides = overrides or (ranks and shared_element(parts[-1], elements))
+                    ranked = ranked or ranks
+            yield from declarations(nested, protected, (*parents, selector), shared or overrides, ranked)
 
 
 def css_exceptions(root, exceptions):
