@@ -1,0 +1,9 @@
+{
+  "file": "web/dashboard/app/sources.js",
+  "before": "    if (state.deny.pendingRequery) return;\n",
+  "after": "",
+  "fault": "settle_older_deny",
+  "cargo": ["--test", "dashboard_browser", "sources_block_dialog_sends_one_patch_and_queries_again_in_browser"],
+  "fails": "sources_block_dialog_sends_one_patch_and_queries_again_in_browser",
+  "message": "089 successive blocks after first query success: focus moves to the second result"
+}

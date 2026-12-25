@@ -1,0 +1,8 @@
+{
+  "file": "crates/domain/src/ticket.rs",
+  "before": "if expires_at <= now {",
+  "after": "if expires_at < now {",
+  "fault": "stale_time",
+  "cargo": ["-p", "vnc-relay-domain", "--lib", "a_ticket_that_ended_by_the_record_time_is_not_recorded_again"],
+  "fails": "ticket::tests::a_ticket_that_ended_by_the_record_time_is_not_recorded_again"
+}

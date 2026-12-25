@@ -1,0 +1,8 @@
+{
+  "file": "crates/app/src/management/session.rs",
+  "before": ".filter(|session| session.is_live(mono))",
+  "after": "",
+  "fault": "expired_accept",
+  "cargo": ["-p", "vnc-relay-application", "--lib", "expiry_after_authorization_prevents_command_execution"],
+  "fails": "management::session::tests::expiry_after_authorization_prevents_command_execution"
+}

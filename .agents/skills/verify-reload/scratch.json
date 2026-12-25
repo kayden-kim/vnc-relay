@@ -1,0 +1,28 @@
+{
+  "file": "crates/adapters/src/file_watch.rs",
+  "before": "        let is_current = || queue.generation() == window && !*stop.borrow();",
+  "after": "        let is_current = || queue.generation() == window;",
+  "fault": "no_stop_veto",
+  "cargo": ["-p", "vnc-relay-adapters", "--lib", "stop_during_validation_discards_the_candidate_being_validated"],
+  "fails": "file_watch::tests::stop_during_validation_discards_the_candidate_being_validated",
+  "additional": [
+    {
+      "file": "crates/app/src/reload/service.rs",
+      "before": "            self.patch_pending = true;",
+      "after": "            self.patch_pending = false;",
+      "fault": "revert_patch",
+      "cargo": ["-p", "vnc-relay-adapters", "--lib", "poll_applies_original_restored_after_patch"],
+      "fails": "file_watch::tests::poll_applies_original_restored_after_patch",
+      "message": "the restored files must take effect"
+    },
+    {
+      "file": "crates/adapters/src/file_watch.rs",
+      "before": "                let outcome = service.handle_config_from(parsed, &validation, &is_current, at);",
+      "after": "                let outcome = service.handle_config_from(parsed, self.files.as_ref(), &is_current, at);",
+      "fault": "revert_files",
+      "cargo": ["-p", "vnc-relay-adapters", "--lib", "poll_recovers_certificate_restored_after_validation_error"],
+      "fails": "file_watch::tests::poll_recovers_certificate_restored_after_validation_error",
+      "message": "the restored files must take effect"
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "file": "crates/adapters/src/ops_log.rs",
+  "before": "output.stopped = matches!(event, Event::ServerStopped);",
+  "after": "output.stopped = false;",
+  "fault": "no_stopped_flag",
+  "cargo": ["-p", "vnc-relay-adapters", "--lib", "nothing_is_recorded_after_server_stopped"],
+  "fails": "ops_log::tests::nothing_is_recorded_after_server_stopped",
+  "additional": [
+    {
+      "file": "crates/adapters/src/ops_log.rs",
+      "before": "output.torn = false;",
+      "after": "// Keep the old separator pending after reopening.",
+      "fault": "carry_torn",
+      "cargo": ["-p", "vnc-relay-adapters", "--lib", "reopening_after_a_partial_write_keeps_the_separator_on_the_original_file"],
+      "fails": "ops_log::tests::reopening_after_a_partial_write_keeps_the_separator_on_the_original_file"
+    }
+  ]
+}

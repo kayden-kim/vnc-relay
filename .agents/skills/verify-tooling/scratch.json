@@ -1,0 +1,8 @@
+{
+  "file": "xtask/src/scenarios/spec.rs",
+  "before": "marker == Some(open) && run >= length && block[run..].trim().is_empty()",
+  "after": "marker == Some(open) && run >= length.min(3) && block[run..].trim().is_empty()",
+  "fault": "spec_any_fence_closes",
+  "cargo": ["-p", "xtask", "--bin", "xtask", "reads_indented_rows_and_skips_code_examples"],
+  "fails": "scenarios::spec::tests::reads_indented_rows_and_skips_code_examples"
+}

@@ -1,0 +1,8 @@
+{
+  "file": "crates/adapters/src/websocket_stream.rs",
+  "before": "if this.pending_write_len() > 0 {",
+  "after": "if false && this.pending_write_len() > 0 {",
+  "fault": "close_ignores_payload",
+  "cargo": ["-p", "vnc-relay-adapters", "--lib", "finishes_started_frames_before_replying_to_close_within_e"],
+  "fails": "websocket_stream::tests::finishes_started_frames_before_replying_to_close_within_e"
+}

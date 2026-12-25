@@ -1,0 +1,8 @@
+{
+  "file": "crates/tray/src/rules.rs",
+  "before": "stop: matches!(self, Self::Running | Self::NotReady),",
+  "after": "stop: matches!(self, Self::Starting | Self::Running | Self::NotReady),",
+  "fault": "stop_while_starting",
+  "cargo": ["-p", "vnc-relay-tray", "--bin", "vnc-relay-tray", "maps_states_and_enable_table"],
+  "fails": "rules::tests::maps_states_and_enable_table"
+}

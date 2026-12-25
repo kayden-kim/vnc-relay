@@ -1,5 +1,5 @@
 ---
-name: verify-relay-registry
+name: verify-matching
 description: 중계 등록부(`RelayRuntime`)의 매칭·세션 활성화·차단 목록 적용·관리자 종료·프로세스 종료가 여러 스레드에서 겹치는 순서를 TLA+ 모델로 검사한다. `crates/app/src/relay.rs`, `relay/matching.rs`, `relay/target.rs`, `crates/domain/src/matching.rs`, `reload/service.rs`의 `commit_if`나 `reload/snapshot.rs`를 바꾼 뒤, "차단한 주소의 세션이 남는다", "같은 중계 ID로 두 세션이 열린다", "종료 요청이 응답하지 않는다"를 조사할 때, 이 모델이 아직 코드와 맞는지 확인할 때 쓴다.
 ---
 
@@ -14,12 +14,12 @@ description: 중계 등록부(`RelayRuntime`)의 매칭·세션 활성화·차�
 저장소 루트에서 실행한다. Java 11 이상과 `uv`가 필요하다. TLC 1.7.4는 처음 한 번 `.work/downloads/`에 내려받고 SHA-256을 확인한다.
 
 ```shell
-uv run --script .agents/skills/verify-relay-registry/check.py
+uv run --script .agents/skills/check.py matching
 ```
 
 이 명령은 세 가지를 확인한다.
 
-1. 아래 [대상 표](#대상-코드와-모델)의 함수를 동기화 커밋과 비교한다.
+1. 아래 [대상 표](#대상-코드와-모델)의 함수가 있는 파일을 동기화 커밋과 비교한다.
 2. 두 범위(`Matching.cfg`, `Sessions.cfg`)에서 도달할 수 있는 상태를 모두 검사한다.
 3. 일부러 넣은 고장 9가지가 각각 기대한 속성을 깨는지 확인한다.
 
@@ -44,7 +44,7 @@ uv run --script .agents/skills/verify-relay-registry/check.py
 
 ## 대상 코드와 모델
 
-동기화 커밋: `9b8344145e6f998547e238d58c53e528e9bb6b45`
+동기화 커밋: `0bf36bc6690fe98990b5b790ddd092fdd546f582`
 
 모델은 이 커밋의 아래 코드를 설명한다. `check.py`가 이 표를 읽어 코드를 비교하므로 첫 두 열의 형식을 유지한다.
 
@@ -97,7 +97,7 @@ uv run --script .agents/skills/verify-relay-registry/check.py
 
 ## 실패를 읽는 법
 
-`.work/tmp/relay-registry/<이름>/`에 실행한 모델과 `tlc.log`가 남는다. 로그의 `State 1`부터가 속성을 깨는 가장 짧은 순서다. `statechart` 스킬이 있으면 그 폴더의 `RelayRegistry.tla`와 `RelayRegistry.cfg`를 넘겨 상태도로 읽는다. 옵션은 그 스킬의 설명을 따른다.
+`.work/tmp/verification/matching/<이름>/`에 실행한 모델과 `tlc.log`가 남는다. 로그의 `State 1`부터가 속성을 깨는 가장 짧은 순서다. 성공과 실패 모두 `statechart` 스킬로 각 결과 폴더의 모델과 설정을 읽는다. 옵션은 그 스킬의 설명을 따른다.
 
 그다음 반례의 단계를 대상 표를 따라 코드와 하나씩 맞춘다.
 
@@ -107,8 +107,12 @@ uv run --script .agents/skills/verify-relay-registry/check.py
 
 ## 코드가 바뀌었을 때
 
-1. `check.py`가 출력한 변경을 읽고, 잠금을 잡는 구간·조건·순서가 달라졌는지 본다.
-2. 달라졌으면 `RelayRegistry.tla`의 해당 동작과 대상 표를 코드에 맞춘다. 단계의 경계는 잠금의 경계와 같아야 한다. 새 조건을 지키는 코드에는 그 조건을 뺀 고장을 `Break`와 `check.py`의 `DEFECTS`에 더한다.
+1. `check.py`가 표시한 파일의 변경을 읽고, 잠금을 잡는 구간·조건·순서가 달라졌는지 본다.
+2. 달라졌으면 `RelayRegistry.tla`의 해당 동작과 대상 표를 코드에 맞춘다. 단계의 경계는 잠금의 경계와 같아야 한다. 새 조건을 지키는 코드에는 그 조건을 뺀 고장을 `Break`와 모듈의 `fault:` 주석에 더한다.
 3. 등록부 상태를 바꾸는 함수를 새로 만들었으면 대상 표에 넣는다.
-4. `check.py --full`을 실행한다. 종료 코드 1이면 위의 기준으로 버그와 모델 오류를 가른다.
+4. `uv run --script .agents/skills/check.py matching --full`을 실행한다. 종료 코드 1이면 위의 기준으로 버그와 모델 오류를 가른다.
 5. 코드를 커밋한 뒤, 모델이 그 커밋의 코드를 설명한다고 확인했을 때만 동기화 커밋을 그 해시로 바꾼다. 종료 코드를 0으로 만들려고 해시만 옮기지 않는다.
+
+## 검출력 확인
+
+`uv run --script .agents/skills/check.py matching --scratch`는 격리된 사본에서 `relay/matching.rs`의 `dispatch`가 대기 연결의 주소를 현재 차단 목록과 대조하는 부분을 지운다. 목록을 게시했지만 대기표에 아직 표시하지 않은 사이에 뷰어가 도착하면 차단된 서버와 매칭된다. `an_arrival_never_matches_a_waiter_that_the_current_deny_list_covers`가 실패하고 복원한 뒤에는 통과해야 한다. 별도로 모델의 `match_trusts_flag`에서 같은 순서로 `DeniedNeverMatches`가 깨져야 한다.

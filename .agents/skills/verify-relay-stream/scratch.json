@@ -1,0 +1,8 @@
+{
+  "file": "crates/domain/src/session.rs",
+  "before": "    pub fn begin_session_expiry(&mut self, now: Duration) -> Result<bool, SessionError> {\n        self.ensure_unfinished()?;\n        if self.state != State::Active {\n            return Ok(false);\n        }\n",
+  "after": "    pub fn begin_session_expiry(&mut self, now: Duration) -> Result<bool, SessionError> {\n        self.ensure_unfinished()?;\n",
+  "fault": "expiry_after_eof",
+  "cargo": ["-p", "vnc-relay-domain", "--lib", "session_expiry_never_replaces_an_existing_close_transition"],
+  "fails": "session::tests::session_expiry_never_replaces_an_existing_close_transition"
+}

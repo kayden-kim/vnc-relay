@@ -1,0 +1,8 @@
+{
+  "file": "crates/app/src/accounts.rs",
+  "before": "if self.input.canceled() {",
+  "after": "if false {",
+  "fault": "ignore_cancel",
+  "cargo": ["-p", "vnc-relay-application", "--lib", "stops_before_saving_on_invalid_mismatched_or_canceled_input"],
+  "fails": "accounts::tests::stops_before_saving_on_invalid_mismatched_or_canceled_input"
+}

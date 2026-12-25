@@ -198,6 +198,38 @@ Linux 전용 `tests/relay_dead_peer_linux.rs`는 사용자·네트워크 네임�
 
    기대 결과: 빌드가 `Finished`로 끝나고 `vnc-relay <버전>`이 출력된다. `<버전>`은 루트 `Cargo.toml`의 `[workspace.package] version`이다. 형식은 [버전 규칙](release.md#11-버전-규칙)을 따른다.
 
+### 상태 전이 검사
+
+저장소 루트에서 Java 11 이상, Git과 uv로 실행한다. 처음 실행할 때 TLC 1.7.4를 내려받아 SHA-256을 확인한다. 상태 전이의 순서가 달라져도 약속한 동작을 지키는지 유한한 범위에서 탐색한다.
+
+```shell
+uv run --script .agents/skills/check.py
+```
+
+이름을 나열하면 해당 영역만 검사한다(예: `uv run --script .agents/skills/check.py matching reload`). `--full`은 매칭의 연결 5개 범위도 포함한다. 재로드의 `Patch.cfg`·`Files.cfg`, 로그의 `Rotation.cfg`, 대시보드의 `Focus.cfg`는 기본 검사에 포함된다.
+
+**실제 코드의 결함 검출 확인**: 위 명령에 `--scratch`를 붙인다. Rust 빌드 환경이 필요하고 대시보드는 Chromium, 트레이는 Windows가 필요하다. 검사기는 현재 작업 파일을 임시 작업 공간에 복사한다. 각 `scratch.json`에 지정한 변경을 하나만 적용해 해당 Cargo 시험을 실행하고, 사본을 원복한 뒤 같은 시험을 다시 실행한다. 지정한 시험이 변형에서 실패하고 원복 뒤 통과해야 한다. 빌드 오류, 시간 초과, 시험 누락은 검출 성공이 아니다. 모델의 고장과 소스 변형은 사람이 대응시킨다. 모델을 소스에서 자동 생성하지 않는다.
+
+종료 코드 0은 해당 범위 통과, 1은 정상 모델의 위반 또는 검사 실패, 2는 검사에 통과했지만 동기화 커밋과 다른 파일이 있다는 뜻이다. 미커밋 변경도 대조 대상이다. `--scratch`는 차이가 있어도 실행한다. `.work/tmp/verification/<영역>/<고장>/`의 `mutant.log`, `restored.log`, `tlc.log`에서 각각 변형 시험, 원복 시험, 모델 반례를 확인한다. 검사 결과와 별도 Cargo 빌드 캐시 `target/verification/`는 검토 후 지워도 된다. `statechart`로 읽을 때 해당 스킬에 `view.mjs`가 있으면 한국어 상태·전이 이름을 사용한다. 이 파일은 정상 설정의 표시용이며 고장 변형에는 쓰지 않는다.
+
+| 이름 | 상태를 보존하는 동작 |
+| --- | --- |
+| [lifecycle](../../.agents/skills/verify-lifecycle/SKILL.md) | 시작·준비·종료, 리스너와 Windows 서비스 |
+| [accounts](../../.agents/skills/verify-accounts/SKILL.md) | 계정 명령, 입력 취소, 파일 잠금과 교체 |
+| [management](../../.agents/skills/verify-management/SKILL.md) | 로그인 제한·세션 기한·종료 요청과 결과 |
+| [ticket](../../.agents/skills/verify-ticket/SKILL.md) | 접속 ticket의 검사·사용 기록과 정리 |
+| [tls](../../.agents/skills/verify-tls/SKILL.md) | 내장 TLS 수락, 협상과 입력 보관 |
+| [websocket](../../.agents/skills/verify-websocket/SKILL.md) | 요청 기한, 업그레이드, 프레임과 연결 유지 |
+| [matching](../../.agents/skills/verify-matching/SKILL.md) | 매칭·등록·차단·종료의 동시성 |
+| [relay-stream](../../.agents/skills/verify-relay-stream/SKILL.md) | 초기 교환, 대상 연결, 중계와 닫기 |
+| [reload](../../.agents/skills/verify-reload/SKILL.md) | 파일 감시, 재로드와 설정 편집 |
+| [telemetry](../../.agents/skills/verify-telemetry/SKILL.md) | 로그·메트릭·접속 출처·IP 정보 DB |
+| [dashboard](../../.agents/skills/verify-dashboard/SKILL.md) | 로그인·화면 이동·조회와 변경 요청 |
+| [tray](../../.agents/skills/verify-tray/SKILL.md) | 트레이 메시지·메뉴·작업 처리 |
+| [tooling](../../.agents/skills/verify-tooling/SKILL.md) | 개발·검사 도구와 도움말 |
+
+각 스킬의 대상 표와 한계를 먼저 확인한다. 모델은 다음 입력·시간·재시도·비동기 완료에 따라 판단이 달라지는 상태를 다룬다. 독립 시나리오의 조합, 외부 라이브러리 내부와 모든 입력 크기를 보장하지 않는다. 통과해도 제품 시험을 대신하지 않는다. 변경된 파일과 새 상태 소유자를 직접 대조한 뒤에만 동기화 커밋을 옮긴다.
+
 ### 3.3 변경 범위별 검증
 
 5. 바꾼 범위에 맞는 명령을 실행한다. 여러 범위에 걸치면 해당 행을 모두 실행한다.
@@ -210,7 +242,7 @@ Linux 전용 `tests/relay_dead_peer_linux.rs`는 사용자·네트워크 네임�
    | `docs/design/DESIGN.md` YAML, `web/dashboard/`, `web/help/` | [6단계의 `just verify`](#34-전체-완료-검증)로 디자인·제품 CSS·토큰·실제 브라우저 시험을 함께 실행한다. [화면 구현 검사](#332-화면-구현-검사)에 따라 변경한 화면과 상태도 대조한다. | `just verify` 종료 코드 0. 설명하지 못한 화면 차이가 없다. |
    | `docs/help/`, 도움말 도구(`xtask/src/help_site.rs`·`help_site/`·`help_serve.rs`·`static_server.rs`), `.github/workflows/help.yml` | `cargo xtask help-site`, `cargo test --test help_site`. `just verify`를 실행하면 그 안에서 사이트를 빌드하고 시험하므로 따로 실행하지 않는다. 워크플로를 바꾸면 push 뒤 `help` 실행 결과를 확인한다([도움말 게시 how-to](publish-help.md)) | `help-site: 통과`, 시험 17개 통과, 워크플로 변경 시 `help` 결론 `success` |
    | 배포 묶음(`xtask/src/package.rs`), GitHub Actions 워크플로(`.github/workflows/`), 작업 공간 버전 | `cargo xtask package`, `cargo test --package xtask`. 워크플로를 바꾸면 push 뒤 `ci` 실행 결과를 확인한다([릴리스 how-to](release.md)) | 종료 코드 0, `package:`·`sha256:` 줄, `ci` 결론 `success` |
-   | 중계 매칭·세션 활성화·차단 목록 적용·관리자 종료·종료 절차의 잠금 구간이나 순서([대상 함수](../../.agents/skills/verify-relay-registry/SKILL.md#대상-코드와-모델)) | 위의 Rust 검사에 더해 `uv run --script .agents/skills/verify-relay-registry/check.py`. Java 11 이상이 필요하다 | `판정: 통과`. 대상 코드가 바뀌었다고 나오면 [모델을 코드에 맞춘다](../../.agents/skills/verify-relay-registry/SKILL.md#코드가-바뀌었을-때) |
+   | [서브시스템별 상태 전이](#상태-전이-검사)와 잠금 경계 | `uv run --script .agents/skills/check.py` 뒤에 해당 이름을 붙인다. Java 11 이상이 필요하다 | 종료 코드 0. 1은 검사 실패, 2는 모델과 코드의 대조가 필요하다는 뜻이다 |
    | 라인 커버리지 도구(`xtask/src/coverage.rs`), `scenarios` 시험 실행(`xtask/src/scenarios/test_run.rs`) | `cargo test --package xtask`, 이어 [라인 커버리지 측정 how-to](measure-coverage.md) 3절 3단계의 `cargo xtask coverage` | 종료 코드 0, `라인 커버리지:` 줄과 `coverage: 통과` |
    | 시험용 접속 ticket 도구(`xtask/src/ticket.rs`) | `cargo test --package xtask`. 실제 VNC Relay로 확인할 때는 [수동 운영 안내 3.10.1절](operate-relay.md#3101-시험용-키와-ticket으로-확인하기)을 따른다 | 종료 코드 0, 3.10.1절의 기대 결과 |
    | 문서 링크·목록, PRD 요구사항과 스펙 수용 테스트의 연결, 문서 검사 도구 | `just docs-check`([문서 검사](#331-문서-검사)) | 종료 코드 0, `오류 0개` |

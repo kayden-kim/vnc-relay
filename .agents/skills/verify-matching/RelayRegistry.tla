@@ -16,6 +16,15 @@
 (* that no code reads again go back to their first value, so that TLC does *)
 (* not count the same situation twice.                                     *)
 (***************************************************************************)
+\* fault: no_check_after_activation BlockReachesEveryone Matching
+\* fault: check_before_activation BlockReachesEveryone Matching
+\* fault: close_before_publish BlockReachesEveryone Matching
+\* fault: waiter_not_flagged BlockReachesEveryone Matching
+\* fault: deny_without_wake NoLostWake Matching
+\* fault: match_trusts_flag DeniedNeverMatches Matching
+\* fault: activate_ignores_shutdown NoLateSession Matching
+\* fault: claim_guard_ignores_owner OneOccupant Matching
+\* fault: owner_loss_without_completion TerminationAnswered Sessions
 EXTENDS Naturals, FiniteSets
 
 CONSTANTS

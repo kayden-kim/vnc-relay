@@ -1,0 +1,8 @@
+{
+  "file": "crates/adapters/src/tls_listener.rs",
+  "before": "let room = CAPTURE_LIMIT.saturating_sub(bytes.len());",
+  "after": "let room = CAPTURE_LIMIT;",
+  "fault": "unbounded_capture",
+  "cargo": ["-p", "vnc-relay-adapters", "--lib", "captures_only_one_record_across_reads"],
+  "fails": "tls_listener::tests::captures_only_one_record_across_reads"
+}

@@ -1,0 +1,412 @@
+---------------------------- MODULE RelayStream ----------------------------
+(* One relayed connection, in three disjoint scenarios chosen by Init:
+     hs : the initial repeater exchange (relay/handshake.rs, RelayService::prepare)
+     tg : the Mode I target connection (relay/target.rs)
+     ss : activation, the session engine composed with the domain Session,
+          and finalization (relay/session.rs, domain/session.rs, run_pair)
+   Time is abstract: "due" booleans stand for the H/sx, C, E, G deadlines. *)
+EXTENDS Naturals
+
+CONSTANT Break
+
+\* fault: feed_overfill ParserNeverOverfills
+\* fault: finish_incomplete ParsedOnlyComplete
+\* fault: drop_trailing TrailingPreserved
+\* fault: greet_server GreetingViewerOnly
+\* fault: close_inside_greeting NoCloseMidGreeting
+\* fault: no_result_recheck PreparedInTime
+\* fault: event_before_release ReleaseBeforeAbortEvent
+\* fault: abort_without_event OneInitialOutcome
+\* fault: skip_deny DeniedNeverConnects
+\* fault: skip_ip_policy OnlyAllowedAddressesTried
+\* fault: permit_per_candidate OneTargetPermit
+\* fault: connecting_leak ConnectingBalanced
+\* fault: no_post_connect_check HandoffInTime
+\* fault: failure_keeps_viewer FailureReleasesEverything
+\* fault: activate_in_grace ActivateOnlyRunning
+\* fault: count_on_read CountedIsDelivered
+\* fault: read_over_buffer PeerEofDelivered
+\* fault: payload_while_closing NoPayloadAfterCause
+\* fault: close_once_ignores_sent SingleWsClose
+\* fault: expire_relabels_error FirstCauseStands
+\* fault: expiry_after_eof EofNotRelabelled
+\* fault: expiry_before_command AcceptedCommandKeepsCause
+\* fault: force_without_label FinishedHasCause
+\* fault: owner_loss_silent ClosedExactlyOnce
+\* fault: record_before_drop StreamsDroppedBeforeRecord
+
+VARIABLES scen, hs, tg, ss
+vars == <<scen, hs, tg, ss>>
+
+Off == "off"
+
+(***************************************************************************)
+(* Initial exchange                                                        *)
+(***************************************************************************)
+HsInit ==
+    [pc : {"greet"}, role : {"viewer", "server"}, greet : {0},
+     filled : {0}, recv : {0}, trail : {0},   \* HandshakeParser; 2 units = 250 bytes
+     due : {FALSE}, stop : {FALSE}, out : {"none"}, late : {FALSE},
+     midClose : {FALSE}, held : {TRUE}, events : {0}]
+
+HsAbort(r) == [r EXCEPT !.out = "aborted", !.pc = "closing"]
+
+HsNext(r, n) ==
+    \* The H (or earlier sx) deadline and the first Grace arrive at any await.
+    \/ /\ r.pc \in {"greet", "read", "parsed"} /\ ~r.due
+       /\ n = [r EXCEPT !.due = TRUE]
+    \/ /\ r.pc \in {"greet", "read", "parsed"} /\ ~r.stop
+       /\ n = [r EXCEPT !.stop = TRUE]
+    \* exchange(): stop, then deadline, are polled before the read future.
+    \/ /\ r.pc \in {"greet", "read"} /\ (r.due \/ r.stop)
+       /\ n = HsAbort(r)
+    \* read_request(): greeting for the viewer entry point only.
+    \/ /\ r.pc = "greet" /\ ~r.due /\ ~r.stop
+       /\ IF r.role = "viewer" \/ Break = "greet_server"
+          THEN \/ r.greet = 0 /\ n = [r EXCEPT !.greet = 1]
+               \/ n = [r EXCEPT !.greet = 2, !.pc = "read"]
+          ELSE n = [r EXCEPT !.pc = "read"]
+    \* Peer EOF or I/O error while writing the greeting or reading.
+    \/ /\ r.pc \in {"greet", "read"} /\ ~r.due /\ ~r.stop
+       /\ n = HsAbort(r)
+    \* One read of 1..3 units; feed() consumes only what the 250-byte buffer
+    \* still needs and the rest of that read is kept as trailing bytes.
+    \/ /\ r.pc = "read" /\ ~r.due /\ ~r.stop
+       /\ \E k \in 1..3 :
+            LET c == IF Break = "feed_overfill" \/ k < 2 - r.filled
+                     THEN k ELSE 2 - r.filled
+                full == r.filled + c >= 2 \/ Break = "finish_incomplete"
+            IN n = [r EXCEPT !.filled = @ + c, !.recv = @ + k,
+                             !.trail = IF Break = "drop_trailing" THEN 0 ELSE k - c,
+                             !.pc = IF full THEN "parsed" ELSE "read"]
+    \* The future is ready: exchange() rechecks stop and deadline, then the
+    \* parser verdict (ok / rejected) is returned.
+    \/ /\ r.pc = "parsed"
+       /\ IF (r.due \/ r.stop) /\ Break # "no_result_recheck"
+          THEN n = HsAbort(r)
+          ELSE \/ n = [r EXCEPT !.out = "prepared", !.pc = "done",
+                                !.late = r.due \/ r.stop]
+               \/ n = [r EXCEPT !.out = "rejected", !.pc = "closing"]
+    \* prepare(): finish a started greeting frame, then Close (bounded by E/G;
+    \* the bound may also give up without any Close).
+    \/ /\ r.pc = "closing"
+       /\ \/ r.greet = 1 /\ Break # "close_inside_greeting"
+             /\ n = [r EXCEPT !.greet = 2]
+          \/ (r.greet # 1 \/ Break = "close_inside_greeting")
+             /\ n = [r EXCEPT !.midClose = (r.greet = 1), !.pc = "release"]
+          \/ n = [r EXCEPT !.pc = "release"]
+    \* drop(resources) precedes the one rejected/aborted event.
+    \/ /\ r.pc = "release"
+       /\ n = [r EXCEPT !.held = (Break = "event_before_release"),
+                        !.events = IF Break = "abort_without_event" /\ r.out = "aborted"
+                                   THEN 0 ELSE 1,
+                        !.pc = "done"]
+
+(***************************************************************************)
+(* Mode I target connection                                                *)
+(***************************************************************************)
+TgInit ==
+    [pc : {"gate"}, denied : BOOLEAN, byName : BOOLEAN, nameOk : BOOLEAN,
+     allowed : SUBSET {1, 2}, idx : {1}, free : BOOLEAN, permit : {FALSE},
+     acquired : {0}, connecting : {0}, tried : {{}}, due : {FALSE},
+     stop : {FALSE}, out : {"none"}, late : {FALSE}, viewer : {TRUE}]
+
+TgCands(r) == IF r.byName THEN 2 ELSE 1
+TgFail(r) == [r EXCEPT !.out = "failed", !.pc = "failing"]
+
+TgNext(r, n) ==
+    \/ /\ r.pc \in {"admit", "resolve", "cand", "connect"} /\ ~r.due
+       /\ n = [r EXCEPT !.due = TRUE]
+    \/ /\ r.pc \in {"gate", "admit", "resolve", "cand", "connect"} /\ ~r.stop
+       /\ n = [r EXCEPT !.stop = TRUE]
+    \* Deny list is re-checked before any target work (OPS-R55).
+    \/ /\ r.pc = "gate"
+       /\ IF r.denied /\ Break # "skip_deny"
+          THEN n = TgFail(r)
+          ELSE n = [r EXCEPT !.pc = "admit"]
+    \* connecting += 1 only while Running, under the registry lock.
+    \/ /\ r.pc = "admit"
+       /\ IF r.stop THEN n = TgFail(r)
+          ELSE n = [r EXCEPT !.connecting = 1,
+                             !.pc = IF r.byName THEN "resolve" ELSE "cand"]
+    \* A monitored (WebSocket) viewer ends during resolve or connect.
+    \/ /\ r.pc \in {"resolve", "connect"}
+       /\ n = TgFail(r)
+    \/ /\ r.pc = "resolve"
+       /\ IF ~r.nameOk THEN n = TgFail(r)
+          ELSE IF r.stop \/ r.due THEN n = TgFail(r)
+          ELSE \/ n = [r EXCEPT !.pc = "cand"]
+               \/ n = TgFail(r)          \* resolve_failed
+    \* One candidate: policy, check(), the second L place once, then connect.
+    \/ /\ r.pc = "cand"
+       /\ IF r.idx > TgCands(r) THEN n = TgFail(r)
+          ELSE IF r.idx \notin r.allowed /\ Break # "skip_ip_policy"
+          THEN n = [r EXCEPT !.idx = @ + 1]
+          ELSE IF r.stop \/ r.due THEN n = TgFail(r)
+          ELSE IF ~r.permit /\ ~r.free THEN n = TgFail(r)
+          ELSE n = [r EXCEPT
+                 !.acquired = IF ~r.permit \/ Break = "permit_per_candidate"
+                              THEN @ + 1 ELSE @,
+                 !.permit = TRUE, !.tried = @ \cup {r.idx}, !.pc = "connect"]
+    \* bounded(connect): stop and C are checked before and after it resolves.
+    \/ /\ r.pc = "connect"
+       /\ \/ /\ (r.stop \/ r.due) /\ n = TgFail(r)
+          \/ /\ (~r.stop /\ ~r.due) \/ Break = "no_post_connect_check"
+             /\ n = [r EXCEPT !.out = "handoff", !.pc = "done",
+                              !.connecting = IF Break = "connecting_leak" THEN 1 ELSE 0,
+                              !.late = r.stop \/ r.due]
+          \/ /\ ~r.stop /\ ~r.due              \* refused / error: next address
+             /\ n = [r EXCEPT !.idx = @ + 1, !.pc = "cand"]
+          \/ /\ ~r.stop /\ ~r.due              \* keepalive_failed ends the loop
+             /\ n = TgFail(r)
+    \* reject_connection: close and drop the viewer (and the local permit),
+    \* then record one failure event.
+    \/ /\ r.pc = "failing"
+       /\ n = [r EXCEPT !.permit = FALSE,
+                        !.viewer = (Break = "failure_keeps_viewer"),
+                        !.connecting = IF Break = "connecting_leak" THEN @ ELSE 0,
+                        !.pc = "done"]
+
+(***************************************************************************)
+(* Activation, session engine + domain Session, finalization.              *)
+(* Index "v" = Viewer input, "o" = Server/target input.                    *)
+(***************************************************************************)
+Dirs == {"v", "o"}
+Other(i) == IF i = "v" THEN "o" ELSE "v"
+Dir == [pend : {1}, buf : {0}, got : {0}, cnt : {0}, eof : {FALSE}, done : {FALSE}]
+InitDir == CHOOSE d \in Dir : TRUE
+
+SsInit ==
+    [pc : {"activate"}, ws : BOOLEAN, life : {"run"},
+     gdue : {FALSE}, sx : {FALSE}, ed : {FALSE}, cmd : {"none"},
+     cause : {"none"}, first : {"none"}, feof : {"none"},
+     d : {[i \in Dirs |-> InitDir]}, term : {[i \in Dirs |-> FALSE]},
+     sent : {FALSE}, closes : {0}, late : {FALSE}, eofFirst : {FALSE},
+     forced : {FALSE}, lost : {FALSE}, closed : {0}, open : {TRUE},
+     bad : {FALSE}]
+
+Active(r) == r.cause = "none" /\ r.feof = "none"
+BothDone(r) == r.d["v"].done /\ r.d["o"].done
+Closing(r) == r.cause # "none" \/ BothDone(r)
+
+\* Domain select_cause; `first` is the history of the first selected cause.
+Select(r, c) ==
+    IF r.cause # "none" THEN r
+    ELSE [r EXCEPT !.cause = c, !.first = c]
+
+\* close_once / a terminal close: a WS Close is emitted only if not yet sent.
+CloseWs(r) ==
+    IF r.ws /\ (~r.sent \/ Break = "close_once_ignores_sent")
+    THEN [r EXCEPT !.closes = @ + 1, !.sent = TRUE] ELSE r
+
+ApplyCmd(r) ==
+    IF r.cmd # "none" /\ Active(r) THEN Select(r, r.cmd) ELSE r
+
+ApplySx(r) ==
+    IF r.life # "force" /\ ~(r.life = "grace" /\ r.gdue) /\ r.sx
+       /\ (Active(r) \/ (Break = "expiry_after_eof" /\ r.cause = "none"))
+    THEN Select(r, "session_expired") ELSE r
+
+\* expire_close: only no-cause (provisional EOF) or administrator cleanup.
+ApplyE(r) ==
+    IF r.ed
+       /\ ~Active(r)
+       /\ (r.cause \in {"none", "admin"} \/ Break = "expire_relabels_error")
+    THEN [r EXCEPT !.cause = "close_timeout",
+                   !.first = IF @ = "none" THEN "close_timeout" ELSE @]
+    ELSE r
+
+ForceShutdown(r) ==
+    IF r.cause # "none" \/ Break = "force_without_label" THEN r
+    ELSE IF r.feof # "none" THEN Select(r, "peer_eof")
+    ELSE Select(r, "server_shutdown")
+
+\* One synchronous loop top of run_session_controlled.
+Top(r) ==
+    LET a == IF Break = "expiry_before_command"
+             THEN ApplyCmd(ApplySx(r)) ELSE ApplySx(ApplyCmd(r))
+        b == ApplyE(a)
+    IN IF b.life = "force" \/ (b.life = "grace" /\ b.gdue)
+       THEN [CloseWs(ForceShutdown(b)) EXCEPT !.forced = TRUE, !.pc = "returned"]
+       ELSE IF Closing(b) /\ b.ed
+       THEN [CloseWs(b) EXCEPT !.pc = "returned"]
+       ELSE IF Closing(b) /\ b.term["v"] /\ b.term["o"]
+       THEN [b EXCEPT !.pc = "returned"]
+       ELSE [b EXCEPT !.pc = "poll"]
+
+SelectErr(r, c) == [Select(r, c) EXCEPT !.pc = "top"]
+
+ObserveEof(r, i) ==
+    [r EXCEPT !.d[i].eof = TRUE, !.feof = IF @ = "none" THEN i ELSE @,
+              !.eofFirst = @ \/ r.cause = "none", !.pc = "top"]
+
+Write(r, i) ==
+    [r EXCEPT !.d[i].buf = 0, !.d[i].got = 1,
+              !.d[i].cnt = IF Break = "count_on_read" THEN @ ELSE 1,
+              !.late = @ \/ r.cause # "none", !.pc = "top"]
+
+WsClosingFirst(r, i) ==     \* output_closed_first: the WS viewer closed first
+    r.ws /\ i = "o" /\ r.d["v"].eof /\ r.feof = "v"
+
+\* BufferedDirection::poll_step_ws_closing for the direction into the WS peer.
+PollWsClosing(r, i, n) ==
+    LET e == [r EXCEPT !.d[i].buf = 0] IN
+    /\ ~r.d[i].done
+    /\ IF ~e.sent
+       THEN IF e.d["v"].done
+            THEN n = [CloseWs(e) EXCEPT !.term["v"] = TRUE, !.pc = "top"]
+            ELSE r.d[i].buf = 1 /\ n = e
+       ELSE IF ~e.d[i].eof
+       THEN \/ e.d[i].pend = 1 /\ n = [e EXCEPT !.d[i].pend = 0, !.d[i].got = 1,
+                                                !.d[i].cnt = 1, !.pc = "top"]
+            \/ n = ObserveEof(e, i)
+            \/ n = SelectErr(e, "connection_error")
+       ELSE n = [e EXCEPT !.d[i].done = TRUE, !.term["v"] = TRUE, !.pc = "top"]
+
+\* BufferedDirection::poll_step: write buffered, else shut down, else read.
+PollStep(r, i, n) ==
+    /\ ~r.d[i].done
+    /\ \/ /\ r.d[i].buf = 1
+          /\ \/ n = Write(r, i)
+             \/ n = SelectErr(r, "connection_error")
+             \/ n = SelectErr(r, "dead_connection")
+       \/ /\ r.d[i].buf = 0 /\ r.d[i].eof
+          /\ \/ n = [(IF r.ws /\ i = "o" THEN CloseWs(r) ELSE r) EXCEPT
+                       !.d[i].done = TRUE,
+                       !.term["v"] = @ \/ (r.ws /\ i = "o"), !.pc = "top"]
+             \/ n = SelectErr(r, "connection_error")
+       \/ /\ ~r.d[i].eof /\ (r.d[i].buf = 0 \/ Break = "read_over_buffer")
+          /\ \/ /\ r.d[i].pend = 1
+                /\ n = [r EXCEPT !.d[i].pend = 0, !.d[i].buf = 1,
+                          !.d[i].cnt = IF Break = "count_on_read" THEN 1 ELSE @,
+                          !.pc = "top"]
+             \/ n = [ObserveEof(r, i) EXCEPT !.d[i].buf = 0]
+             \/ n = SelectErr(r, "connection_error")
+             \/ n = SelectErr(r, "dead_connection")
+
+Poll(r, n) ==
+    IF Closing(r) /\ Break # "payload_while_closing"
+    THEN \E i \in Dirs :
+           /\ ~r.term[i]
+           /\ n = [(IF i = "v" THEN CloseWs(r) ELSE r) EXCEPT
+                     !.term[i] = TRUE, !.pc = "top"]
+    ELSE \/ \E i \in Dirs :
+              IF WsClosingFirst(r, i) THEN PollWsClosing(r, i, n)
+              ELSE PollStep(r, i, n)
+         \/ \E i \in Dirs :
+              /\ Closing(r) /\ ~r.term[i]
+              /\ n = [(IF i = "v" THEN CloseWs(r) ELSE r) EXCEPT
+                        !.term[i] = TRUE, !.pc = "top"]
+
+\* An environment event wakes the engine; it is polled before any payload.
+Wake(r, x) == IF r.pc = "poll" THEN [x EXCEPT !.pc = "top"] ELSE x
+Suspended(r) == r.pc \in {"activate", "start", "poll"}
+
+\* drop streams, drop permits, Session::finish, then SessionClosed.
+Finalize(r) ==
+    LET c == IF r.cause = "none" /\ BothDone(r) THEN Select(r, "peer_eof") ELSE r
+    IN [c EXCEPT !.pc = "done", !.closed = @ + 1,
+                 !.open = (Break = "record_before_drop")]
+
+\* ActiveGuard::drop: apply a pending command, then finish_after_owner_loss.
+OwnerLoss(r) ==
+    LET a == ApplyCmd(r)
+        b == IF a.cause # "none" THEN a
+             ELSE IF a.feof # "none" THEN Select(a, "peer_eof")
+             ELSE Select(a, IF a.life # "run" THEN "server_shutdown"
+                            ELSE "internal_error")
+    IN [b EXCEPT !.pc = "done", !.lost = TRUE, !.open = FALSE,
+                 !.closed = IF Break = "owner_loss_silent" THEN @ ELSE @ + 1]
+
+SsNext(r, n) ==
+    \* run_pair: the lifecycle gate and registration share the registry lock.
+    \/ /\ r.pc = "activate"
+       /\ IF r.life = "run" \/ Break = "activate_in_grace"
+          THEN n = [r EXCEPT !.pc = "start", !.bad = (r.life # "run")]
+          ELSE n = [r EXCEPT !.pc = "refused", !.open = FALSE]
+    \/ /\ r.pc \in {"start", "top"} /\ n = Top(r)
+    \/ /\ r.pc = "poll" /\ Poll(r, n)
+    \* request_terminate / close_if_denied: only while not closing, not Force.
+    \/ /\ r.pc \in {"start", "poll"} /\ r.cmd = "none" /\ Active(r)
+       /\ r.life # "force" /\ ~(r.life = "grace" /\ r.gdue)
+       /\ \E c \in {"admin", "ip"} : n = Wake(r, [r EXCEPT !.cmd = c])
+    \/ /\ Suspended(r) /\ r.life = "run"
+       /\ n = Wake(r, [r EXCEPT !.life = "grace"])
+    \/ /\ Suspended(r) /\ r.life = "grace" /\ ~r.gdue
+       /\ n = Wake(r, [r EXCEPT !.gdue = TRUE])
+    \/ /\ Suspended(r) /\ r.life = "grace"      \* second shutdown request
+       /\ n = Wake(r, [r EXCEPT !.life = "force"])
+    \/ /\ Suspended(r) /\ r.pc # "activate" /\ ~r.sx
+       /\ n = Wake(r, [r EXCEPT !.sx = TRUE])
+    \/ /\ r.pc = "poll" /\ ~r.ed /\ (~Active(r) \/ BothDone(r))
+       /\ n = Wake(r, [r EXCEPT !.ed = TRUE])
+    \/ /\ r.pc \in {"start", "poll"} /\ n = OwnerLoss(r)
+    \/ /\ r.pc = "returned" /\ n = Finalize(r)
+
+(***************************************************************************)
+Init ==
+    \/ scen = "hs" /\ hs \in HsInit /\ tg = Off /\ ss = Off
+    \/ scen = "tg" /\ tg \in TgInit /\ hs = Off /\ ss = Off
+    \/ scen = "ss" /\ ss \in SsInit /\ hs = Off /\ tg = Off
+
+Terminal ==
+    \/ scen = "hs" /\ hs.pc = "done"
+    \/ scen = "tg" /\ tg.pc = "done"
+    \/ scen = "ss" /\ ss.pc \in {"done", "refused"}
+
+Next ==
+    \/ scen = "hs" /\ HsNext(hs, hs') /\ UNCHANGED <<scen, tg, ss>>
+    \/ scen = "tg" /\ TgNext(tg, tg') /\ UNCHANGED <<scen, hs, ss>>
+    \/ scen = "ss" /\ SsNext(ss, ss') /\ UNCHANGED <<scen, hs, tg>>
+    \/ Terminal /\ UNCHANGED vars
+
+(***************************************************************************)
+(* Invariants                                                              *)
+(***************************************************************************)
+H(p) == scen = "hs" => p
+T(p) == scen = "tg" => p
+S(p) == scen = "ss" => p
+
+GreetingViewerOnly == H(hs.role = "server" => hs.greet = 0)
+NoCloseMidGreeting == H(~hs.midClose)
+ParserNeverOverfills == H(hs.filled <= 2)
+ParsedOnlyComplete == H(hs.pc = "parsed" \/ hs.out \in {"prepared", "rejected"} => hs.filled >= 2)
+TrailingPreserved == H(hs.out = "prepared" => hs.filled + hs.trail = hs.recv)
+PreparedInTime == H(hs.out = "prepared" => ~hs.late)
+ReleaseBeforeAbortEvent == H(hs.events > 0 => ~hs.held)
+OneInitialOutcome ==
+    H(hs.pc = "done" => hs.events = (IF hs.out = "prepared" THEN 0 ELSE 1))
+
+DeniedNeverConnects == T(tg.denied => tg.tried = {})
+OnlyAllowedAddressesTried == T(tg.tried \subseteq tg.allowed)
+OneTargetPermit == T(tg.acquired <= 1)
+ConnectingBalanced == T(tg.pc = "done" => tg.connecting = 0)
+HandoffInTime == T(tg.out = "handoff" => ~tg.late)
+FailureReleasesEverything ==
+    T(tg.pc = "done" /\ tg.out # "handoff" => ~tg.permit /\ ~tg.viewer)
+
+ActivateOnlyRunning == S(~ss.bad)
+CountedIsDelivered == S(\A i \in Dirs : ss.d[i].cnt = ss.d[i].got)
+\* A normal peer_eof (not forced, not owner loss) drained both directions, and
+\* lost no read byte unless the WS viewer itself closed first.
+PeerEofDelivered ==
+    S(ss.pc = "done" /\ ss.cause = "peer_eof" /\ ~ss.forced /\ ~ss.lost =>
+        /\ BothDone(ss)
+        /\ \A i \in Dirs : (ss.ws /\ i = "o" /\ ss.feof = "v")
+                           \/ ss.d[i].pend + ss.d[i].got = 1)
+NoPayloadAfterCause == S(~ss.late)
+SingleWsClose == S(ss.closes <= 1)
+FirstCauseStands ==
+    S(ss.first # "none" =>
+        ss.cause = ss.first
+        \/ (ss.first = "admin" /\ ss.cause = "close_timeout"))
+EofNotRelabelled ==
+    S(ss.eofFirst => ss.cause \notin
+        {"session_expired", "server_shutdown", "admin", "ip", "internal_error"})
+AcceptedCommandKeepsCause ==
+    S(ss.pc = "done" /\ ss.cmd # "none" =>
+        ss.cause = ss.cmd \/ (ss.cmd = "admin" /\ ss.cause = "close_timeout"))
+FinishedHasCause == S(ss.pc = "done" => ss.cause # "none")
+ClosedExactlyOnce == S(ss.pc = "done" => ss.closed = 1)
+StreamsDroppedBeforeRecord == S(ss.closed > 0 => ~ss.open)
+=============================================================================
