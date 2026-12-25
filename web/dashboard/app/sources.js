@@ -189,7 +189,7 @@ export function mountSources(root, deps = {}) {
       state.stopped = false;
       endQuery(state);
       update();
-      if (forDeny) settleDeny();
+      if (forDeny) settleDeny(true);
       schedulePoll();
     } catch (error) {
       if (epoch !== state.epoch || state.ended) return;
@@ -205,10 +205,7 @@ export function mountSources(root, deps = {}) {
       state.failed = true;
       state.rejected = error instanceof ApiError && error.kind === 'failed' && (error.status === 400 || error.status === 405);
       if (state.rejected) state.stopped = true;
-      if (forDeny) {
-        state.deny.requerying = false;
-        state.deny.focus = null;
-      }
+      if (forDeny) settleDeny(false);
       update();
       schedulePoll();
     } finally {
@@ -463,12 +460,13 @@ export function mountSources(root, deps = {}) {
     else if (state.deny.result !== null) ui.result.focus({ preventScroll: true });
   }
 
-  // The sources query for the new state has ended and the rows are in.
-  function settleDeny() {
+  function settleDeny(rowsUpdated) {
+    // A newer change owns the focus target until its own query ends.
+    if (state.deny.pendingRequery) return;
     const key = state.deny.focus;
     state.deny.focus = null;
     state.deny.requerying = false;
-    focusDenyCaller(key);
+    if (rowsUpdated) focusDenyCaller(key);
   }
 
   // Every row button and the dialog follow the running request (DESIGN.md 요청 중 상태).

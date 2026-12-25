@@ -879,6 +879,33 @@ async function case089() {
   check('089 during a poll: the query follows the poll without X-Relay-Poll', isPoll(p.api.calls[1]) && !isPoll(p.api.calls[2]) && p.api.maxInflight === 1);
   await waitFor(() => denyBadgeOf(IP) !== null && settled(), 3000);
   check('089 during a poll: the row shows the new state', denyButtonOf(IP)?.dataset.denyAction === 'unblock');
+
+  // Finish a second block before the first block's query returns.
+  const second = '198.51.100.250';
+  for (const outcome of ['success', 'failure']) {
+    const gate = deferred();
+    const pair = denyServer([]);
+    pair.onSources = (call, n) => {
+      if (n !== 2) return null;
+      const reply = outcome === 'success' ? pair.rows(call) : fail(500);
+      return gate.promise.then(() => reply);
+    };
+    const { api } = mount(pair.api());
+    await waitFor(settled);
+    await openAndConfirm(IP);
+    await waitFor(() => api.calls.length === 2);
+    await openAndConfirm(second);
+    await waitFor(() => !dialogOpen() && resultNode() !== null);
+    const label = `089 successive blocks after first query ${outcome}`;
+    check(`${label}: second block completed before the first reply`, jsonEqual(pair.list, [IP, second])
+      && api.calls.length === 2 && document.activeElement === denyButtonOf(second));
+    gate.resolve();
+    await waitFor(() => denyBadgeOf(second) !== null && settled());
+    check(`${label}: fresh rows show both blocks`, api.calls.length === 3 && api.maxInflight === 1
+      && denyBadgeOf(IP) !== null && denyButtonOf(second)?.dataset.denyAction === 'unblock');
+    resultIs(label, fill(t.denyBlockDone, { address: second }), 'success');
+    check(`${label}: focus moves to the second result`, document.activeElement === resultRegion());
+  }
 }
 
 // The file holds an entry the relay has not applied yet: a whole-list PATCH would drop it.

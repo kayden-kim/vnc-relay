@@ -25,6 +25,7 @@ use vnc_relay_application::reload::ports::{ReloadClock, ReloadFileStore};
 use vnc_relay_application::reload::service::{ReloadOutcome, reload_paths, ticket_key_paths};
 use vnc_relay_application::reload::ticket_keys::MAX_KEY_FILE_BYTES;
 use vnc_relay_application::reload::{ChangeSource, SharedReload, WatchError};
+use vnc_relay_application::settings::Settings;
 
 use crate::config_file;
 use crate::ip_db;
@@ -159,62 +160,90 @@ impl ReloadClock for SystemReloadClock {
     }
 }
 
-/// Starts the file watcher for the config file at `config_path` (file-watch.md §5, §9 item 11).
-///
-/// Registers the OS watches first, then reads the baseline content hashes. An error means the
-/// watcher could not start.
-pub fn start<A: Clone, C: ReloadClock>(
-    config_path: &Path,
-    service: SharedReload<A>,
-    poll: Duration,
-    clock: C,
-    files: Arc<dyn ReloadFileStore>,
-    log: Arc<dyn EventSink>,
-    output: Arc<JsonLinesEventSink>,
-) -> Result<ReloadWatcher<A, C>, ReloadWatchError> {
-    let mut watcher = assemble(config_path, service, poll, clock, files, log, |queue| {
-        let feed: Box<dyn WatchGateway> = Box::new(NotifyWatchGateway::new(queue)?);
-        Ok(feed)
-    })?;
-    watcher.attach_log(output);
-    Ok(watcher)
+/// The OS watches of one start, registered before the TLS and ticket key files are read (cli-v1
+/// §1.8 stage 3). Events queue here until the watcher runs, so it sees a file that changes while
+/// the start is still checking it.
+pub struct RegisteredWatch {
+    config_path: PathBuf,
+    feed: Box<dyn WatchGateway>,
+    queue: Arc<ChangeQueue>,
+    wake: mpsc::Receiver<()>,
 }
 
-/// Builds the watcher around `make_feed`, so tests can replace the OS backend.
-fn assemble<A: Clone, C: ReloadClock>(
+/// Registers the OS watches of the config file at `config_path` and of the TLS and ticket key
+/// files that `settings` uses (file-watch.md §5, §9 item 11). An error means that changes cannot
+/// be detected.
+pub fn register(
     config_path: &Path,
-    service: SharedReload<A>,
-    poll: Duration,
-    clock: C,
-    files: Arc<dyn ReloadFileStore>,
-    log: Arc<dyn EventSink>,
+    settings: &Settings,
+) -> Result<RegisteredWatch, ReloadWatchError> {
+    register_with(config_path, settings, |queue| {
+        let feed: Box<dyn WatchGateway> = Box::new(NotifyWatchGateway::new(queue)?);
+        Ok(feed)
+    })
+}
+
+/// `register` around `make_feed`, so tests can replace the OS backend.
+fn register_with(
+    config_path: &Path,
+    settings: &Settings,
     make_feed: impl FnOnce(Arc<ChangeQueue>) -> Result<Box<dyn WatchGateway>, ReloadWatchError>,
-) -> Result<ReloadWatcher<A, C>, ReloadWatchError> {
+) -> Result<RegisteredWatch, ReloadWatchError> {
     let config_path = std::path::absolute(config_path)
         .map_err(|error| ReloadWatchError::new(format!("{}: {error}", config_path.display())))?;
     let (queue, wake) = ChangeQueue::new();
-    let feed = make_feed(Arc::clone(&queue))?;
-    let mut watcher = ReloadWatcher {
+    let mut feed = make_feed(Arc::clone(&queue))?;
+    let mut paths = vec![config_path.clone()];
+    // A file whose directory is missing is a path error of that file, not a watch failure. The
+    // file checks after this stage report it under its config key (cli-v1 §2.2).
+    paths.extend(reload_paths(settings).into_iter().filter(|path| {
+        std::path::absolute(path).is_ok_and(|path| path.parent().is_some_and(Path::is_dir))
+    }));
+    let plan = watch_plan(&paths)?;
+    queue.set_targets(plan.targets);
+    feed.watch_dirs(&plan.dirs, &BTreeSet::new())?;
+    Ok(RegisteredWatch {
         config_path,
-        service,
         feed,
         queue,
         wake,
-        poll,
-        clock: Arc::new(clock),
-        files,
-        log,
-        watched: Vec::new(),
-        key_files: BTreeSet::new(),
-        processed: BTreeMap::new(),
-        notify_failed: false,
-        seen_generation: 0,
-        log_output: None,
-        ip_db: None,
-        optional_missing: false,
-    };
-    watcher.attach()?;
-    Ok(watcher)
+    })
+}
+
+impl RegisteredWatch {
+    /// Connects the watches to the reload service and records the baseline content hashes. Every
+    /// watched directory must be registered by now, so one that `register` skipped is an error
+    /// if it still cannot be watched.
+    pub fn into_watcher<A: Clone, C: ReloadClock>(
+        self,
+        service: SharedReload<A>,
+        poll: Duration,
+        clock: C,
+        files: Arc<dyn ReloadFileStore>,
+        log: Arc<dyn EventSink>,
+    ) -> Result<ReloadWatcher<A, C>, ReloadWatchError> {
+        let mut watcher = ReloadWatcher {
+            config_path: self.config_path,
+            service,
+            feed: self.feed,
+            queue: self.queue,
+            wake: self.wake,
+            poll,
+            clock: Arc::new(clock),
+            files,
+            log,
+            watched: Vec::new(),
+            key_files: BTreeSet::new(),
+            processed: BTreeMap::new(),
+            notify_failed: false,
+            seen_generation: 0,
+            log_output: None,
+            ip_db: None,
+            optional_missing: false,
+        };
+        watcher.attach()?;
+        Ok(watcher)
+    }
 }
 
 /// Automatic partial reload watcher (file-watch.md §2–§6). Drive it with [`ReloadWatcher::run`].
@@ -231,7 +260,7 @@ pub struct ReloadWatcher<A, C> {
     log_output: Option<Arc<JsonLinesEventSink>>,
     /// Files watched now: the config file plus the service's TLS paths (file-watch.md §9 item 9).
     watched: Vec<PathBuf>,
-    /// Ticket key files seen so far; they are read with their size limit.
+    /// Ticket key files of the running and last parsed settings.
     key_files: BTreeSet<PathBuf>,
     /// Content hash per watched file at the last processed state. `None` means the file is missing
     /// (file-watch.md §4 step 2).
@@ -289,6 +318,48 @@ struct FileStamp {
 struct Candidate {
     config: Option<Vec<u8>>,
     hashes: BTreeMap<PathBuf, Option<u64>>,
+}
+
+/// The poll baseline must describe what validation saw, including failed reads.
+/// A shared path read with different contents needs another poll, not just the last hash.
+struct ValidationFileStore<'a> {
+    files: &'a dyn ReloadFileStore,
+    key_files: &'a BTreeSet<PathBuf>,
+    hashes: Mutex<BTreeMap<PathBuf, Option<u64>>>,
+}
+
+impl ValidationFileStore<'_> {
+    fn record(&self, path: &Path, result: io::Result<Vec<u8>>) -> io::Result<Vec<u8>> {
+        // When a path is also a ticket key, polling reads at most limit + 1 bytes.
+        let hash = result.as_deref().ok().map(|bytes| {
+            if self.key_files.contains(path) {
+                content_hash(&bytes[..bytes.len().min(MAX_KEY_FILE_BYTES as usize + 1)])
+            } else {
+                content_hash(bytes)
+            }
+        });
+        self.hashes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(path.to_path_buf())
+            .and_modify(|previous| {
+                if *previous != hash {
+                    *previous = None;
+                }
+            })
+            .or_insert(hash);
+        result
+    }
+}
+
+impl ReloadFileStore for ValidationFileStore<'_> {
+    fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
+        self.record(path, self.files.read(path))
+    }
+
+    fn read_limited(&self, path: &Path, limit: u64) -> io::Result<Vec<u8>> {
+        self.record(path, self.files.read_limited(path, limit))
+    }
 }
 
 /// Targets and directories for a set of watched files.
@@ -353,7 +424,7 @@ fn add_target(plan: &mut WatchPlan, path: &Path) {
 }
 
 impl<A: Clone, C: ReloadClock> ReloadWatcher<A, C> {
-    /// Registers the watches and records the baseline hashes (file-watch.md §9 item 11).
+    /// Completes the registration and records the baseline hashes (file-watch.md §9 item 11).
     fn attach(&mut self) -> Result<(), ReloadWatchError> {
         self.watched = self.current_watched();
         self.sync_notify()?;
@@ -381,7 +452,11 @@ impl<A: Clone, C: ReloadClock> ReloadWatcher<A, C> {
 
     /// Reads one watched file.
     fn read_watched(&self, path: &Path) -> io::Result<Vec<u8>> {
-        if self.key_files.contains(path) {
+        self.read_path(path, &self.key_files)
+    }
+
+    fn read_path(&self, path: &Path, key_files: &BTreeSet<PathBuf>) -> io::Result<Vec<u8>> {
+        if path != self.config_path && key_files.contains(path) {
             self.files.read_limited(path, MAX_KEY_FILE_BYTES)
         } else {
             self.files.read(path)
@@ -415,12 +490,14 @@ impl<A: Clone, C: ReloadClock> ReloadWatcher<A, C> {
             }
         }
         self.queue.set_targets(targets);
-        // `assemble` first registers config/TLS alone; `attach_log` then adds
+        // The start first registers config/TLS alone; `attach_log` then adds
         // optional log directories without making their failure fatal (Q111).
         self.sync_log_notify(plan.dirs, db_dirs, hidden)
     }
 
-    fn attach_log(&mut self, output: Arc<JsonLinesEventSink>) {
+    /// Watches the directory of the log file too. Its registration failure is recorded and
+    /// retried on each poll tick; it does not stop the start (Q111).
+    pub fn attach_log(&mut self, output: Arc<JsonLinesEventSink>) {
         if output.file_path().is_none() {
             return;
         }
@@ -563,29 +640,52 @@ impl<A: Clone, C: ReloadClock> ReloadWatcher<A, C> {
             )),
             _ => None,
         };
-        // A newly referenced file is hashed before it is validated, so a write
-        // in between stays a difference for the next poll.
+        // Keep a baseline even for paths validation skips after an earlier error.
+        // Don't change how we poll the previous watch set if this candidate is vetoed.
+        let mut next_keys = BTreeSet::new();
         if let Some(Ok(next)) = &parsed {
-            self.key_files
-                .extend(ticket_key_paths(&next.settings).cloned());
+            next_keys.extend(ticket_key_paths(&next.settings).cloned());
             for path in reload_paths(&next.settings) {
-                candidate
-                    .hashes
-                    .entry(path)
-                    .or_insert_with_key(|path| self.hash_of(path));
+                candidate.hashes.entry(path).or_insert_with_key(|path| {
+                    self.read_path(path, &next_keys)
+                        .ok()
+                        .map(|bytes| content_hash(&bytes))
+                });
             }
         }
         let queue = Arc::clone(&self.queue);
         let is_current = || queue.generation() == window && !*stop.borrow();
         let at = SystemTime::now();
+        let parsed_config = matches!(parsed, Some(Ok(_)));
         let outcome = match parsed {
-            Some(parsed) => service.handle_config(parsed, &is_current, at),
+            Some(parsed) => {
+                let validation = ValidationFileStore {
+                    files: self.files.as_ref(),
+                    key_files: &next_keys,
+                    hashes: Mutex::default(),
+                };
+                let outcome = service.handle_config_from(parsed, &validation, &is_current, at);
+                let mut hashes = validation
+                    .hashes
+                    .into_inner()
+                    .unwrap_or_else(PoisonError::into_inner);
+                // The config baseline always belongs to the bytes we parsed.
+                hashes.remove(&self.config_path);
+                candidate.hashes.extend(hashes);
+                outcome
+            }
             None => service.handle_unreadable(&is_current, at),
         };
-        drop(service);
-        self.seen_generation = window;
         let handled = !matches!(outcome, ReloadOutcome::Discarded);
         if handled {
+            service.acknowledge_patch();
+        }
+        drop(service);
+        self.seen_generation = window;
+        if handled {
+            if parsed_config {
+                self.key_files = next_keys;
+            }
             self.refresh_watch_set(candidate.hashes);
         }
         Some(handled)
@@ -727,7 +827,12 @@ impl<A: Clone, C: ReloadClock> ReloadWatcher<A, C> {
                 detail: Some(detail),
             });
         }
-        if hashes == self.processed && !db_changed {
+        let patch_pending = self
+            .service
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .patch_pending();
+        if hashes == self.processed && !db_changed && !patch_pending {
             Flow::Continue
         } else {
             self.episode(ChangeSource::Poll, stop).await
@@ -1030,6 +1135,10 @@ mod tests {
         let base_dir = config_path.parent().expect("config directory");
         let running = config_file::parse_candidate(running_text.as_bytes(), base_dir)
             .expect("valid running config");
+        let registered = register_with(&config_path, &running.settings, |_queue| {
+            let feed: Box<dyn WatchGateway> = Box::new(FakeWatchGateway { refuse });
+            Ok(feed)
+        })?;
         let cell = Arc::new(snapshot::Cell::<()>::new(ReloadSnapshot::new(
             running.clone(),
             None,
@@ -1043,17 +1152,12 @@ mod tests {
             Arc::new(crate::ticket::TicketJwksStore),
             sink.clone(),
         );
-        let watcher = assemble(
-            &config_path,
+        let watcher = registered.into_watcher(
             Arc::new(Mutex::new(service)),
             POLL,
             FakeReloadClock { requests },
             files.clone(),
             sink.clone(),
-            |_queue| {
-                let feed: Box<dyn WatchGateway> = Box::new(FakeWatchGateway { refuse });
-                Ok(feed)
-            },
         )?;
         let (stop_sender, stop) = watch::channel(false);
         Ok(Fixture {
@@ -1645,6 +1749,44 @@ mod tests {
         );
     }
 
+    /// spec: operations.md:OPS-041 partial
+    #[tokio::test]
+    async fn poll_reloads_a_certificate_restored_after_successful_validation() {
+        let Fixture {
+            mut watcher,
+            mut sleeps,
+            files,
+            sink,
+            config_path,
+            mut stop,
+            _stop_sender,
+            ..
+        } = fixture_running(&tls_config("old"));
+        for name in ["new.crt", "new.key"] {
+            set_beside(&files, &config_path, name, b"original");
+        }
+        files.set(&config_path, tls_config("new").as_bytes());
+        let cert = config_path.with_file_name("new.crt");
+        let during = (files.clone(), cert.clone());
+        watcher
+            .service
+            .lock()
+            .expect("reload")
+            .arm_before_validation(Box::new(move || during.0.set(&during.1, b"intermediate")));
+        tick_through_episode(&mut watcher, &mut sleeps, &mut stop).await;
+        files.set(&cert, b"original");
+        tick_through_episode(&mut watcher, &mut sleeps, &mut stop).await;
+        assert_eq!(
+            sink.names(),
+            [
+                "reload_change_detected",
+                "reload_applied",
+                "reload_change_detected",
+                "reload_applied",
+            ]
+        );
+    }
+
     #[tokio::test]
     async fn a_newly_referenced_file_rewritten_after_validation_is_read_again() {
         let Fixture {
@@ -1710,6 +1852,128 @@ mod tests {
         assert_eq!(cell.current().settings.relay.tcp_viewer.allow, before);
     }
 
+    /// Polls without OS notifications. An unchanged tick returns immediately;
+    /// an episode releases its own quiet window and gap on the paused tokio clock.
+    async fn poll_restoration(after_patch: bool) {
+        use crate::config_edit::{FsConfigFileStore, TomlConfigDocumentGateway};
+        use vnc_relay_application::management::config::{
+            ConfigActor, ConfigChange, ConfigEditService, ConfigPatch, ConfigService, ConfigValue,
+        };
+        use vnc_relay_domain::account::Name;
+
+        let dir = db_dir(if after_patch { "patch" } else { "validation" });
+        let path = dir.join("vnc-relay.toml");
+        let cert = dir.join("cert.pem");
+        let original = RELAY_CONFIG.replace(
+            "[management]\n",
+            "[management]\nconfig_edit = true\ncert_file = \"cert.pem\"\nkey_file = \"key.pem\"\n",
+        );
+        std::fs::write(&path, &original).expect("write config");
+        std::fs::write(&cert, "cert").expect("write certificate");
+        std::fs::write(dir.join("key.pem"), "key").expect("write key");
+        let running = config_file::parse_candidate(original.as_bytes(), &dir).expect("config");
+        let registered = register_with(&path, &running.settings, |_| {
+            let refuse = Arc::default();
+            let feed: Box<dyn WatchGateway> = Box::new(FakeWatchGateway { refuse });
+            Ok(feed)
+        })
+        .expect("register");
+        let cell = Arc::new(snapshot::Cell::new(ReloadSnapshot::new(
+            running.clone(),
+            None,
+            Some(()),
+        )));
+        let sink = Arc::new(SpyEventSink::default());
+        let files = Arc::new(FsReloadFileStore);
+        let service = Arc::new(Mutex::new(ReloadService::new(
+            running,
+            Arc::clone(&cell),
+            files.clone(),
+            Arc::new(StubReloadTlsStore),
+            Arc::new(crate::ticket::TicketJwksStore),
+            sink.clone(),
+        )));
+        let mut watcher = registered
+            .into_watcher(
+                service.clone(),
+                POLL,
+                SystemReloadClock,
+                files,
+                sink.clone(),
+            )
+            .expect("watcher");
+        let (_sender, mut stop) = watch::channel(false);
+        let permits_original = || {
+            cell.current()
+                .settings
+                .relay
+                .tcp_viewer
+                .allow
+                .as_ref()
+                .expect("enabled")
+                .permits(PeerIp::new(IpAddr::from([127, 0, 0, 1])))
+        };
+        if after_patch {
+            let edit = ConfigEditService::new(
+                service,
+                Arc::new(FsConfigFileStore),
+                Arc::new(TomlConfigDocumentGateway),
+                path.clone(),
+                dir.clone(),
+                Arc::new(crate::clock::SystemClock::new()),
+                sink.clone(),
+            );
+            let actor = ConfigActor {
+                admin_account: Name::parse("alice").expect("account"),
+                peer_ip: PeerIp::new(IpAddr::from([127, 0, 0, 1])),
+            };
+            let request = ConfigPatch {
+                revision: edit.get().expect("get").revision.expect("readable"),
+                changes: vec![ConfigChange {
+                    key: "relay.tcp_viewer.allow".to_owned(),
+                    value: ConfigValue::Strings(vec!["127.0.0.2".to_owned()]),
+                }],
+            };
+            edit.patch(actor, request).expect("patch");
+            assert!(!permits_original());
+            std::fs::write(&path, original).expect("restore original");
+        } else {
+            let changed = original.replace("allow = [\"127.0.0.1\"]", "allow = [\"127.0.0.2\"]");
+            std::fs::write(&path, changed).expect("change allow list");
+            let removed = cert.clone();
+            service
+                .lock()
+                .expect("reload")
+                .arm_before_validation(Box::new(move || {
+                    std::fs::remove_file(removed).expect("hide certificate");
+                }));
+            assert_eq!(watcher.on_tick(&mut stop).await, Flow::Continue);
+            assert_eq!(sink.names(), ["reload_change_detected", "reload_rejected"]);
+            assert!(permits_original());
+            std::fs::write(cert, "cert").expect("restore certificate");
+        }
+        assert_eq!(watcher.on_tick(&mut stop).await, Flow::Continue);
+        let restored = permits_original();
+        let events = sink.names();
+        assert_eq!(watcher.on_tick(&mut stop).await, Flow::Continue);
+        std::fs::remove_dir_all(dir).expect("remove fixture");
+        assert_eq!(restored, after_patch, "the restored files must take effect");
+        assert_eq!(events.last(), Some(&"reload_applied"));
+        assert_eq!(sink.names(), events, "a stable file needs no retry");
+    }
+
+    /// spec: operations.md:OPS-041 partial
+    #[tokio::test(start_paused = true)]
+    async fn poll_applies_original_restored_after_patch() {
+        poll_restoration(true).await;
+    }
+
+    /// spec: operations.md:OPS-041 partial
+    #[tokio::test(start_paused = true)]
+    async fn poll_recovers_certificate_restored_after_validation_error() {
+        poll_restoration(false).await;
+    }
+
     /// spec: operations.md:OPS-041 partial
     #[tokio::test]
     async fn a_config_saved_during_the_start_is_applied_by_the_first_poll() {
@@ -1721,6 +1985,12 @@ mod tests {
         let running = config_file::parse_candidate(&loaded, &dir).expect("running config");
         // Saved after the start read it and before the watcher exists.
         std::fs::write(&config_path, RELAY_CANDIDATE).expect("save config");
+        let registered = register_with(&config_path, &running.settings, |_queue| {
+            let refuse = Arc::default();
+            let feed: Box<dyn WatchGateway> = Box::new(FakeWatchGateway { refuse });
+            Ok(feed)
+        })
+        .expect("watch registers");
         let cell = Arc::new(snapshot::Cell::<()>::new(ReloadSnapshot::new(
             running.clone(),
             None,
@@ -1736,24 +2006,79 @@ mod tests {
             sink.clone(),
         );
         let (requests, mut sleeps) = mpsc::unbounded_channel();
-        let mut watcher = assemble(
-            &config_path,
-            Arc::new(Mutex::new(service)),
-            POLL,
-            FakeReloadClock { requests },
-            store.clone(),
-            sink.clone(),
-            |_queue| {
-                let refuse = Arc::default();
-                let feed: Box<dyn WatchGateway> = Box::new(FakeWatchGateway { refuse });
-                Ok(feed)
-            },
-        )
-        .expect("watcher assembles");
+        let mut watcher = registered
+            .into_watcher(
+                Arc::new(Mutex::new(service)),
+                POLL,
+                FakeReloadClock { requests },
+                store.clone(),
+                sink.clone(),
+            )
+            .expect("watcher connects");
         store.finish();
         let (_stop_sender, mut stop) = watch::channel(false);
         tick_through_episode(&mut watcher, &mut sleeps, &mut stop).await;
         assert_eq!(sink.names(), ["reload_change_detected", "reload_applied"]);
+    }
+
+    /// The OS watch exists before the certificate is read, so its replacement needs no poll.
+    ///
+    /// spec: operations.md:OPS-026 partial
+    #[tokio::test]
+    async fn a_certificate_replaced_during_the_start_is_applied_without_a_poll() {
+        const NO_POLL: Duration = Duration::from_secs(3600);
+        const LIMIT: Duration = Duration::from_secs(20);
+        let dir = db_dir("startup-certificate");
+        let config_path = dir.join("vnc-relay.toml");
+        let text = RELAY_CONFIG.replacen(
+            "[management]\n",
+            "[management]\ncert_file = \"cert.pem\"\nkey_file = \"key.pem\"\n",
+            1,
+        );
+        std::fs::write(&config_path, &text).expect("write config");
+        std::fs::write(dir.join("cert.pem"), "old").expect("write certificate");
+        std::fs::write(dir.join("key.pem"), "key").expect("write key");
+        let running = config_file::parse_candidate(text.as_bytes(), &dir).expect("running config");
+        let store = Arc::new(StartupFileStore::default());
+        let registered = register(&config_path, &running.settings).expect("watch registers");
+        // The TLS check of the start reads the file, then an operator replaces it.
+        store.read(&dir.join("cert.pem")).expect("startup read");
+        std::fs::write(dir.join("cert.pem"), "new").expect("replace certificate");
+        let cell = Arc::new(snapshot::Cell::<()>::new(ReloadSnapshot::new(
+            running.clone(),
+            None,
+            Some(()),
+        )));
+        let sink = Arc::new(SpyEventSink::default());
+        let service = ReloadService::new(
+            running,
+            cell,
+            store.clone(),
+            Arc::new(StubReloadTlsStore),
+            Arc::new(crate::ticket::TicketJwksStore),
+            sink.clone(),
+        );
+        let watcher = registered
+            .into_watcher(
+                Arc::new(Mutex::new(service)),
+                NO_POLL,
+                SystemReloadClock,
+                store.clone(),
+                sink.clone(),
+            )
+            .expect("watcher connects");
+        store.finish();
+        let (stop_sender, stop) = watch::channel(false);
+        let task = tokio::spawn(watcher.run(stop));
+        tokio::time::timeout(LIMIT, async {
+            while !sink.names().contains(&"reload_applied") {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("not applied: {:?}", sink.names()));
+        stop_sender.send_replace(true);
+        task.await.expect("watcher task");
     }
 
     #[test]

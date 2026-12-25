@@ -1014,6 +1014,130 @@ fn fails_with_exit_code_3_when_management_certificate_is_missing() {
     assert_released(ports);
 }
 
+/// Management TLS files in `dir`, whose key does not match its certificate,
+/// and a ticket key file in `dir`.
+fn split_directory_config(ports: Ports, dir: &str) -> String {
+    config_text(ports).replacen(
+        "[management]\n",
+        &format!("[management]\ncert_file = '{dir}/cert.pem'\nkey_file = '{dir}/key.pem'\n"),
+        1,
+    ) + &format!(
+        "\n[relay.ticket.viewer]\nenabled = true\nissuer = 'issuer.example'\nrelay_host = 'relay.example'\npublic_keys_file = '{dir}/viewer.jwks'\n"
+    )
+}
+
+/// Denies listing a directory until dropped. Its files stay readable, but the
+/// OS refuses to watch it.
+struct Unwatchable(PathBuf);
+
+impl Unwatchable {
+    fn new(dir: &Path) -> Self {
+        #[cfg(windows)]
+        Self::icacls(dir, &["/deny", "*S-1-1-0:(RD)"]);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o311))
+                .unwrap_or_else(|error| panic!("chmod {}: {error}", dir.display()));
+        }
+        let denied = Self(dir.to_path_buf());
+        assert!(
+            std::fs::read_dir(dir).is_err(),
+            "the directory can still be listed; do not run this test as root"
+        );
+        denied
+    }
+
+    #[cfg(windows)]
+    fn icacls(dir: &Path, args: &[&str]) {
+        let status = Command::new("icacls")
+            .arg(dir)
+            .args(args)
+            .stdout(Stdio::null())
+            .status()
+            .unwrap_or_else(|error| panic!("icacls: {error}"));
+        assert!(status.success(), "icacls {args:?} failed");
+    }
+}
+
+impl Drop for Unwatchable {
+    fn drop(&mut self) {
+        #[cfg(windows)]
+        Self::icacls(&self.0, &["/remove:d", "*S-1-1-0"]);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&self.0, std::fs::Permissions::from_mode(0o755));
+        }
+    }
+}
+
+/// spec: operations.md:OPS-028 partial
+#[test]
+fn change_detection_is_prepared_before_the_tls_and_ticket_files_are_checked() {
+    let _lock = lock_ports();
+    let ports = Ports::free();
+    let config = setup_with("watch-before-files", &split_directory_config(ports, "tls"));
+    let dir = config.with_file_name("tls");
+    std::fs::create_dir(&dir).unwrap_or_else(|error| panic!("create tls: {error}"));
+    for (fixture, name) in [
+        ("server-chain.pem", "cert.pem"),
+        ("other-key-p256.pem", "key.pem"),
+    ] {
+        std::fs::copy(tls_file(fixture), dir.join(name))
+            .unwrap_or_else(|error| panic!("copy {fixture}: {error}"));
+    }
+    write(&dir.join("viewer.jwks"), "{}");
+    let denied = Unwatchable::new(&dir);
+    let run = serve(&config);
+    drop(denied);
+    assert_eq!(run.code, Some(1), "{}", run.stderr);
+    let expected = pairs(&[("watch_unavailable", "")]);
+    assert_eq!(startup_failures(&run.stdout), expected);
+    assert_eq!(run.errors(), expected);
+    assert_released(ports);
+    // The same files fail their own checks once the directory can be watched.
+    let run = serve(&config);
+    assert_eq!(run.code, Some(3), "{}", run.stderr);
+    let expected = pairs(&[
+        ("tls_file_invalid", "management.key_file"),
+        (
+            "ticket_keys_invalid",
+            "relay.ticket.viewer.public_keys_file",
+        ),
+    ]);
+    assert_eq!(startup_failures(&run.stdout), expected);
+    assert_eq!(run.errors(), expected);
+    assert_released(ports);
+}
+
+/// A missing directory is the path error of the files in it, not a failure of
+/// change detection, although the directory cannot be watched either.
+///
+/// spec: operations.md:OPS-002 partial
+/// spec: operations.md:OPS-070 partial
+#[test]
+fn a_missing_tls_or_ticket_directory_is_reported_under_its_config_key() {
+    let _lock = lock_ports();
+    let ports = Ports::free();
+    let config = setup_with(
+        "missing-tls-directory",
+        &split_directory_config(ports, "no-such-directory"),
+    );
+    let run = serve(&config);
+    assert_eq!(run.code, Some(3), "{}", run.stderr);
+    let expected = pairs(&[
+        ("tls_file_invalid", "management.cert_file"),
+        (
+            "ticket_keys_invalid",
+            "relay.ticket.viewer.public_keys_file",
+        ),
+    ]);
+    assert_eq!(startup_failures(&run.stdout), expected);
+    assert_eq!(run.errors(), expected);
+    assert_released(ports);
+}
+
 fn checks_tls_files_before_binding_a_taken_status_port() {
     let _lock = lock_ports();
     let ports = Ports::free();

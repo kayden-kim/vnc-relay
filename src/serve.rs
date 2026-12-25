@@ -21,7 +21,7 @@ use vnc_relay_adapters::accounts_file::{
 use vnc_relay_adapters::clock::SystemClock;
 use vnc_relay_adapters::config_edit::{FsConfigFileStore, TomlConfigDocumentGateway};
 use vnc_relay_adapters::crypto::{CryptoError, RelayIdKey, SessionIdKey, SystemTokenSource};
-use vnc_relay_adapters::file_watch::{self, StartupFileStore, SystemReloadClock};
+use vnc_relay_adapters::file_watch::{self, RegisteredWatch, StartupFileStore, SystemReloadClock};
 use vnc_relay_adapters::ip_db::MmdbFileGateway;
 use vnc_relay_adapters::listener::{ListenerError, SupervisedListener};
 use vnc_relay_adapters::management_http::{DashboardHints, ManagementListener, ManagementServices};
@@ -176,6 +176,13 @@ pub fn start(config: &Path, host: Host) -> u8 {
         return accounts_failure(log.as_ref(), &[diagnostic]);
     }
 
+    // Stage 3: change detection. The files it watches are read in stage 4, so a
+    // file that changes while it is checked is read again.
+    let registered = match file_watch::register(config, settings) {
+        Ok(registered) => registered,
+        Err(error) => return watch_unavailable(log.as_ref(), error.detail()),
+    };
+
     // Admin sessions (management-api-v1 §1.4). An unknown account is checked
     // against the dummy hash, so it costs one password check like a known one
     // (MGT-022).
@@ -221,6 +228,7 @@ pub fn start(config: &Path, host: Host) -> u8 {
         Startup {
             running: &running,
             files,
+            registered,
         },
         Logging {
             output,
@@ -238,10 +246,12 @@ pub fn start(config: &Path, host: Host) -> u8 {
     ))
 }
 
-/// The config of this start and the file bytes it was built from.
+/// The config of this start, the file bytes it was built from, and the OS
+/// watches that wait for the reload service.
 struct Startup<'a> {
     running: &'a ConfigCandidate,
     files: Arc<StartupFileStore>,
+    registered: RegisteredWatch,
 }
 
 /// `config_file::load_candidate` over the bytes that `files` keeps.
@@ -352,7 +362,11 @@ async fn listen_until_shutdown(
     started_at: SystemTime,
     host: Host,
 ) -> u8 {
-    let Startup { running, files } = startup;
+    let Startup {
+        running,
+        files,
+        registered,
+    } = startup;
     let mut running = running.clone();
     let settings = &running.settings;
     let Logging {
@@ -432,7 +446,7 @@ async fn listen_until_shutdown(
     let settings = &running.settings;
 
     // Reload state (file-watch.md §5): the running values are the snapshot of
-    // this start. A failed watch start exits 1 before any listener is bound.
+    // this start.
     let wss_present = wss_tls.is_some();
     let management_tls_on = management_tls.is_some();
     let cell = Arc::new(snapshot::Cell::new(ReloadSnapshot::new(
@@ -471,18 +485,17 @@ async fn listen_until_shutdown(
         Arc::clone(&clock),
         Arc::clone(&log),
     ));
-    let mut watcher = match file_watch::start(
-        config,
+    let mut watcher = match registered.into_watcher(
         Arc::clone(&reload),
         settings.reload.poll,
         SystemReloadClock,
         Arc::clone(&files) as Arc<dyn ReloadFileStore>,
         Arc::clone(&log),
-        output,
     ) {
         Ok(watcher) => watcher,
         Err(error) => return watch_unavailable(log.as_ref(), error.detail()),
     };
+    watcher.attach_log(output);
     // The baselines are taken; the watcher and the reload service read the disk.
     files.finish();
     // Reading and checking a file of up to 256 MiB blocks this thread.

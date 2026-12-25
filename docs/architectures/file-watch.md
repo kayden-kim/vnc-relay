@@ -7,7 +7,7 @@
 | 구조 시점 | Current |
 | 문서 상태 | Draft |
 | 구현 대조 | Verified — 파일 감지와 설정 교체에 한정한다. [대조 기록](#대조-기록)에서 대상과 한계를 확인한다. |
-| 코드 위치 | `crates/adapters/src/file_watch.rs` `ReloadWatcher::run`·`attach`·`attach_ip_info`·`episode`·`apply`·`refresh_ip_db`, `crates/adapters/src/file_watch/feed.rs`, `crates/app/src/reload.rs` `SharedReload`·`ConfigCandidate`·`ConfigPresence`, `crates/app/src/reload/service.rs` `ReloadService`·`PreparedReload`, `crates/app/src/reload/snapshot.rs` `ReloadSnapshot`·`reload::snapshot::Cell` |
+| 코드 위치 | `crates/adapters/src/file_watch.rs` `register`·`RegisteredWatch`·`ReloadWatcher::run`·`attach`·`attach_ip_info`·`episode`·`apply`·`refresh_ip_db`, `crates/adapters/src/file_watch/feed.rs`, `crates/app/src/reload.rs` `SharedReload`·`ConfigCandidate`·`ConfigPresence`, `crates/app/src/reload/service.rs` `ReloadService`·`PreparedReload`, `crates/app/src/reload/snapshot.rs` `ReloadSnapshot`·`reload::snapshot::Cell` |
 | 코드 지도 | [코드 지도](code-map.md) |
 | 관련 스펙 | [운영 §3.3](../specs/operations.md#33-파일-변경-자동-감지와-부분-재로드), OPS-003·024~028·035·038·040·041·047~064 |
 | 관련 계약 | [설정 §1.8](../contracts/config-v4.md#18-재로드-구분), [설정 오류](../contracts/config-v4.md#21-설정-오류와-준비-실패), [관리 API §1.13~14](../contracts/management-api-v1.md#113-설정-보기-get-apiv1config), [운영 정보 자동 재로드](../contracts/ops-info-v2.md#자동-재로드) |
@@ -44,6 +44,7 @@ flowchart LR
 
 | 요소(파일·심볼) | 역할 | 소유·수명 |
 | --- | --- | --- |
+| `file_watch.rs` `RegisteredWatch` | 시작 때 등록한 OS 감시와 그동안 쌓인 변경 알림 | serve가 `register`로 만들고 `into_watcher`가 `ReloadWatcher`로 바꾼다. |
 | `file_watch.rs` `ReloadWatcher` | watched 경로·processed 해시·알림 feed·안정화·후보 최종 read | serve가 만들고 종료 시 join한다. |
 | `file_watch/feed.rs` `ChangeQueue`·`NotifyWatchGateway` | 파일 이름별 OS 알림 필터, 세대·유실 재확인·로그 신호 | watcher와 OS 콜백이 공유한다. |
 | `reload/service.rs` `ReloadService`·`PreparedReload` | 실행 Settings/presence·TLS 기준 해시·마지막 결과, 부작용 없는 준비와 commit | watcher와 ConfigEditService가 같은 `SharedReload`로 공유한다. |
@@ -58,7 +59,8 @@ flowchart LR
 | 이름 | 실제 형태·제약 |
 | --- | --- |
 | `ReloadWatcher.watched` | 설정 파일, 실행 중과 마지막 파싱 성공 후보의 TLS 경로·ticket을 켠 역할의 공개 키 경로를 합친 `Vec<PathBuf>`. 같은 경로는 한 번만 넣는다. |
-| `ReloadWatcher.processed` | 경로별 `Option<u64>` 내용 해시. 읽은 파일은 DefaultHasher 64비트, 없으면 None. 후보를 처리할 때 읽지 않은 경로는 항목이 없어 다음 주기 확인이 처리한다. 프로세스 안 감지용이며 API revision SHA-256과 다르다. |
+| `ReloadWatcher.processed` | 경로별 `Option<u64>` 내용 해시. 설정은 파싱한 바이트, TLS·공개 키는 검증이 실제로 읽은 바이트를 기준으로 한다. 읽을 수 없었거나 같은 경로에서 서로 다른 내용을 읽었으면 `None`이다. 후보를 처리할 때 읽지 않은 경로는 항목이 없어 다음 주기 확인이 처리한다. 프로세스 안 감지용 DefaultHasher 64비트이며 API revision SHA-256과 다르다. |
+| `ReloadService.patch_pending` | PATCH가 파일을 교체한 뒤 감시 작업이 아직 후보를 처리하지 않았으면 참이다. 공유 잠금 안에서만 읽고 쓴다. |
 | `ChangeQueue` | 변경 세대와 유실·실패·로그 신호. 한 episode에 `reload_change_detected`를 한 번 기록한다. |
 | `FileStamp` | 크기와 수정 시각. 안정화 read 전후를 비교한다. |
 | watcher 내부 `Candidate` | 설정 원시 바이트 `Option<Vec<u8>>`와 읽은 경로별 해시. |
@@ -77,18 +79,18 @@ flowchart LR
 
 | 순서 | 코드 위치(파일·심볼) | 처리와 상태 |
 | --- | --- | --- |
-| 1 | `file_watch/feed.rs` `ChangeQueue` | 알림·유실 재확인(OS의 Rescan 알림 포함)으로 세대를 올리고 watcher를 깨운다. `read_poll`의 해시 차이도 episode를 연다. |
+| 1 | `file_watch/feed.rs` `ChangeQueue`·`file_watch.rs` `poll_check` | 알림·유실 재확인(OS의 Rescan 알림 포함)으로 세대를 올리고 watcher를 깨운다. 주기 확인은 `read_poll`의 해시가 다르거나 `patch_pending`이면 episode를 연다. |
 | 2 | `file_watch.rs` `episode`·`wait_quiet` | `reload_change_detected`를 한 번 기록한다. Q 300ms 뒤 stat, G 100ms 뒤 다시 stat을 비교한다. 새 세대나 stop이면 재시작/중지한다. 여기서는 공유 서비스 잠금을 잡지 않는다. |
-| 3 | `file_watch.rs` `apply`·`read_candidate` | SharedReload 잠금을 잡은 뒤 설정·감시 파일을 최종 읽는다. read 뒤 stat과 세대를 다시 확인한다. 불일치면 잠금을 놓고 안정화부터 반복한다. 후보가 새로 가리키는 TLS·공개 키 파일은 검증 전에 해시를 읽어, 검증 뒤에 바뀐 내용이 다음 주기 확인에 걸린다. 공개 키 파일은 64 KiB 상한까지만 읽는다. |
-| 4 | `config_file.rs` `parse_candidate`; `reload/service.rs` `handle_config`·`handle_unreadable` | 같은 guard 안에서 바이트를 파싱한다. 읽기 실패·비UTF-8이면 unreadable 경로다. `is_current`는 세대와 stop을 준비 전후에 검사한다. |
-| 5 | `reload/service.rs` `prepare_candidate` | 켜진 TLS 내용을 검사하고 필요하면 acceptor를 만든다. 이어 `ticket_keys::load`로 후보의 공개 키 목록을 채운다. 키 오류는 `ticket_keys_invalid`로 후보 전체를 거절한다. 잘못된 후보는 Invalid, 유효하지만 비대상 차이가 있으면 RestartRequired다. 44개 동적 값/경로 차이와 TLS·공개 키 내용 차이를 합쳐 계약 순서로 정렬한다. 아직 발행·사건·이력은 없다. |
-| 6 | `reload/service.rs` `handle_config` | 낡은 후보·종료 중 후보는 Discarded다. `is_current`는 snapshot write lock을 잡은 뒤 발행 직전에도 다시 검사한다. 거절·재시작 필요는 사건과 FileWatch 이력을 기록한다. 적용 키가 없으면 Unchanged다. 설정 값이나 presence가 다르면 아래 판단에 따라 보기 정보를 갱신한다. |
+| 3 | `file_watch.rs` `apply`·`read_candidate` | SharedReload 잠금을 잡은 뒤 설정·감시 파일을 읽는다. read 뒤 stat과 세대를 다시 확인한다. 불일치면 잠금을 놓고 안정화부터 반복한다. 새 참조 파일도 해시를 구한다. 이때의 참조 파일 해시는 앞선 오류로 검증이 그 파일을 읽지 않았을 때만 쓴다. |
+| 4 | `config_file.rs` `parse_candidate_file`; `reload/service.rs` `handle_config_from`·`handle_unreadable` | 같은 잠금 안에서 설정 바이트를 파싱한다. 읽기 실패·비UTF-8이면 unreadable 경로다. `is_current`는 세대와 stop을 준비 전후에 검사한다. |
+| 5 | `reload/service.rs` `prepare_from`·`file_watch.rs` `ValidationFileStore` | 켜진 TLS 내용을 검사하고 필요하면 acceptor를 만든다. 이어 `ticket_keys::load`로 후보의 공개 키 목록을 채운다. 공개 키는 64 KiB 초과를 판별할 한 바이트까지 읽는다. 검증에 넘긴 바이트의 해시 또는 읽기 실패를 기록한다. 키 오류는 `ticket_keys_invalid`로 후보 전체를 거절한다. 잘못된 후보는 Invalid, 유효하지만 비대상 차이가 있으면 RestartRequired다. 44개 동적 값/경로 차이와 TLS·공개 키 내용 차이를 합쳐 계약 순서로 정렬한다. 아직 발행·사건·이력은 없다. |
+| 6 | `reload/service.rs` `handle_config_from` | 낡은 후보·종료 중 후보는 Discarded다. `is_current`는 snapshot write lock을 잡은 뒤 발행 직전에도 다시 검사한다. 거절·재시작 필요는 사건과 FileWatch 이력을 기록한다. 적용 키가 없으면 Unchanged다. 설정 값이나 presence가 다르면 아래 판단에 따라 보기 정보를 갱신한다. |
 | 7 | `reload/service.rs` `commit_prepared` | 준비 snapshot을 한 번 발행하고 running/presence/TLS 기준 해시를 바꾼다. 적용한 정책의 Reload 경고→`ReloadApplied { trigger, applied }`→이력 순서다. commit은 재검증·파일 재읽기를 하지 않는다. watcher 후보만 발행 직전의 종료·세대 veto를 받고, PATCH commit은 받지 않는다. |
-| 8 | `file_watch.rs` `refresh_watch_set` | service guard를 놓은 뒤, Discarded가 아니면 처리 해시와 감시 경로를 다시 계산하고 알림 등록을 맞춘다. 다음 변경을 기다린다. |
+| 8 | `file_watch.rs` `apply`·`refresh_watch_set` | Discarded가 아니면 거절한 후보라도 검증 때 읽은 결과로 3단계 해시를 덮고 잠금을 놓기 전에 `patch_pending`을 지운다. 잠금을 놓은 뒤 처리 해시와 감시 경로를 맞추고 알림을 등록한다. 그 사이 PATCH가 새로 남긴 표시는 지우지 않는다. |
 
 공개 키 경로가 같고 실행 중·후보 모두 그 역할의 ticket을 켰으면 키 목록의 의미를 비교한다. 내용 교체로 목록이 바뀌면 `relay.ticket.<role>.public_keys_file`을 `applied`에 더한다. 실패한 후보는 기존 설정·키를 유지한다. `watched_paths`는 후보에서 ticket을 켠 역할의 키 경로도 돌려준다. 사용 기록과 기존 연결의 기한은 재로드로 바꾸지 않는다([접속 ticket 모듈 설계](relay-access-ticket.md#44-재로드와-편집)).
 
-**보기 전용 갱신.** 명시 키 유무와 꺼진 진입점·역할·리스너·모드의 값은 `dynamic_changed_keys`·`restart_required_keys`의 의미 차이가 아니다. 적용 키가 없는 watcher 후보의 설정 값이나 presence가 다르면 `handle_config`는 그 후보의 Settings와 presence를 함께 발행한다. 표시 값과 presence는 같은 후보에서 나온다. 결과는 Unchanged이며 `reload_applied`·경고·last_reload는 바뀌지 않는다. 이 갱신은 꺼진 기능의 표시에서 생략과 명시를 구분하기 위한 것이다. `inactive_paths`는 꺼진 WSS에 TLS 경로 하나만 있어 `Settings.tls=None`인 경우 그 경로를 표시하는 fallback으로만 쓴다. 해당 파일을 읽거나 감시하지 않는다.
+**보기 전용 갱신.** 명시 키 유무와 꺼진 진입점·역할·리스너·모드의 값은 `dynamic_changed_keys`·`restart_required_keys`의 의미 차이가 아니다. 적용 키가 없는 watcher 후보의 설정 값이나 presence가 다르면 `handle_config_from`은 그 후보의 Settings와 presence를 함께 발행한다. 표시 값과 presence는 같은 후보에서 나온다. 결과는 Unchanged이며 `reload_applied`·경고·last_reload는 바뀌지 않는다. 이 갱신은 꺼진 기능의 표시에서 생략과 명시를 구분하기 위한 것이다. `inactive_paths`는 꺼진 WSS에 TLS 경로 하나만 있어 `Settings.tls=None`인 경우 그 경로를 표시하는 fallback으로만 쓴다. 해당 파일을 읽거나 감시하지 않는다.
 
 로그 알림은 위 순서에 들어가지 않는다. `reopen_log`는 내용 해시와 무관하게 Dp마다 항상 다시 연다. 로그의 일반 쓰기 알림은 재열기·재로드 세대를 만들지 않는다.
 
@@ -118,7 +120,12 @@ IP 정보 DB 파일은 위 순서에 끼어든다. 1단계의 주기 확인(`pol
 
 ## 5. 상태와 초기화
 
-`serve`는 `load_candidate`로 같은 시작 바이트의 Settings와 presence를 준비한다. 계정·런타임·시작 키·TLS·ticket 공개 키 준비 뒤 `reload::snapshot::Cell`과 `SharedReload`를 만들고 watcher·ConfigEditService에 같은 Arc를 주입한다. `file_watch::start`는 리스너 바인드 전에 감시를 등록하고 기준 해시를 읽는다. 시작하는 동안의 읽기는 `StartupFileStore`가 처음 읽은 바이트를 그대로 돌려주므로, 기준 해시는 실행 값을 만든 바이트의 해시다. 그 뒤에 바뀐 파일은 첫 주기 확인이 잡는다. `ReloadWatcher::run`은 그 뒤 spawn한다.
+`serve`는 `load_candidate`로 같은 시작 바이트의 Settings와 presence를 준비한다. 시작 때의 감시 준비는 두 단계다([CLI 계약 1.8절](../contracts/cli-v1.md#18-수동-시작과-종료)의 시작 순서).
+
+1. `file_watch::register`는 계정 검증 뒤, TLS·ticket 공개 키 파일을 읽기 전에 설정·TLS·공개 키 파일의 디렉터리를 OS에 등록한다. 그 뒤의 변경 알림은 `ChangeQueue`에 쌓인다. TLS·공개 키 파일의 디렉터리가 없으면 등록하지 않고 넘어간다. 파일 경로의 오류이므로 다음 파일 검사가 설정 키와 함께 보고한다.
+2. TLS·공개 키 검사 뒤 `reload::snapshot::Cell`과 `SharedReload`를 만들고 watcher·ConfigEditService에 같은 Arc를 주입한다. `RegisteredWatch::into_watcher`는 감시를 이 서비스에 연결하고 기준 해시를 읽는다. 아직 등록하지 않은 디렉터리는 이때 등록하며, 등록할 수 없으면 시작 실패다.
+
+시작하는 동안의 읽기는 `StartupFileStore`가 처음 읽은 바이트를 그대로 돌려주므로, 기준 해시는 실행 값을 만든 바이트의 해시다. 등록한 뒤에 바뀐 파일은 쌓인 알림이 `ReloadWatcher::run` 시작 직후 잡는다. 설정 파일은 등록 전에 읽으므로 그 사이의 변경은 첫 주기 확인이 잡는다. `run`은 리스너 바인드 전에 spawn한다.
 
 후보 처리는 watcher 작업 하나가 맡지만 PATCH·GET과도 같은 mutex로 직렬화한다. snapshot read callback에는 await·파일/네트워크 I/O를 넣지 않는다. 새 수락의 현재 상한 읽기와 permit CAS는 callback 안에서 끝나므로 교체와 수락 판단이 섞이지 않는다.
 
@@ -128,7 +135,8 @@ IP 정보 DB 파일은 위 순서에 끼어든다. 1단계의 주기 확인(`pol
 
 | 실패 지점 | 처리와 남는 상태 |
 | --- | --- |
-| 시작 설정/TLS/ticket 공개 키 감시 등록 | `startup_failed(watch_unavailable)`, 종료 코드 1. 리스너를 바인드하지 않는다. |
+| 시작 설정/TLS/ticket 공개 키 감시 등록 | `startup_failed(watch_unavailable)`, 종료 코드 1. TLS·공개 키 파일을 검사하지 않고, 리스너를 바인드하지 않는다. |
+| 시작 때 TLS·ticket 공개 키 파일의 디렉터리 없음 | 감시 실패가 아니다. 파일 검사가 `tls_file_invalid`·`ticket_keys_invalid`(종료 코드 3)로 보고한다. |
 | 실행 중 OS 알림 등록·수신 | `reload_watch_failed(notify_error)`. Dp마다 재등록하며 주기 확인은 계속한다. |
 | DB 파일만을 위한 디렉터리의 알림 등록 | 경고하지 않는다. 주기 확인으로 감지하고 Dp마다 등록을 다시 시도한다. |
 | 알림 오류가 DB 경로를 가리킴 | 그 경로를 `detail`에서 뺀다. 남는 경로가 없으면 `reload_watch_failed`를 쓰지 않는다. |
@@ -158,7 +166,7 @@ IP 정보 DB 파일은 위 순서에 끼어든다. 1단계의 주기 확인(`pol
 
 ## 8. 현재 코드와의 차이
 
-현재 공개 함수는 `prepare_candidate`·`classify_file`·`commit_prepared`, watcher 전용 `handle_config`·`handle_unreadable`이다. §10은 실행 값의 발행·소비 경계를 설명한다.
+설정 편집은 `prepare_candidate`·`classify_file`·`commit_prepared`를, 파일 감시는 `handle_config_from`·`handle_unreadable`을 쓴다. §10은 실행 값의 발행·소비 경계를 설명한다.
 
 시나리오별 현재 결과는 `cargo xtask scenarios`가 만드는 `scenario-report.md`와 CI에서 확인한다([테스트 컨벤션](../conventions/testing.md#7-테스트와-스펙-시나리오-연결)).
 
@@ -221,7 +229,7 @@ IP 정보 DB 파일은 위 순서에 끼어든다. 1단계의 주기 확인(`pol
 
 watcher의 세 결과와 성공한 변경 PATCH의 commit만 이력을 갱신한다. GET, Unchanged/Discarded watcher, PATCH 사전 거절·쓰기 실패·바이트 no-op은 갱신하지 않는다. ConfigEdit+Rejected/RestartRequired는 스키마에 있지만 현재 생성하지 않는다. PATCH 거절 감사는 별도 ConfigEditRejected다.
 
-PATCH는 같은 running Settings·TLS 기준 해시를 갱신한다. 뒤 watcher가 같은 후보를 읽으면 적용 키가 비어 Unchanged다. `reload_change_detected`는 가능하지만 추가 `reload_applied`·`config_edited`·last_reload는 없다. processed 해시·감시 경로는 정상 갱신한다.
+PATCH는 같은 running Settings·TLS 기준 해시를 갱신한다. 파일을 교체하면 적용 키가 비어도 `commit_prepared`가 `patch_pending`을 남긴다. 알림 없이 다음 주기 확인 전에 원래 파일을 복원해도 감시 작업은 복원한 설정을 읽고 적용한다. 같은 후보를 읽으면 적용 키가 비어 Unchanged다. `reload_change_detected`는 가능하지만 추가 `reload_applied`·`config_edited`·last_reload는 없다. 처리 해시와 감시 경로는 정상 갱신한다.
 
 정상 종료는 watcher의 새 적용만 막는다. GET/PATCH는 같은 mutex로 유예 동안 계속 처리하며 lifecycle·수락 stop을 되돌리지 않는다. commit이 watcher의 `is_current`를 공유하지 않으므로 파일 교체 뒤 종료 veto로 실행 적용이 빠지지 않는다.
 

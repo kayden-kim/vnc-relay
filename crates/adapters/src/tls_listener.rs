@@ -424,3 +424,25 @@ impl<IO: AsyncRead + AsyncWrite + Unpin> AsyncWrite for TlsIo<IO> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::AsyncReadExt;
+
+    #[tokio::test]
+    async fn captures_only_one_record_across_reads() {
+        let mut recorded = Recorded {
+            io: &b"ab"[..],
+            capture: Arc::new(Mutex::new(Some(vec![0; CAPTURE_LIMIT - 1]))),
+        };
+        let mut buf = [0; 2];
+        recorded.read_exact(&mut buf).await.expect("read bytes");
+        assert_eq!(&buf, b"ab");
+
+        let capture = lock(&recorded.capture);
+        let bytes = capture.as_ref().expect("handshake still in progress");
+        assert_eq!(bytes.len(), CAPTURE_LIMIT);
+        assert_eq!(bytes.last(), Some(&b'a'));
+    }
+}

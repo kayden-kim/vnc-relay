@@ -125,7 +125,7 @@ flowchart LR
 
 ### 4.3 DB 첫 읽기
 
-1. `listen_until_shutdown`이 `file_watch::start`로 감시 등록을 만든 뒤 `IpInfoService::load_startup`을 `block_in_place` 안에서 부른다. 최대 256 MiB 파일을 읽고 검사하는 동안 비동기 작업자 스레드를 막기 때문이다. `load_startup`은 경로별로 읽은 내용 표시를 돌려주고, `attach_ip_info`가 이것을 감시의 처리 상태로 삼는다. 리스너 바인드 전이다.
+1. `listen_until_shutdown`이 `RegisteredWatch::into_watcher`로 감시를 재로드 서비스에 연결한 뒤 `IpInfoService::load_startup`을 `block_in_place` 안에서 부른다. 최대 256 MiB 파일을 읽고 검사하는 동안 비동기 작업자 스레드를 막기 때문이다. `load_startup`은 경로별로 읽은 내용 표시를 돌려주고, `attach_ip_info`가 이것을 감시의 처리 상태로 삼는다. 리스너 바인드 전이다.
 2. 서로 다른 경로마다 `IpDbFileGateway::read`를 한 번 부른다. 두 키가 같은 파일이면 한 번 읽어 두 키에 쓴다.
 3. 키마다 `IpDbLookupGateway::supports`로 필드가 있는지 본다. 있으면 `IpLookup`의 칸에 넣고 `ip_db_loaded(phase=startup)`, 없거나 읽기에 실패하면 `ip_db_unavailable(phase=startup)`을 쓴다.
 4. 감시 작업은 첫 읽기 뒤에 시작한다. 감시를 먼저 등록했으므로 그 사이 바뀐 파일은 알림이나 주기 확인으로 다시 읽는다.

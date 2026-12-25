@@ -3657,12 +3657,15 @@ mod tests {
         let viewer_conn = prepared.context().conn_id;
         let owner = harness.start(prepared);
         settle().await;
-        assert_eq!(harness.snapshot().waiting[0].context.conn_id, viewer_conn);
         assert!(
             actions
                 .lock()
                 .expect("actions")
                 .contains(&RelayCloseAction::IpDenied)
+        );
+        assert!(
+            matches!(harness.snapshot().waiting.as_slice(), [entry] if entry.context.conn_id == viewer_conn),
+            "the viewer must keep waiting instead of being paired with a denied server"
         );
         let events = harness.events();
         assert!(events.iter().any(|event| matches!(

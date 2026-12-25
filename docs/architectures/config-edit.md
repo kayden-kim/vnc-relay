@@ -93,6 +93,8 @@ ticket 10개 항목은 WS·WSS 역할 뒤, `mode1` 앞에 놓으며 모두 `dyna
 
 단계 8은 편집 전후 **파일 텍스트/바이트**가 같은지를 판정한다. 파일에 pending 동적 변경이 있고 PATCH가 다른 키를 고치면 후보 전체를 적용한다. `reload_applied.applied`와 응답 `applied`에는 실행값이 바뀐 키 전부를 넣고, `config_edited.config_keys`에는 요청 `changes` 중 파일값이 바뀐 키만 넣는다. no-op이면 pending 변경은 watcher 몫으로 남긴다. 이 구분은 [API §1.14](../contracts/management-api-v1.md#114-동적-설정-편집-patch-apiv1config) 단계 6·8·10과 [운영 정보 config_edited](../contracts/ops-info-v2.md#관리자-로그인과-종료)를 따른다.
 
+파일 교체에 성공하면 `commit_prepared`가 같은 잠금 안에서 `patch_pending`을 설정한다. 알림이 없고 파일이 PATCH 전 내용으로 돌아와도 다음 주기 확인에서 후보를 다시 읽는다. 감시 작업이 이 표시를 지우는 시점은 [파일 감지 모듈의 처리 순서](file-watch.md#4-처리-순서)를 따른다.
+
 ## 5. 파일 포트와 OS 경계
 
 포트는 app에 선언하고 adapters가 구현한다. 포트가 반환하는 진단은 `ConfigDiagnostic`, 값은 app 자료형이다([레이어 규칙](code-map.md#레이어와-의존-방향), [설정 §1.10](../contracts/config-v4.md#110-관리-api-편집의-파일-쓰기)).

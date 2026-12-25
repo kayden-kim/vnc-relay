@@ -137,6 +137,32 @@ mod tests {
         );
     }
 
+    /// spec: management.md:MGT-019 partial
+    #[test]
+    fn expiry_after_authorization_prevents_command_execution() {
+        let h = test_support::harness();
+        let login = login(&h);
+        h.clock.set(test_support::secs(299));
+        let mut admin = h
+            .auth
+            .authorize(Some(login.token.as_str()))
+            .unwrap_or_else(|error| panic!("{error:?}"));
+        assert!(
+            h.auth
+                .check_csrf(&admin, Some(admin.session().csrf.as_str()))
+                .is_ok()
+        );
+
+        h.clock.set(test_support::secs(300));
+        let mut ran = false;
+        let result = h.auth.accept(&mut admin, || {
+            ran = true;
+            Some(())
+        });
+        assert!(!ran);
+        assert_eq!(result, Err(AuthError::Unauthenticated));
+    }
+
     // Each touch moves the idle deadline by Si. The absolute deadline (1000 s
     // here) caps it, and the cap is never moved.
     /// spec: management.md:MGT-025 partial

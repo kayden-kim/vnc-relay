@@ -278,6 +278,16 @@ async fn log_directory_registration_failure_keeps_poll_and_retries() {
         .unwrap_or_else(|e| panic!("open: {e}")),
     );
     let files = Arc::new(FsReloadFileStore);
+    let refuse = Arc::new(AtomicBool::new(true));
+    let attempts = Arc::new(AtomicU64::new(0));
+    let registered = register_with(&config, &settings.settings, |_| {
+        Ok(Box::new(FakeLogWatchGateway {
+            log_dir,
+            refuse: refuse.clone(),
+            attempts: attempts.clone(),
+        }))
+    })
+    .unwrap_or_else(|e| panic!("config registration must succeed: {e}"));
     let service = ReloadService::new(
         settings.clone(),
         Arc::new(snapshot::Cell::new(ReloadSnapshot::new(
@@ -288,25 +298,16 @@ async fn log_directory_registration_failure_keeps_poll_and_retries() {
         Arc::new(crate::ticket::TicketJwksStore),
         log.clone(),
     );
-    let refuse = Arc::new(AtomicBool::new(true));
-    let attempts = Arc::new(AtomicU64::new(0));
     let (requests, _sleeps) = mpsc::unbounded_channel();
-    let mut watcher = assemble(
-        &config,
-        Arc::new(Mutex::new(service)),
-        Duration::from_secs(30),
-        FakeReloadClock(requests),
-        files,
-        log.clone(),
-        |_| {
-            Ok(Box::new(FakeLogWatchGateway {
-                log_dir,
-                refuse: refuse.clone(),
-                attempts: attempts.clone(),
-            }))
-        },
-    )
-    .unwrap_or_else(|e| panic!("config registration must succeed: {e}"));
+    let mut watcher = registered
+        .into_watcher(
+            Arc::new(Mutex::new(service)),
+            Duration::from_secs(30),
+            FakeReloadClock(requests),
+            files,
+            log.clone(),
+        )
+        .unwrap_or_else(|e| panic!("config registration must succeed: {e}"));
     watcher.attach_log(log.clone());
     assert!(watcher.notify_failed);
     assert_eq!(attempts.load(Ordering::SeqCst), 1);

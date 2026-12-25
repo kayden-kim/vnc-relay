@@ -53,6 +53,8 @@ pub struct ReloadService<A> {
     running: Arc<Settings>,
     presence: Arc<ConfigPresence>,
     last_reload: Option<LastReload>,
+    /// A PATCH replaced the file since the watcher last handled a candidate.
+    patch_pending: bool,
     cell: Arc<snapshot::Cell<A>>,
     files: Arc<dyn ReloadFileStore>,
     tls: Arc<dyn ReloadTlsStore<A>>,
@@ -101,6 +103,7 @@ impl<A> ReloadService<A> {
             running: Arc::new(running),
             presence: Arc::new(presence),
             last_reload: None,
+            patch_pending: false,
             cell,
             files,
             tls,
@@ -126,6 +129,17 @@ impl<A> ReloadService<A> {
     pub fn last_reload(&self) -> Option<&LastReload> {
         self.last_reload.as_ref()
     }
+
+    /// A poll must check even a restoration to the pre-edit bytes (operations §3.3).
+    pub fn patch_pending(&self) -> bool {
+        self.patch_pending
+    }
+
+    /// The watcher handled a post-edit read under the same lock as PATCH (operations §3.3).
+    pub fn acknowledge_patch(&mut self) {
+        self.patch_pending = false;
+    }
+
     /// Files of enabled TLS listeners and ticket roles, including the last parsed candidate
     /// (config-v4 §1.8), without duplicates.
     pub fn watched_paths(&self) -> Vec<PathBuf> {
@@ -186,21 +200,27 @@ impl<A> PreparedReload<A> {
 impl<A: Clone> ReloadService<A> {
     pub fn prepare_candidate(
         &self,
-        mut candidate: ConfigCandidate,
+        candidate: ConfigCandidate,
     ) -> Result<PreparedReload<A>, PrepareReloadError> {
-        let tls = self.load_tls(&candidate.settings).map_err(|rejection| {
-            PrepareReloadError::Invalid(vec![ConfigDiagnostic {
-                error: ConfigError::TlsFileInvalid,
-                key: rejection.config_key.to_owned(),
-                message: rejection.detail.to_owned(),
-            }])
-        })?;
-        super::ticket_keys::load(
-            &mut candidate.settings,
-            self.files.as_ref(),
-            self.ticket_keys.as_ref(),
-        )
-        .map_err(PrepareReloadError::Invalid)?;
+        self.prepare_from(candidate, self.files.as_ref())
+    }
+
+    fn prepare_from(
+        &self,
+        mut candidate: ConfigCandidate,
+        files: &dyn ReloadFileStore,
+    ) -> Result<PreparedReload<A>, PrepareReloadError> {
+        let tls = self
+            .load_tls(&candidate.settings, files)
+            .map_err(|rejection| {
+                PrepareReloadError::Invalid(vec![ConfigDiagnostic {
+                    error: ConfigError::TlsFileInvalid,
+                    key: rejection.config_key.to_owned(),
+                    message: rejection.detail.to_owned(),
+                }])
+            })?;
+        super::ticket_keys::load(&mut candidate.settings, files, self.ticket_keys.as_ref())
+            .map_err(PrepareReloadError::Invalid)?;
         let restart = restart_required_keys(&self.running, &candidate.settings);
         if !restart.is_empty() {
             return Err(PrepareReloadError::RestartRequired(restart));
@@ -301,6 +321,9 @@ impl<A: Clone> ReloadService<A> {
         trigger: Trigger,
         at: SystemTime,
     ) -> Vec<String> {
+        if trigger == Trigger::ConfigEdit {
+            self.patch_pending = true;
+        }
         self.commit_if(prepared, trigger, at, &|| true)
             .unwrap_or_default()
     }
@@ -371,6 +394,19 @@ impl<A: Clone> ReloadService<A> {
         is_current: &dyn Fn() -> bool,
         at: SystemTime,
     ) -> ReloadOutcome {
+        let files = Arc::clone(&self.files);
+        self.handle_config_from(parsed, files.as_ref(), is_current, at)
+    }
+
+    /// Validates through the watcher's recording store so its next poll compares
+    /// against the bytes used here, even for rejected candidates (operations §3.3).
+    pub fn handle_config_from(
+        &mut self,
+        parsed: Result<ConfigCandidate, Vec<ConfigDiagnostic>>,
+        files: &dyn ReloadFileStore,
+        is_current: &dyn Fn() -> bool,
+        at: SystemTime,
+    ) -> ReloadOutcome {
         if !is_current() {
             return ReloadOutcome::Discarded;
         }
@@ -382,7 +418,7 @@ impl<A: Clone> ReloadService<A> {
             .ok()
             .map(|candidate| reload_paths(&candidate.settings));
         let prepared = match parsed {
-            Ok(candidate) => self.prepare_candidate(candidate),
+            Ok(candidate) => self.prepare_from(candidate, files),
             Err(diagnostics) => Err(PrepareReloadError::Invalid(diagnostics)),
         };
         if !is_current() {
@@ -467,10 +503,14 @@ impl<A: Clone> ReloadService<A> {
     }
 
     /// Loads both TLS listeners of the candidate. Rejects on the first failure.
-    fn load_tls(&self, candidate: &Settings) -> Result<TlsLoad<A>, TlsRejection> {
+    fn load_tls(
+        &self,
+        candidate: &Settings,
+        files: &dyn ReloadFileStore,
+    ) -> Result<TlsLoad<A>, TlsRejection> {
         let current = self.cell.current();
-        let wss = self.load_slot(TlsSlot::Wss, candidate, &current)?;
-        let management = self.load_slot(TlsSlot::Management, candidate, &current)?;
+        let wss = self.load_slot(TlsSlot::Wss, candidate, &current, files)?;
+        let management = self.load_slot(TlsSlot::Management, candidate, &current, files)?;
         let mut changed = wss.changed;
         changed.extend(management.changed);
         Ok(TlsLoad {
@@ -492,6 +532,7 @@ impl<A: Clone> ReloadService<A> {
         slot: TlsSlot,
         candidate: &Settings,
         current: &ReloadSnapshot<A>,
+        store: &dyn ReloadFileStore,
     ) -> Result<SlotLoad<A>, TlsRejection> {
         let Some(files) = slot.files(candidate) else {
             return Ok(SlotLoad {
@@ -500,14 +541,11 @@ impl<A: Clone> ReloadService<A> {
                 changed: Vec::new(),
             });
         };
-        let cert_pem = self
-            .files
-            .read(&files.cert_file)
-            .map_err(|_| TlsRejection {
-                config_key: slot.cert_key(),
-                detail: UNREADABLE_DETAIL,
-            })?;
-        let key_pem = self.files.read(&files.key_file).map_err(|_| TlsRejection {
+        let cert_pem = store.read(&files.cert_file).map_err(|_| TlsRejection {
+            config_key: slot.cert_key(),
+            detail: UNREADABLE_DETAIL,
+        })?;
+        let key_pem = store.read(&files.key_file).map_err(|_| TlsRejection {
             config_key: slot.key_key(),
             detail: UNREADABLE_DETAIL,
         })?;

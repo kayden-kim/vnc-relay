@@ -165,6 +165,7 @@ impl JsonLinesEventSink {
         let Some(path) = self.file_path() else { return };
         let mut output = self.output.lock().unwrap_or_else(PoisonError::into_inner);
         let stopped = output.stopped;
+        let torn = output.torn;
         let Target::File {
             handle,
             reopen_failed,
@@ -172,10 +173,18 @@ impl JsonLinesEventSink {
         else {
             return;
         };
-        match open_append(path) {
+        match open_append(path).and_then(|file| {
+            // A nonempty target might be the same file. Terminate the fragment
+            // through its original handle, never through a replacement file.
+            if torn && file.metadata().map_err(log_file_error)?.len() != 0 {
+                handle.write_all(b"\n").map_err(log_file_error)?;
+            }
+            Ok(file)
+        }) {
             Ok(file) => {
                 *handle = file;
                 *reopen_failed = false;
+                output.torn = false;
             }
             Err(error) if !*reopen_failed && !stopped => {
                 *reopen_failed = true;
@@ -241,14 +250,18 @@ fn open_append(path: &Path) -> Result<File, LogFileError> {
         .append(true)
         .create(true)
         .open(path)
-        .map_err(|error| LogFileError {
-            cause: match error.kind() {
-                ErrorKind::NotFound => "상위 디렉터리가 없다.".to_owned(),
-                ErrorKind::PermissionDenied => "권한이 없다.".to_owned(),
-                ErrorKind::IsADirectory => "디렉터리다.".to_owned(),
-                _ => format!("{error}."),
-            },
-        })
+        .map_err(log_file_error)
+}
+
+fn log_file_error(error: io::Error) -> LogFileError {
+    LogFileError {
+        cause: match error.kind() {
+            ErrorKind::NotFound => "상위 디렉터리가 없다.".to_owned(),
+            ErrorKind::PermissionDenied => "권한이 없다.".to_owned(),
+            ErrorKind::IsADirectory => "디렉터리다.".to_owned(),
+            _ => format!("{error}."),
+        },
+    }
 }
 
 /// The log file cannot be opened for appending (`log_file_unavailable`,
@@ -1502,13 +1515,13 @@ mod tests {
     }
 
     /// Accepts `room` bytes, fails once, then accepts everything.
-    struct FailingOnce {
-        bytes: Vec<u8>,
+    struct FailingOnce<W> {
+        out: W,
         room: usize,
         failed: bool,
     }
 
-    impl Write for FailingOnce {
+    impl<W: Write> Write for FailingOnce<W> {
         fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
             if !self.failed && self.room == 0 {
                 self.failed = true;
@@ -1519,29 +1532,75 @@ mod tests {
             } else {
                 buf.len().min(self.room)
             };
-            self.room = self.room.saturating_sub(taken);
-            self.bytes.extend_from_slice(&buf[..taken]);
-            Ok(taken)
+            let written = self.out.write(&buf[..taken])?;
+            self.room = self.room.saturating_sub(written);
+            Ok(written)
         }
 
         fn flush(&mut self) -> io::Result<()> {
-            Ok(())
+            self.out.flush()
         }
     }
 
     #[test]
     fn the_line_after_a_partial_write_stands_alone() {
         for (room, expected) in [(3, "one\ntwo\n"), (0, "two\n")] {
-            let mut out = FailingOnce {
-                bytes: Vec::new(),
+            let mut writer = FailingOnce {
+                out: Vec::new(),
                 room,
                 failed: false,
             };
             let mut torn = false;
-            write_record(&mut out, b"one-record\n", &mut torn).unwrap_err();
-            write_record(&mut out, b"two\n", &mut torn).unwrap();
-            let written = String::from_utf8(out.bytes).unwrap();
+            write_record(&mut writer, b"one-record\n", &mut torn).unwrap_err();
+            write_record(&mut writer, b"two\n", &mut torn).unwrap();
+            let written = String::from_utf8(writer.out).unwrap();
             assert_eq!(written, expected, "room {room}");
+        }
+    }
+
+    /// spec: operations.md:OPS-045 partial
+    #[test]
+    fn reopening_after_a_partial_write_keeps_the_separator_on_the_original_file() {
+        for replacement in [Some(""), None, Some("{}\n")] {
+            let path = std::env::temp_dir().join(format!(
+                "vnc-relay-torn-{}-{}.jsonl",
+                std::process::id(),
+                ConnId::next()
+            ));
+            let sink =
+                JsonLinesEventSink::open(&LogOutput::File(path.clone()), |_| {}, |_| {}).unwrap();
+            {
+                let mut output = sink.output.lock().unwrap();
+                let Output { target, torn, .. } = &mut *output;
+                let Target::File { handle, .. } = target else {
+                    unreachable!()
+                };
+                let mut writer = FailingOnce {
+                    out: handle,
+                    room: 1,
+                    failed: false,
+                };
+                write_record(&mut writer, b"{}\n", torn).unwrap_err();
+            }
+            let rotated = path.with_extension("old");
+            if let Some(contents) = replacement {
+                std::fs::rename(&path, &rotated).unwrap();
+                if !contents.is_empty() {
+                    std::fs::write(&path, contents).unwrap();
+                }
+            }
+            sink.reopen();
+            sink.record(&Event::ServerStarting);
+            drop(sink);
+            let written = std::fs::read_to_string(&path).unwrap();
+            std::fs::remove_file(path).unwrap();
+            if replacement.is_some() {
+                std::fs::remove_file(rotated).unwrap();
+            }
+            let line = written.strip_prefix(replacement.unwrap_or("{\n")).unwrap();
+            assert!(line.starts_with('{'), "{written:?}");
+            let event: Value = serde_json::from_str(line).unwrap();
+            assert_eq!(event["event"], "server_starting");
         }
     }
 

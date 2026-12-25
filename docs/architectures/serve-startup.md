@@ -1,14 +1,14 @@
 # `serve` 시작과 CLI 골격 모듈 설계
 
 
-이 문서는 실행파일의 CLI·진단·종료 코드와 `serve` 조립 순서를 다룬다. `serve`는 설정·계정·TLS·ticket 공개 키·감시를 준비한 뒤 필요한 리스너를 바인드한다. 단계가 실패하면 진단을 모아 stderr와 `startup_failed`로 보고하고 확보한 자원을 회수한다. 구체 종료 코드는 [CLI 계약 2.1절](../contracts/cli-v1.md#21-종료-코드)을 따른다. 수락·TLS·ticket·재로드·설정 편집의 업무 규칙은 각 모듈이 맡고 `serve`는 객체와 수명을 연결한다.
+이 문서는 실행파일의 CLI·진단·종료 코드와 `serve` 조립 순서를 다룬다. `serve`는 설정·계정·파일 감시·TLS·ticket 공개 키를 차례로 준비한 뒤 필요한 리스너를 바인드한다. 단계가 실패하면 진단을 모아 stderr와 `startup_failed`로 보고하고 확보한 자원을 회수한다. 구체 종료 코드는 [CLI 계약 2.1절](../contracts/cli-v1.md#21-종료-코드)을 따른다. 수락·TLS·ticket·재로드·설정 편집의 업무 규칙은 각 모듈이 맡고 `serve`는 객체와 수명을 연결한다.
 
 | 항목 | 값 |
 | --- | --- |
 | 구조 시점 | Current |
 | 문서 상태 | Draft |
 | 구현 대조 | Verified — 실행 값과 설정 편집 조립에 한정한다. [대조 기록](#대조-기록)에서 대상과 한계를 확인한다. |
-| 코드 위치 | `src/main.rs` `main`, `src/cli.rs` `parse`, `src/serve.rs` `run`·`listen_until_shutdown`·`config_management`·`begin_process_shutdown`, `crates/app/src/reload/snapshot.rs` `reload::snapshot::Cell`, `crates/app/src/reload/service.rs` `ReloadService`, `crates/app/src/management/config.rs` `ConfigEditService`, `crates/adapters/src/file_watch.rs` `start`·`ReloadWatcher` |
+| 코드 위치 | `src/main.rs` `main`, `src/cli.rs` `parse`, `src/serve.rs` `run`·`listen_until_shutdown`·`config_management`·`begin_process_shutdown`, `crates/app/src/reload/snapshot.rs` `reload::snapshot::Cell`, `crates/app/src/reload/service.rs` `ReloadService`, `crates/app/src/management/config.rs` `ConfigEditService`, `crates/adapters/src/file_watch.rs` `register`·`RegisteredWatch`·`ReloadWatcher` |
 | 코드 지도 | [코드 지도 2절](code-map.md#2-코드-위치와-구성요소) |
 | 관련 스펙 | [운영 스펙 3.1절](../specs/operations.md#31-설정-검증과-시작), OPS-001, OPS-002(일부), OPS-039(일부) |
 | 관련 계약 | [CLI 계약](../contracts/cli-v1.md) 1.1·1.3·1.4·1.5·1.8·2절, [설정 계약 2.1절](../contracts/config-v4.md#21-설정-오류와-준비-실패), [운영 정보 계약](../contracts/ops-info-v2.md) 1.5·1.6절(시작·종료 사건)·[1.12절](../contracts/ops-info-v2.md#112-상태-리스너와-엔드포인트)(상태 리스너를 먼저 연다) |
@@ -26,7 +26,7 @@
   - 명령행 해석: `serve --config <path>`(`--config=<path>` 포함, 한 번만), `--help`·`-h`, `--version`·`-V`. `admin`은 [계정 준비 모듈](admin-accounts.md), Windows 전용 `service`는 [서비스 모듈](windows-service.md)에 실행을 넘긴다. 그 밖의 하위 명령·옵션은 `usage_error`(종료 코드 2)다.
   - 진단 출력: `error[<code>] key=<key>: <message>`, `warning[<code>] key=<key>: <message>`. 키가 없으면 ` key=`를 뺀다(1.5절).
   - 종료 코드 매핑: 사용법 2, 설정 3, 리스너 4, 계정 파일 5, 런타임 준비 1, 정상 종료 0.
-  - `serve` 시작 순서: 설정·presence 읽기와 로그 열기 → 계정 검증·인증 서비스 → 런타임·종료 신호 → 시작 키 → TLS 검사 → ticket 공개 키 검사 → snapshot·공유 재로드·설정 서비스·감시 등록 → IP 정보 DB 첫 읽기 → 리스너 바인드. TLS·ticket 공개 키 오류는 함께 모은다([접속 ticket 모듈 설계](relay-access-ticket.md#41-시작)). IP 정보 DB 오류는 경고만 쓰고 시작을 막지 않는다([접속 출처 모듈 설계](source-stats.md#43-db-첫-읽기)).
+  - `serve` 시작 순서: 설정·presence 읽기와 로그 열기 → 계정 검증 → 감시 등록 → 인증 서비스 → 런타임·종료 신호 → 시작 키 → TLS 검사 → ticket 공개 키 검사 → snapshot·공유 재로드·설정 서비스·감시 연결 → IP 정보 DB 첫 읽기 → 리스너 바인드. TLS·ticket 공개 키 오류는 함께 모은다([접속 ticket 모듈 설계](relay-access-ticket.md#41-시작)). IP 정보 DB 오류는 경고만 쓰고 시작을 막지 않는다([접속 출처 모듈 설계](source-stats.md#43-db-첫-읽기)).
   - 단계마다 운영 로그 사건을 기록한다: `server_starting`, 설정 경고(`phase` = `startup`), 진단마다 `startup_failed`, 정상 종료 때 `server_stopped`. 필드 규칙은 [운영 로그 모듈 설계 4·6절](ops-log.md#4-처리-순서)이다.
   - 계정 파일 읽기와 형식·해시 문자열 검사(1.3·1.4절), 계정이 없을 때의 시작 거절, Ubuntu의 권한 경고(1.6절).
   - 리스너 바인드 실패 수집과 실패 때 이미 바인드한 리스너 닫기.
@@ -132,8 +132,8 @@ flowchart LR
 | 1 | `src/main.rs` `main`, `src/cli.rs` `parse` | 인수를 해석한다. 오류면 `error[usage_error]`와 사용법을 stderr에 쓰고 2로 끝난다. | `Command::Serve { config }` | 2단계 |
 | 2 | `src/serve.rs` `start`, `config_file::load_candidate`, `JsonLinesEventSink::open` | 같은 바이트에서 Settings와 presence를 얻는다. 설정 진단은 모두 출력하고 3으로 끝난다. 로그를 열지 못해도 3이다. 성공하면 기록부 사슬 `MetricsSink → SourcesSink → 로그 출력`을 만들고([메트릭](metrics.md), [접속 출처](source-stats.md)) server_starting·시작 경고를 쓴다. | ConfigCandidate·로그 출력·`Metrics`·`SourceStats`·빈 `IpLookup` | 3단계 |
 | 3 | `accounts_file::load`, `accounts::require_any` | `settings.admin.accounts_file`을 읽고 검증한다. 경고는 stderr에 쓴다. 진단이 있거나 계정이 없으면 모두 쓰고, 진단마다 `startup_failed`를 기록하고, 5로 끝난다. | `LoadedAccounts` | 4단계 |
-| 4 | `src/serve.rs` `start`, `ShutdownSignal::register`, `generate_startup_keys`, `tls_checks`, `reload::ticket_keys::load` | 인증 서비스·tokio 런타임·신호·시작 키를 준비한다. 런타임 준비 실패는 1이다. 켜진 WSS·관리 TLS를 모두 검사한 뒤 ticket을 켠 역할의 공개 키 파일을 검사한다. 오류가 있으면 파일별 진단과 `startup_failed`를 남기고 3으로 끝난다. | 인증·런타임·신호·시작 키·검사 통과 acceptor·공개 키를 채운 후보 | 5단계 |
-| 5 | `listen_until_shutdown`, `config_management`, `file_watch::start`, `ReloadWatcher::attach_ip_info`, `IpInfoService::load_startup` | 공개 키를 채운 후보·TLS로 ReloadCell을 만든다. ReloadService에 `TicketJwksStore`를 주입한다. Arc/Mutex로 감싸 설정 서비스와 watcher에 공유한다. 켠 역할의 공개 키 파일도 감시한다. 감시 등록 후 기준 해시를 읽는다. 설정·TLS·공개 키의 기준은 `StartupFileStore`가 보관한 시작 읽기의 바이트다. 감시 시작 실패는 바인드 전 `watch_unavailable`·1이다. 이어 `block_in_place` 안에서 DB를 처음 읽고, 그 읽기가 본 내용 표시와 `[ip_info]` DB 경로를 감시에 더한다. DB 오류는 `ip_db_unavailable` 경고만 쓰고 시작을 계속한다. 그 뒤 watcher를 spawn한다. | cell·SharedReload·ConfigService·`IpInfoService`·`SourcesService`·감시 작업 | 6단계 |
+| 4 | `src/serve.rs` `start`, `file_watch::register`, `ShutdownSignal::register`, `generate_startup_keys`, `tls_checks`, `reload::ticket_keys::load` | 설정·TLS·공개 키 파일의 OS 감시를 먼저 등록한다. 실패하면 파일을 검사하지 않고 `watch_unavailable`·1로 끝난다. 이어 인증 서비스·tokio 런타임·신호·시작 키를 준비한다. 런타임 준비 실패는 1이다. 켜진 WSS·관리 TLS를 모두 검사한 뒤 ticket을 켠 역할의 공개 키 파일을 검사한다. 오류가 있으면 파일별 진단과 `startup_failed`를 남기고 3으로 끝난다. | `RegisteredWatch`·인증·런타임·신호·시작 키·검사 통과 acceptor·공개 키를 채운 후보 | 5단계 |
+| 5 | `listen_until_shutdown`, `config_management`, `RegisteredWatch::into_watcher`, `ReloadWatcher::attach_log`, `ReloadWatcher::attach_ip_info`, `IpInfoService::load_startup` | 공개 키를 채운 후보·TLS로 ReloadCell을 만든다. ReloadService에 `TicketJwksStore`를 주입한다. Arc/Mutex로 감싸 설정 서비스와 watcher에 공유한다. 4단계에서 등록한 감시를 재로드 서비스에 연결하고 기준 해시를 읽는다. 설정·TLS·공개 키의 기준은 `StartupFileStore`가 보관한 시작 읽기의 바이트다. 그때까지 등록하지 못한 디렉터리가 남으면 바인드 전 `watch_unavailable`·1이다. 로그 디렉터리의 감시를 더한다. 이어 `block_in_place` 안에서 DB를 처음 읽고, 그 읽기가 본 내용 표시와 `[ip_info]` DB 경로를 감시에 더한다. DB 오류는 `ip_db_unavailable` 경고만 쓰고 시작을 계속한다. 그 뒤 watcher를 spawn한다. | cell·SharedReload·ConfigService·`IpInfoService`·`SourcesService`·감시 작업 | 6단계 |
 | 6 | `Settings::status_listener`, `net::bind_one`, `Settings::management_listener`, `Settings::other_listeners`, `net::bind` | 상태→관리→나머지 순으로 바인드한다. 상태 작업은 바인드 직후 시작한다. 상태와 관리는 같은 count-only Lm과 현재 값 source를 쓴다. 실패는 모두 모아 성공 리스너·상태·감시를 회수하고 listener_bind_failed·4로 끝난다. | 바인드한 리스너·상태 작업 | 7단계 |
 | 7 | `listen_until_shutdown`, `ManagementListener::new`, `TcpEntryPoint::run`, `WsEntryPoint::run` | ready 사건을 쓰고 준비 상태로 바꾼 뒤(종료 요청이나 리스너 장애가 먼저면 둘 다 하지 않는다) count-only L/Lw, source를 가진 TcpTargetGateway·RelayRuntime·RelayService를 만든다. 관리 query/terminate/config와 DashboardHints를 주입하고 관리·중계·G 감독 작업을 실행한다. | 준비 상태·공유 runtime·작업 소유자 | 종료 감독 |
 
@@ -153,7 +153,7 @@ Force는 종료 교환 완료를 기다리는 새 유예가 아니다. 세션은
 
 ## 5. 상태와 초기화
 
-- 초기화 시점: 런타임과 신호 처리기는 계정 파일 검증이 끝난 뒤 만든다. 앞 단계에서 실패하면 스레드를 만들지 않는다.
+- 초기화 시점: 파일 감시는 계정 파일 검증이 끝난 뒤 등록한다. 런타임과 신호 처리기는 그다음에 만든다. 앞 단계에서 실패하면 런타임 스레드를 만들지 않는다.
 - 상태 소유: 시작 `ConfigCandidate`는 리스너 계획 등 비대상 조립 값이다. 실행 동적 값은 cell이 소유하고 서비스가 교체한다. L/Lw/Lm은 사용량만 저장한다. 프로세스 사이 공유 상태는 없다.
 - 주입: 같은 cell을 RuntimeSettingsSource로 중계·대상 connector·관리 조회·수락·상태·DashboardHints에 전달한다. snapshot read callback은 동기적이고 I/O를 하지 않는다. 현재 상한과 permit CAS는 callback 안에서 함께 처리한다.
 - TLS: 검사 통과 acceptor는 초기 snapshot에 들어간다. WSS와 관리는 TlsSource가 새 TLS 협상마다 현재 acceptor를 선택한다. 기존 TLS 연결의 세션을 교체하지 않는다.
@@ -172,7 +172,8 @@ Force는 종료 교환 완료를 기다리는 새 유예가 아니다. 세션은
 | 런타임·신호 처리기·시작 키 생성 | `runtime_unavailable`, 종료 코드 1 | 없음 | 없음 |
 | `tls::load_acceptor`(검사마다) | `tls_file_invalid`, 실패한 파일마다 stderr 한 줄과 `startup_failed`. 모든 검사를 마친 뒤 종료 코드 3. 리스너는 바인드하지 않는다. | 없음 | OPS-002 |
 | `reload::ticket_keys::load` | `ticket_keys_invalid`, 진단마다 stderr 한 줄과 `startup_failed`. TLS 오류와 함께 모아 종료 코드 3. 리스너는 바인드하지 않는다. | 없음 | OPS-070 |
-| `config_management` 경로 준비·`file_watch::start` | 각각 runtime_unavailable 또는 watch_unavailable, 종료 코드 1. 리스너 바인드 전 종료 | 없음 | OPS-028(감시) |
+| `file_watch::register` | `watch_unavailable`, 종료 코드 1. TLS·ticket 공개 키 파일을 검사하기 전에 끝난다. TLS·공개 키 파일의 디렉터리가 없는 경우는 여기서 실패로 보지 않는다. 파일 검사가 그 설정 키의 `tls_file_invalid`·`ticket_keys_invalid`로 보고한다. | 없음 | OPS-028(감시) |
+| `config_management` 경로 준비·`RegisteredWatch::into_watcher` | 각각 runtime_unavailable 또는 watch_unavailable, 종료 코드 1. 리스너 바인드 전 종료 | 없음 | OPS-028(감시) |
 | `net::bind_one`, `net::bind` | 실패마다 `listener_bind_failed`, 성공한 리스너를 닫고 상태 리스너 작업을 멈춘 뒤 종료 코드 4 | 없음 | OPS-002, OPS-039 |
 | 실행 중 필수 리스너의 복구 불가능 수락 오류 | `listener_failed` 진단, `shutdown_started(fatal_error,error)`, 기존 G·정리 뒤 종료 코드 1. 시작 실패 사건은 없다. | 장애 준비 상태 유지 | OPS-046 |
 
