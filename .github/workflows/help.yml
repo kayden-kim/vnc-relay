@@ -1,6 +1,7 @@
 # Operator help site on GitHub Pages (docs/how-to/publish-help.md section 3.5).
 # Pull requests only build and check the site. A push to main also publishes it
-# (user decision 2026-11-11 (Q221)). The browser tests stay in the local gates.
+# (user decision 2026-11-11 (Q221)). The browser tests run in
+# the local gates and in scenarios.yml, which is started by hand.
 name: help
 
 on:
