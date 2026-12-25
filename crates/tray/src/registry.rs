@@ -7,6 +7,7 @@ use windows_registry::{CURRENT_USER, LOCAL_MACHINE};
 
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const VALUE: &str = "vnc-relay-tray";
+const ERROR_FILE_NOT_FOUND: i32 = 2;
 
 pub fn language() -> Language {
     for (path, name) in [
@@ -41,15 +42,18 @@ pub fn sign_in(executable: &Path) -> bool {
         .is_ok_and(|value| rules::run_value_matches(&value, &executable.to_string_lossy()))
 }
 
-pub fn toggle_sign_in(executable: &Path) -> Result<(), Reason> {
-    let checked = sign_in(executable);
+pub fn set_sign_in(executable: &Path, enabled: bool) -> Result<(), Reason> {
     let key = CURRENT_USER
         .create(RUN)
         .map_err(|error| registry_error(error.code().0))?;
-    if checked {
-        key.remove_value(VALUE)
-    } else {
+    if enabled {
         key.set_string(VALUE, format!("\"{}\"", executable.display()))
+    } else {
+        match key.remove_value(VALUE) {
+            // Already off.
+            Err(error) if error.code().0 & 0xffff == ERROR_FILE_NOT_FOUND => Ok(()),
+            result => result,
+        }
     }
     .map_err(|error| registry_error(error.code().0))
 }

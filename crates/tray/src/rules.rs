@@ -60,17 +60,49 @@ impl State {
             dashboard: self == Self::Running && config_readable,
             log: self != Self::Missing && config_readable && log_file,
             config: self != Self::Missing && config_path,
+            sign_in: true,
         }
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Enabled {
     pub start: bool,
     pub stop: bool,
     pub dashboard: bool,
     pub log: bool,
     pub config: bool,
+    pub sign_in: bool,
+}
+
+/// Requests the worker has not answered yet, by action generation. Their items
+/// stay disabled so that one intent is not sent twice.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Pending {
+    /// A start or stop request.
+    pub service: Option<u64>,
+    pub sign_in: Option<u64>,
+}
+
+impl Pending {
+    /// A snapshot answers every request up to `handled`, the last action the
+    /// worker performed before reading it. A periodic snapshot read earlier
+    /// leaves a later request pending.
+    pub fn answer(&mut self, handled: u64) {
+        self.service.take_if(|sent| *sent <= handled);
+        self.sign_in.take_if(|sent| *sent <= handled);
+    }
+
+    pub fn gate(self, mut enabled: Enabled) -> Enabled {
+        if self.service.is_some() {
+            enabled.start = false;
+            enabled.stop = false;
+        }
+        if self.sign_in.is_some() {
+            enabled.sign_in = false;
+        }
+        enabled
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -300,10 +332,36 @@ mod tests {
                 stop: true,
                 dashboard: false,
                 log: false,
-                config: true
+                config: true,
+                sign_in: true,
             }
         );
         assert!(!State::Running.enabled(false, true, true).dashboard);
+    }
+
+    #[test]
+    fn pending_requests_keep_their_items_disabled_until_the_worker_answers_them() {
+        let stopped = State::Stopped(0).enabled(true, true, true);
+        let mut pending = Pending {
+            service: Some(2),
+            sign_in: Some(3),
+        };
+        // A periodic snapshot read before either request was performed.
+        pending.answer(1);
+        let enabled = pending.gate(stopped);
+        assert_eq!(
+            (enabled.start, enabled.stop, enabled.sign_in),
+            (false, false, false)
+        );
+        assert!(enabled.log && enabled.config);
+        assert!(!pending.gate(State::Running.enabled(true, true, true)).stop);
+
+        pending.answer(2);
+        let enabled = pending.gate(stopped);
+        assert_eq!((enabled.start, enabled.sign_in), (true, false));
+
+        pending.answer(3);
+        assert_eq!(pending.gate(stopped), stopped);
     }
 
     /// spec: windows-tray.md:TRAY-008 partial

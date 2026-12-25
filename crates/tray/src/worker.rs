@@ -48,7 +48,8 @@ pub enum Action {
     Dashboard,
     Log,
     Config,
-    SignIn,
+    /// The wanted sign-in state, so that a repeated request changes nothing.
+    SignIn(bool),
 }
 impl Action {
     pub fn text(self) -> Text {
@@ -58,7 +59,7 @@ impl Action {
             Self::Dashboard => Text::Dashboard,
             Self::Log => Text::Log,
             Self::Config => Text::Config,
-            Self::SignIn => Text::SignIn,
+            Self::SignIn(_) => Text::SignIn,
         }
     }
 }
@@ -68,7 +69,9 @@ pub enum Request {
     Action(Action, u64),
 }
 pub enum Reply {
-    Snapshot(Arc<Snapshot>),
+    /// With the generation of the last action performed before it was read,
+    /// 0 before the first action.
+    Snapshot(Arc<Snapshot>, u64),
     Failure(Action, u64, Reason),
 }
 
@@ -81,6 +84,7 @@ pub fn spawn() -> io::Result<(Sender<Request>, Receiver<Reply>)> {
         .spawn(move || {
             let mut snapshot = Arc::new(Snapshot::initial());
             let mut next_refresh = Instant::now();
+            let mut handled = 0;
             loop {
                 let request = match inbox
                     .recv_timeout(next_refresh.saturating_duration_since(Instant::now()))
@@ -89,18 +93,21 @@ pub fn spawn() -> io::Result<(Sender<Request>, Receiver<Reply>)> {
                     Err(mpsc::RecvTimeoutError::Timeout) => Request::Refresh,
                     Err(mpsc::RecvTimeoutError::Disconnected) => break,
                 };
-                if let Request::Action(action, generation) = request
-                    && let Err(reason) = perform(action, &snapshot, &executable)
-                    && outbox
-                        .send(Reply::Failure(action, generation, reason))
-                        .is_err()
-                {
-                    break;
+                if let Request::Action(action, generation) = request {
+                    handled = generation;
+                    if let Err(reason) = perform(action, &snapshot, &executable)
+                        && outbox
+                            .send(Reply::Failure(action, generation, reason))
+                            .is_err()
+                    {
+                        break;
+                    }
                 }
                 let started = Instant::now();
                 snapshot = Arc::new(refresh(&executable));
                 next_refresh = started + REFRESH;
-                if outbox.send(Reply::Snapshot(Arc::clone(&snapshot))).is_err() {
+                let reply = Reply::Snapshot(Arc::clone(&snapshot), handled);
+                if outbox.send(reply).is_err() {
                     break;
                 }
             }
@@ -261,7 +268,7 @@ fn perform(action: Action, snapshot: &Snapshot, executable: &Path) -> Result<(),
             Some(path) => open_location(path, false),
             None => Err(Reason::NoConfig),
         },
-        Action::SignIn => registry::toggle_sign_in(executable),
+        Action::SignIn(enabled) => registry::set_sign_in(executable, enabled),
     }
 }
 

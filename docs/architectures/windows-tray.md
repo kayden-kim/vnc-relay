@@ -35,7 +35,7 @@ flowchart LR
     WORKER -->|"조회·시작·중지"| SCM["windows-service / SCM"]
     WORKER -->|"설정 파일만 읽기·parse"| CONFIG["adapters config_file"]
     WORKER -->|"평문 GET /readyz"| STATUS["상태 리스너"]
-    WORKER -->|"Run 읽기·토글"| REG["registry.rs"]
+    WORKER -->|"Run 읽기·쓰기"| REG["registry.rs"]
     UI -->|"시작할 때 언어 읽기"| REG
     UI -->|"표시 규칙·문구"| RULES["rules.rs / copy.rs"]
 ```
@@ -48,8 +48,8 @@ flowchart LR
 | `src/ui.rs` `run`, `Items`, `icon` | 메뉴 순서·동적 줄·체크·활성 상태와 아이콘 | UI 스레드 | tray-icon, copy, rules, worker |
 | `src/message_loop.rs` `run` | Win32 메시지 펌프, 최대 약 100 ms마다 안전한 callback 실행 | UI 스레드 | windows-sys |
 | `src/worker.rs` `spawn`, `refresh`, `perform`, `probe_readyz` | 느린 I/O와 동작 직후·주기적 상태 갱신 | 작업 스레드 하나 | std, windows-service, adapters, app, registry, rules |
-| `src/registry.rs` `language`, `sign_in`, `toggle_sign_in` | 표시 언어와 사용자 Run 값 | 호출 동안만 레지스트리 핸들 보유 | windows-registry, rules |
-| `src/rules.rs` `State`, `Reason`, `config_path`, `dashboard_url` | 상태·오류·주소·명령행의 순수 규칙 | 반환 값 | std, windows-service 값 타입, copy |
+| `src/registry.rs` `language`, `sign_in`, `set_sign_in` | 표시 언어와 사용자 Run 값 | 호출 동안만 레지스트리 핸들 보유 | windows-registry, rules |
+| `src/rules.rs` `State`, `Pending`, `Reason`, `config_path`, `dashboard_url` | 상태·처리 중 요청·오류·주소·명령행의 순수 규칙 | 반환 값 | std, windows-service 값 타입, copy |
 | `src/copy.rs` `Language`, `Text` | 제안 TRC-001~023의 두 언어 문구 | 정적 문자열 | 없음 |
 | `tests/single_instance.rs` | 자식 프로세스의 중복 실행 종료 검사 | 시험 전용 임시 디렉터리 | std |
 
@@ -58,7 +58,8 @@ flowchart LR
 ## 3. 데이터와 상태
 
 - `Snapshot`: 표시 상태, 설정 경로, 설정 오류, 대시보드 URL, 로그 경로, Run 체크 상태다. 작업 스레드는 갱신마다 새 값을 만들고 `Arc<Snapshot>`을 UI에 전달한다. 채널 전달 때 문자열과 경로를 별도로 복제하지 않는다.
-- `Request`: `Refresh` 또는 동작과 세대 번호다. `Reply`는 새 snapshot 또는 실패 동작·세대·원인이다.
+- `Request`: `Refresh` 또는 동작과 세대 번호다. 로그인할 때 시작 동작은 바꿀 값(켬·끔)을 담는다. `Reply`는 새 snapshot과 그것을 읽기 전에 처리한 마지막 동작의 세대, 또는 실패 동작·세대·원인이다.
+- `Pending`: 작업 스레드가 아직 응답하지 않은 시작·중지 요청과 로그인할 때 시작 요청의 세대다. 그동안 시작·중지 항목 또는 로그인할 때 시작 항목을 꺼서 같은 요청을 두 번 보내지 않는다. 요청 세대 이상을 처리한 snapshot이 오면 다시 상태를 따른다. 그 전에 읽은 주기적 snapshot은 항목을 다시 켜지 않는다.
 - UI는 메뉴 동작마다 세대 번호를 올리고 실패 줄을 지운다. 이전 동작의 늦은 실패 응답은 버린다. 주기적 갱신은 실패 줄을 지우지 않는다.
 - 설정 오류 줄은 읽기 실패 동안만 존재한다. 서비스 없음 또는 SCM 조회 실패에서는 이전 설정 경로를 보존하지 않는다.
 - Run 체크는 읽은 값이 현재 실행파일을 가리킬 때만 켠다. 따옴표를 벗겨 대소문자를 구분하지 않고 비교한다. 자동 토글된 메뉴 체크는 실제 조회 값으로 되돌린 뒤 작업 결과를 반영한다.
@@ -67,7 +68,7 @@ flowchart LR
 ## 4. 처리 순서와 수명
 
 1. `main::run`은 `%LOCALAPPDATA%\vnc-relay`를 만들고 `tray.lock`을 연다. `single_instance::acquire`가 이미 잠겼다고 보고하면 GUI 객체를 만들기 전에 성공 종료한다.
-2. 잠금을 얻으면 `ui::run`이 `registry::language`로 언어를 한 번 정한다. `Items::new`가 기본 메뉴를 만들고 `TrayIconBuilder`가 초기 tooltip `VNC Relay`로 아이콘을 만든다. 첫 조회 응답부터 `VNC Relay: <상태>`로 바꾼다. 왼쪽·오른쪽 클릭 모두 기본 메뉴를 연다.
+2. 잠금을 얻으면 `ui::run`이 `registry::language`로 언어를 한 번 정한다. `Items::new`가 기본 메뉴를 만든다. 아이콘 이벤트는 쓰지 않으므로 아이콘을 만들기 전에 버리는 처리기를 등록한다. 처리기가 없으면 tray-icon이 마우스 이동까지 모든 이벤트를 한도 없는 채널에 쌓는다. 이어서 `TrayIconBuilder`가 초기 tooltip `VNC Relay`로 아이콘을 만든다. 첫 조회 응답부터 `VNC Relay: <상태>`로 바꾼다. 왼쪽·오른쪽 클릭 모두 기본 메뉴를 연다.
 3. `worker::spawn`이 채널과 작업 스레드를 만든다. UI는 `Refresh`를 보내고 메시지 펌프를 시작한다.
 4. `worker::refresh`는 SCM을 CONNECT로 열고 서비스를 QUERY_STATUS·QUERY_CONFIG로만 연다. 상태·등록 명령을 얻은 즉시 두 핸들을 닫는다. 파일 읽기와 HTTP 조회 동안 서비스 핸들을 보유하지 않는다.
 5. `rules::config_path`는 Windows의 따옴표·역슬래시 규칙으로 인수를 나눈다. `--config 값`과 `--config=값`을 받는다. 누락·빈 값·중복은 경로 없음이다. 서비스 등록 계약은 절대 경로를 보장한다.
@@ -116,6 +117,7 @@ flowchart LR
 | `rules::tests::maps_states_and_enable_table` | TRAY-003, TRAY-007 | SCM 상태 대응·메뉴 활성 표·서비스 없음의 위치 항목 |
 | `displays_service_specific_and_win32_exit_codes` | TRAY-003, TRAY-007 | 서비스 고유 코드·Win32 코드·0과 Win32 1077 생략·두 언어 |
 | `unreadable_config_disables_dashboard_and_log_only` | TRAY-009 | 설정 오류 때 활성 항목 |
+| `pending_requests_keep_their_items_disabled_until_the_worker_answers_them` | 없음 | 처리 중 요청의 항목 꺼짐·이전 snapshot 무시·응답 뒤 복원 |
 | `constructs_dashboard_urls` | TRAY-008 | IPv4·IPv6·와일드카드·TLS URL |
 | `maps_readyz_wildcards_and_preserves_other_addresses` | TRAY-003 | 상태 조회 대상 주소 |
 | `parses_config_with_windows_quoting_and_equals` | TRAY-009, TRAY-010 | 인수 인용·역슬래시·두 config 형식·누락·빈 값·중복 |

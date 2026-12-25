@@ -1,9 +1,10 @@
 //! All tray and muda objects are created, changed and dropped on this thread.
 
 use crate::copy::{Language, Text};
+use crate::rules::{Enabled, Pending};
 use crate::worker::{self, Action, Reply, Request, Snapshot};
 use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
-use tray_icon::{Icon, TrayIconBuilder};
+use tray_icon::{Icon, TrayIconBuilder, TrayIconEvent};
 
 struct Items {
     menu: Menu,
@@ -17,6 +18,8 @@ struct Items {
     config: MenuItem,
     sign_in: CheckMenuItem,
     exit: MenuItem,
+    /// What the last snapshot allows, before pending requests are applied.
+    enabled: Enabled,
 }
 
 impl Items {
@@ -33,6 +36,8 @@ impl Items {
             config: MenuItem::new(language.text(Text::Config), false, None),
             sign_in: CheckMenuItem::new(language.text(Text::SignIn), true, false, None),
             exit: MenuItem::new(language.text(Text::Exit), true, None),
+            // Nothing is known before the first snapshot; sign-in is always on.
+            enabled: Snapshot::initial().state.enabled(false, false, false),
         };
         items.menu.append_items(&[
             &items.status,
@@ -51,7 +56,12 @@ impl Items {
         Ok(items)
     }
 
-    fn apply(&mut self, snapshot: &Snapshot, language: Language) -> tray_icon::menu::Result<()> {
+    fn apply(
+        &mut self,
+        snapshot: &Snapshot,
+        pending: Pending,
+        language: Language,
+    ) -> tray_icon::menu::Result<()> {
         self.status.set_text(snapshot.state.label(language));
         if let Some(item) = self.config_error.take() {
             self.menu.remove(&item)?;
@@ -69,18 +79,24 @@ impl Items {
             self.menu.insert(&item, 1)?;
             self.config_error = Some(item);
         }
-        let enabled = snapshot.state.enabled(
+        self.enabled = snapshot.state.enabled(
             snapshot.config_error.is_none() && snapshot.dashboard.is_some(),
             snapshot.log.is_some(),
             snapshot.config_path.is_some(),
         );
+        self.set_enabled(pending);
+        self.sign_in.set_checked(snapshot.sign_in);
+        Ok(())
+    }
+
+    fn set_enabled(&self, pending: Pending) {
+        let enabled = pending.gate(self.enabled);
         self.start.set_enabled(enabled.start);
         self.stop.set_enabled(enabled.stop);
         self.dashboard.set_enabled(enabled.dashboard);
         self.log.set_enabled(enabled.log);
         self.config.set_enabled(enabled.config);
-        self.sign_in.set_checked(snapshot.sign_in);
-        Ok(())
+        self.sign_in.set_enabled(enabled.sign_in);
     }
 
     fn clear_failure(&mut self) -> tray_icon::menu::Result<()> {
@@ -113,14 +129,15 @@ impl Items {
         Ok(())
     }
 
-    fn action(&self, event: &MenuEvent) -> Option<Action> {
+    /// `sign_in` is the observed Run state; choosing the item asks for the other.
+    fn action(&self, event: &MenuEvent, sign_in: bool) -> Option<Action> {
         for (id, action) in [
             (self.start.id(), Action::Start),
             (self.stop.id(), Action::Stop),
             (self.dashboard.id(), Action::Dashboard),
             (self.log.id(), Action::Log),
             (self.config.id(), Action::Config),
-            (self.sign_in.id(), Action::SignIn),
+            (self.sign_in.id(), Action::SignIn(!sign_in)),
         ] {
             if id == event.id() {
                 return Some(action);
@@ -133,6 +150,10 @@ impl Items {
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let language = crate::registry::language();
     let mut items = Items::new(language)?;
+    // Nothing reads icon events. Without a handler tray-icon keeps every one,
+    // each pointer move included, in an unbounded channel. The handler can be
+    // set only once, so it must precede the icon.
+    TrayIconEvent::set_event_handler(Some(|_| {}));
     let tray = TrayIconBuilder::new()
         .with_menu(Box::new(items.menu.clone()))
         .with_icon(icon()?)
@@ -147,6 +168,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     requests.send(Request::Refresh)?;
     let mut generation = 0_u64;
     let mut sign_in = false;
+    let mut pending = Pending::default();
     let mut ui_error: Option<Box<dyn std::error::Error>> = None;
     let loop_result = crate::message_loop::run(|| {
         let result = (|| -> Result<bool, Box<dyn std::error::Error>> {
@@ -154,8 +176,14 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                 if event.id() == items.exit.id() {
                     return Ok(false);
                 }
-                if let Some(action) = items.action(&event) {
+                if let Some(action) = items.action(&event, sign_in) {
                     generation = generation.wrapping_add(1);
+                    match action {
+                        Action::Start | Action::Stop => pending.service = Some(generation),
+                        Action::SignIn(_) => pending.sign_in = Some(generation),
+                        Action::Dashboard | Action::Log | Action::Config => {}
+                    }
+                    items.set_enabled(pending);
                     items.clear_failure()?;
                     // Native check items toggle themselves; restore the observed
                     // registry value until the worker reads it after the action.
@@ -165,10 +193,11 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
             while let Ok(reply) = replies.try_recv() {
                 match reply {
-                    Reply::Snapshot(snapshot) => {
+                    Reply::Snapshot(snapshot, handled) => {
                         sign_in = snapshot.sign_in;
+                        pending.answer(handled);
                         tray.set_tooltip(Some(snapshot.state.label(language)))?;
-                        items.apply(&snapshot, language)?;
+                        items.apply(&snapshot, pending, language)?;
                     }
                     Reply::Failure(action, request_generation, reason)
                         if request_generation == generation =>
