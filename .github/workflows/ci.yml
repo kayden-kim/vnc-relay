@@ -1,6 +1,7 @@
 # Fast checks and release bundles on both supported OSes (docs/how-to/release.md).
-# The full test run (`cargo xtask scenarios`) stays in the local gates
-# (user decision 2026-11-08 (Q162)).
+# The full test run (`cargo xtask scenarios`) is not part of a push. It runs in
+# the local gates and in scenarios.yml, which is started by hand (user decisions
+# 2026-11-08 (Q162) and 2026-12-25).
 name: ci
 
 on:

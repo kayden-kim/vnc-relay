@@ -40,7 +40,7 @@ Windows 11 x64와 Ubuntu 24.04 LTS x64용 배포 묶음을 만들고, 버전 태
 
 - [ ] 빌드 담당자는 [개발 환경 준비](set-up-and-verify.md)에 따라 Rust와 C 빌드 도구를 준비했다. Windows에서 NASM이 없으면 `AWS_LC_SYS_PREBUILT_NASM=1`을 쓴다.
 - [ ] Ubuntu에는 GNU `tar`가, Windows에는 기본 제공 `%SystemRoot%\System32\tar.exe`가 있다.
-- [ ] 릴리스할 커밋에서 두 OS의 [전체 완료 검증](set-up-and-verify.md#34-전체-완료-검증)이 통과했다. GitHub Actions는 전체 시험을 실행하지 않는다.
+- [ ] 릴리스할 커밋에서 두 OS의 [전체 완료 검증](set-up-and-verify.md#34-전체-완료-검증)이 통과했다. `ci`는 전체 시험을 실행하지 않는다. 전체 시험은 로컬이나 수동 워크플로 [`scenarios`](#32-github-actions-검사)로 실행한다.
 - [ ] 태그를 올리려면 `kayden-kim/vnc-relay`에 push 권한이 있다.
 
 ## 3. 절차
@@ -101,7 +101,15 @@ Windows 11 x64와 Ubuntu 24.04 LTS x64용 배포 묶음을 만들고, 버전 태
 
 통과하면 실행 결과의 Artifacts에 `package-Windows`와 `package-Linux`가 생긴다. Artifacts는 GitHub의 보관 기간이 지나면 지워진다. 오래 둘 묶음은 3.3절의 Release로 낸다.
 
-`cargo xtask scenarios`(전체 시험)는 실행하지 않는다. 브라우저·`nftables`·성능 시험의 실행 환경이 로컬 게이트와 다르기 때문이다. xtask 단위 시험은 실행 환경을 타지 않아 함께 실행한다.
+`ci`는 `cargo xtask scenarios`(전체 시험)를 실행하지 않는다. 한 번에 1시간쯤 걸리고 브라우저·`nftables` 같은 실행 환경이 필요하기 때문이다. xtask 단위 시험은 실행 환경을 타지 않아 함께 실행한다.
+
+전체 시험은 워크플로 `scenarios`(`.github/workflows/scenarios.yml`)를 직접 시작해 실행한다. push나 PR로는 시작하지 않는다.
+
+```shell
+gh workflow run scenarios.yml --ref main
+```
+
+`windows-2025`와 `ubuntu-24.04`에서 `nftables`(Ubuntu)와 mdBook 0.5.4를 준비한 뒤 `cargo xtask scenarios`를 실행한다. 두 작업의 결론이 `success`이면 통과다. 실패해도 Artifacts의 `scenario-report-Windows`·`scenario-report-Linux`에서 시나리오별 결과를 볼 수 있다. 관리자 권한의 실제 Windows 서비스 시험과 성능 시험처럼 `#[ignore]`인 시험은 로컬과 마찬가지로 실행하지 않는다.
 
 ### 3.3 버전을 올리고 Release 내기
 

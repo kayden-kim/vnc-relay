@@ -1,0 +1,83 @@
+# Full test run (`cargo xtask scenarios`) on both supported OSes
+# (docs/how-to/release.md section 3.2). Started by hand only: it takes about an
+# hour, so a push runs the fast checks in ci.yml instead (user decision 2026-12-25).
+name: scenarios
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scenarios:
+    name: scenarios (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            mdbook_asset: mdbook-v0.5.4-x86_64-pc-windows-msvc.zip
+            mdbook_sha256: 8a6b2421aa522de06d746871d2b8fff9c8d71773467e310a4516d2566e7f2de4
+          - os: ubuntu-24.04
+            mdbook_asset: mdbook-v0.5.4-x86_64-unknown-linux-gnu.tar.gz
+            mdbook_sha256: 3f28de05dafca9d0f2eab99c662116b0e37b89b1d96a08f8f430b9eeae958cd7
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 180
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install the pinned toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+
+      - name: Use prebuilt NASM objects for aws-lc-sys
+        if: runner.os == 'Windows'
+        run: echo "AWS_LC_SYS_PREBUILT_NASM=1" >> $env:GITHUB_ENV
+
+      # tests/relay_dead_peer_linux.rs drops loopback packets with nft inside its
+      # own user and network namespace. Ubuntu 24.04 restricts such namespaces.
+      - name: Prepare nftables and unprivileged namespaces
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y nftables
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          unshare --user --map-root-user --net true
+
+      - name: Install mdBook 0.5.4 and check its hash
+        shell: bash
+        env:
+          ASSET: ${{ matrix.mdbook_asset }}
+          SHA256: ${{ matrix.mdbook_sha256 }}
+        run: |
+          mkdir mdbook-bin
+          cd mdbook-bin
+          curl -fsSLO "https://github.com/rust-lang/mdBook/releases/download/v0.5.4/$ASSET"
+          echo "$SHA256  $ASSET" | sha256sum -c -
+          if [ "$RUNNER_OS" = Windows ]; then
+            "$(cygpath "$SYSTEMROOT")/System32/tar.exe" -xf "$ASSET"
+            mkdir -p "$(cygpath "$RUNNER_TEMP")/mdbook"
+            mv mdbook.exe "$(cygpath "$RUNNER_TEMP")/mdbook/"
+            echo "MDBOOK=$RUNNER_TEMP\\mdbook\\mdbook.exe" >> "$GITHUB_ENV"
+          else
+            mkdir -p "$RUNNER_TEMP/mdbook"
+            tar -xzf "$ASSET" -C "$RUNNER_TEMP/mdbook"
+            echo "MDBOOK=$RUNNER_TEMP/mdbook/mdbook" >> "$GITHUB_ENV"
+          fi
+          cd ..
+          rm -r mdbook-bin
+
+      # tests/dependency_notices.rs reads the crates of both targets offline.
+      - run: cargo fetch --locked
+
+      - run: cargo xtask scenarios
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: scenario-report-${{ runner.os }}
+          path: .work/reports/scenario-report.md
+          include-hidden-files: true
+          if-no-files-found: error
