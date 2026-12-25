@@ -125,15 +125,15 @@ flowchart LR
 
 ### 4.3 DB 첫 읽기
 
-1. `listen_until_shutdown`이 `file_watch::start`로 감시 등록을 만들고 `attach_ip_info`로 DB 경로를 더한다. `attach_ip_info`는 이때 DB 파일의 내용 해시를 기준값으로 계산한다. 그 뒤 `IpInfoService::load_startup`을 `block_in_place` 안에서 부른다. 최대 256 MiB 파일을 읽고 검사하는 동안 비동기 작업자 스레드를 막기 때문이다. 리스너 바인드 전이다.
+1. `listen_until_shutdown`이 `file_watch::start`로 감시 등록을 만든 뒤 `IpInfoService::load_startup`을 `block_in_place` 안에서 부른다. 최대 256 MiB 파일을 읽고 검사하는 동안 비동기 작업자 스레드를 막기 때문이다. `load_startup`은 경로별로 읽은 내용 표시를 돌려주고, `attach_ip_info`가 이것을 감시의 처리 상태로 삼는다. 리스너 바인드 전이다.
 2. 서로 다른 경로마다 `IpDbFileGateway::read`를 한 번 부른다. 두 키가 같은 파일이면 한 번 읽어 두 키에 쓴다.
 3. 키마다 `IpDbLookupGateway::supports`로 필드가 있는지 본다. 있으면 `IpLookup`의 칸에 넣고 `ip_db_loaded(phase=startup)`, 없거나 읽기에 실패하면 `ip_db_unavailable(phase=startup)`을 쓴다.
 4. 감시 작업은 첫 읽기 뒤에 시작한다. 감시를 먼저 등록했으므로 그 사이 바뀐 파일은 알림이나 주기 확인으로 다시 읽는다.
 
 ### 4.4 다시 읽기
 
-1. 파일 감시는 DB 경로의 내용을 64 KiB씩 읽어 해시한다(`stream_hashes`). 해시는 차단 허용 작업(`spawn_blocking`)에서 계산한다. 주기 확인은 이 해시를 마지막으로 처리한 해시와 비교해, 다르면 설정 파일이 같아도 에피소드를 시작한다. DB 경로를 읽지 못하면 `reload_watch_failed`를 쓰지 않고 "읽지 못함"으로 비교한다.
-2. 에피소드가 설정 후보를 처리한 뒤(결과가 `Discarded`가 아닐 때) DB 해시를 다시 계산하고, 마지막으로 처리한 해시와 다른 경로를 모은다. 처리한 해시는 이 값으로 바꾼다. 바뀐 경로가 있고 종료 중이 아니면 `IpInfoService::refresh`를 차단 허용 작업으로 부르고 끝날 때까지 기다린다. 그래서 다시 읽기 사건은 `server_stopped`보다 먼저 기록된다. 설정 재로드 결과와 관계없다.
+1. 파일 감시는 DB 경로의 내용 표시를 `ip_db::fingerprint`로 계산한다. 일반 파일만 64 KiB씩 읽고, 256 MiB를 넘으면 읽지 않고 "상한 초과(크기)"로 본다. 계산은 차단 허용 작업(`spawn_blocking`)에서 한다. 주기 확인은 이 표시를 마지막으로 읽은 표시와 비교해, 다르면 설정 파일이 같아도 에피소드를 시작한다. DB 경로를 읽지 못하면 `reload_watch_failed`를 쓰지 않고 "읽지 못함"으로 비교한다.
+2. 에피소드가 설정 후보를 처리한 뒤(결과가 `Discarded`가 아닐 때) DB 표시를 다시 계산하고, 마지막으로 읽은 표시와 다른 경로를 모은다. 바뀐 경로가 있고 종료 중이 아니면 `IpInfoService::refresh`를 차단 허용 작업으로 부르고 끝날 때까지 기다린 뒤, `refresh`가 돌려준 표시(그 읽기가 실제로 본 내용)를 마지막 표시로 둔다. 그래서 다시 읽기 사건은 `server_stopped`보다 먼저 기록된다. 설정 재로드 결과와 관계없다.
 3. `refresh`는 그 경로의 파일을 다시 읽고 키마다 결과를 비교한다.
    - 성공이고 내용 해시가 지금 DB와 같으며 실패 기록이 없으면 아무것도 하지 않는다.
    - 성공이면 칸을 바꾸고 실패 기록을 지운 뒤 `ip_db_loaded(phase=reload)`를 쓴다.

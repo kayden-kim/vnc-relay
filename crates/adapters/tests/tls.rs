@@ -498,3 +498,42 @@ async fn host_mismatch_fails_client_without_plaintext_fallback() {
     );
     assert!(outcome.server.is_err(), "server sees the failed handshake");
 }
+
+#[test]
+fn every_certificate_entry_must_be_x509_and_the_key_file_holds_one_key() {
+    let read = |name: &str| {
+        std::fs::read_to_string(fixture(name)).unwrap_or_else(|error| panic!("{name}: {error}"))
+    };
+    let chain = read("server-chain.pem");
+    let key = read("server-key-p256.pem");
+    // A DER sequence that is not a certificate, after a valid leaf.
+    let broken_chain =
+        format!("{chain}\n-----BEGIN CERTIFICATE-----\nMAMCAQE=\n-----END CERTIFICATE-----\n");
+    let error = tls::acceptor_from_pem(broken_chain.as_bytes(), key.as_bytes())
+        .err()
+        .unwrap_or_else(|| panic!("an entry that is not X.509 fails"));
+    assert!(
+        matches!(
+            error,
+            TlsError::Malformed {
+                file: tls::File::Cert
+            }
+        ),
+        "{error:?}"
+    );
+    for second in ["server-key-p256.pem", "other-key-p256.pem"] {
+        let two_keys = format!("{key}\n{}", read(second));
+        let error = tls::acceptor_from_pem(chain.as_bytes(), two_keys.as_bytes())
+            .err()
+            .unwrap_or_else(|| panic!("two private keys fail"));
+        assert!(
+            matches!(
+                error,
+                TlsError::Malformed {
+                    file: tls::File::Key
+                }
+            ),
+            "{error:?}"
+        );
+    }
+}

@@ -996,7 +996,7 @@ fn answers_liveness_and_readiness_in_each_state_with_only_the_contract_fields() 
         &json!({ "status": "not_ready", "reason": "starting" }),
     );
 
-    lifecycle.mark_ready();
+    assert!(lifecycle.mark_ready());
     assert_json_reply(&send(server.addr, "GET", "/livez", ""), 200, &alive);
     assert_json_reply(
         &send(server.addr, "GET", "/readyz", ""),
@@ -1020,7 +1020,7 @@ fn ignores_credentials_and_queries_and_refuses_other_methods_and_paths() {
     let dir = temp_dir("status-requests");
     let log: Arc<dyn EventSink> = Arc::new(file_sink(&dir.join("relay.log")));
     let lifecycle = Arc::new(LifecycleService::new());
-    lifecycle.mark_ready();
+    assert!(lifecycle.mark_ready());
     let server = StatusServer::start(lifecycle, log, None);
     let ready = json!({ "status": "ready" });
 
@@ -1193,7 +1193,7 @@ fn serves_enabled_metrics_as_prometheus_text_without_login() {
     let dir = temp_dir("status-metrics");
     let log: Arc<dyn EventSink> = Arc::new(file_sink(&dir.join("relay.log")));
     let lifecycle = Arc::new(LifecycleService::new());
-    lifecycle.mark_ready();
+    assert!(lifecycle.mark_ready());
     let server = StatusServer::start(lifecycle, log, Some(metrics_view(readable_process())));
 
     let reply = send(server.addr, "GET", "/metrics", "");
@@ -1287,7 +1287,7 @@ fn refuses_other_methods_on_enabled_metrics_without_changing_values() {
     let dir = temp_dir("status-metrics-methods");
     let log: Arc<dyn EventSink> = Arc::new(file_sink(&dir.join("relay.log")));
     let lifecycle = Arc::new(LifecycleService::new());
-    lifecycle.mark_ready();
+    assert!(lifecycle.mark_ready());
     let server = StatusServer::start(lifecycle, log, Some(metrics_view(readable_process())));
     let relay_lines = |body: &str| -> Vec<String> {
         body.lines()
@@ -1317,7 +1317,7 @@ fn leaves_an_unreadable_process_value_without_samples() {
     let dir = temp_dir("status-metrics-unreadable");
     let log: Arc<dyn EventSink> = Arc::new(file_sink(&dir.join("relay.log")));
     let lifecycle = Arc::new(LifecycleService::new());
-    lifecycle.mark_ready();
+    assert!(lifecycle.mark_ready());
     let process = ProcessStats {
         memory_usage: None,
         ..readable_process()
@@ -1460,7 +1460,7 @@ fn drops_lines_and_notifies_only_the_first_write_failure() {
     )
     .unwrap_or_else(|error| panic!("open /dev/full: {error}"));
     for _ in 0..3 {
-        log.record(&Event::ServerStopped);
+        log.record(&Event::ServerStarting);
     }
     assert_eq!(notices.load(Ordering::Relaxed), 1);
 }

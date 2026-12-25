@@ -1742,3 +1742,146 @@ fn ticket_tables_check_defaults_required_keys_types_and_byte_bounds() {
         [problem("config_unknown_key", "relay.ticket.unknown")]
     );
 }
+
+#[test]
+fn every_bad_array_element_is_reported() {
+    let text = with_required(
+        "[relay.tcp_viewer]\nallow = [42, \"not-an-ip\"]\n[relay.ws.viewer]\nallowed_origins = [1, \"bad\"]\n[mode1]\nallow_targets = [true, \"x\"]\n",
+    );
+    assert_eq!(
+        problems(&text),
+        [
+            problem("config_type_mismatch", "relay.tcp_viewer.allow[0]"),
+            problem("config_ip_item_invalid", "relay.tcp_viewer.allow[1]"),
+            problem("config_type_mismatch", "relay.ws.viewer.allowed_origins[0]"),
+            problem(
+                "config_origin_invalid",
+                "relay.ws.viewer.allowed_origins[1]"
+            ),
+            problem("config_type_mismatch", "mode1.allow_targets[0]"),
+            problem("config_target_item_invalid", "mode1.allow_targets[1]"),
+        ]
+    );
+}
+
+#[test]
+fn a_mistyped_parent_table_adds_no_missing_key() {
+    assert_eq!(
+        problems(
+            "management = 1\n[admin]\naccounts_file = 'a.toml'\n[status]\nlisten = '127.0.0.1:18081'\n"
+        ),
+        [problem("config_type_mismatch", "management")]
+    );
+    assert_eq!(
+        problems("admin = 1\nstatus = []\n[management]\nlisten = '127.0.0.1:18080'\n"),
+        [
+            problem("config_type_mismatch", "admin"),
+            problem("config_type_mismatch", "status"),
+        ]
+    );
+}
+
+#[test]
+fn listen_conflicts_are_reported_beside_unrelated_errors() {
+    assert_eq!(
+        problems(
+            "[admin]\naccounts_file = 'a.toml'\n[management]\nlisten = '127.0.0.1:18080'\n[management.session]\nidle_secs = true\n[status]\nlisten = '127.0.0.1:18080'\n"
+        ),
+        [
+            problem("config_type_mismatch", "management.session.idle_secs"),
+            problem("config_listen_conflict", "status.listen"),
+        ]
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn drive_relative_path_values_are_refused() {
+    assert_eq!(
+        problems(
+            "[admin]\naccounts_file = 'C:accounts.toml'\n[management]\nlisten = '127.0.0.1:18080'\n[status]\nlisten = '127.0.0.1:18081'\n[log]\noutput = 'D:relay.log'\n"
+        ),
+        [
+            problem("config_value_out_of_range", "admin.accounts_file"),
+            problem("config_value_out_of_range", "log.output"),
+        ]
+    );
+    // A rooted value takes the drive of the config directory.
+    let settings = parse_ok(&with_required(
+        r"[log]
+output = '\logs\relay.log'
+",
+    ));
+    assert_eq!(
+        settings.log.output,
+        LogOutput::File(PathBuf::from(r"C:\logs\relay.log"))
+    );
+}
+
+#[test]
+fn log_output_must_not_be_a_file_the_relay_reads() {
+    let dir = temp_dir("log-alias");
+    std::fs::create_dir(dir.join("sub")).unwrap_or_else(|error| panic!("create sub: {error}"));
+    let config = dir.join("relay.toml");
+    let write = |path: &std::path::Path, text: &str| {
+        std::fs::write(path, text)
+            .unwrap_or_else(|error| panic!("write {}: {error}", path.display()));
+    };
+    for name in [
+        "accounts.toml",
+        "keys.jwks",
+        "geo.mmdb",
+        "cert.pem",
+        "key.pem",
+    ] {
+        write(&dir.join(name), "input");
+    }
+    std::fs::hard_link(dir.join("accounts.toml"), dir.join("linked.log"))
+        .unwrap_or_else(|error| panic!("hard link: {error}"));
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(dir.join("accounts.toml"), dir.join("symlinked.log"))
+        .unwrap_or_else(|error| panic!("symlink: {error}"));
+    let text = |output: &str| {
+        format!(
+            "[admin]\naccounts_file = 'accounts.toml'\n[management]\nlisten = '127.0.0.1:18080'\ncert_file = 'cert.pem'\nkey_file = 'key.pem'\n[status]\nlisten = '127.0.0.1:18081'\n[relay.ticket.viewer]\npublic_keys_file = 'keys.jwks'\n[ip_info]\nasn_db = 'geo.mmdb'\ncountry_db = 'missing.mmdb'\n[log]\noutput = '{output}'\n"
+        )
+    };
+    let mut outputs = vec![
+        "relay.toml",
+        "./sub/../relay.toml",
+        "accounts.toml",
+        "sub/../keys.jwks",
+        "cert.pem",
+        "key.pem",
+        "geo.mmdb",
+        "missing.mmdb",
+        "linked.log",
+    ];
+    if cfg!(windows) {
+        outputs.extend(["RELAY.TOML", "MISSING.MMDB"]);
+    } else {
+        outputs.push("symlinked.log");
+    }
+    for output in outputs {
+        write(&config, &text(output));
+        for diagnostics in [
+            config_file::load(&config).err(),
+            config_file::load_candidate(&config).err(),
+        ] {
+            let diagnostics = diagnostics.unwrap_or_else(|| panic!("{output} must be refused"));
+            assert_eq!(
+                diagnostics
+                    .iter()
+                    .map(|d| (d.error.code(), d.key.as_str()))
+                    .collect::<Vec<_>>(),
+                [("config_value_out_of_range", "log.output")],
+                "{output}"
+            );
+        }
+    }
+    for output in ["relay.log", "sub/accounts.toml"] {
+        write(&config, &text(output));
+        assert!(config_file::load(&config).is_ok(), "{output}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap_or_else(|error| panic!("clean: {error}"));
+}

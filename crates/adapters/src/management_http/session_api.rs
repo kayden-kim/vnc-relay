@@ -9,6 +9,7 @@ use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
+use tokio::sync::Semaphore;
 use vnc_relay_application::management::login::LoggedIn;
 use vnc_relay_application::management::session::AuthorizedAdmin;
 use vnc_relay_application::management::{AuthError, SessionView};
@@ -93,15 +94,33 @@ async fn login(shared: &Shared, peer: PeerIp, headers: &HeaderMap, body: Body) -
     };
     let prior = super::session_cookie(headers).map(str::to_owned);
     let auth = Arc::clone(&shared.auth);
-    let outcome = tokio::task::spawn_blocking(move || {
+    let outcome = check_in_slot(Arc::clone(&shared.password_checks), move || {
         auth.login(&account, &password, peer, prior.as_deref())
     })
     .await;
     match outcome {
-        Ok(Ok(logged_in)) => logged_in_response(shared, logged_in),
-        Ok(Err(error)) => refuse(error, shared.secure, headers),
-        Err(_) => internal_error(),
+        Some(Ok(logged_in)) => logged_in_response(shared, logged_in),
+        Some(Err(error)) => refuse(error, shared.secure, headers),
+        None => internal_error(),
     }
+}
+
+/// Runs a password check on a blocking thread once one of `slots` is free.
+/// The job keeps the slot until it ends, because a started check goes on after
+/// its connection is gone. A request that is dropped while it waits has not
+/// submitted anything and leaves the queue. `None` means that the check did
+/// not finish.
+async fn check_in_slot<T: Send + 'static>(
+    slots: Arc<Semaphore>,
+    check: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
+    let slot = slots.acquire_owned().await.ok()?;
+    tokio::task::spawn_blocking(move || {
+        let _slot = slot;
+        check()
+    })
+    .await
+    .ok()
 }
 
 /// `GET /api/v1/session`: the session view. A user action extends the idle
@@ -298,4 +317,40 @@ fn internal_error() -> Response {
         "internal",
         "VNC Relay 내부 오류가 났다.",
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::future::{self, Future};
+    use std::pin::pin;
+    use std::sync::mpsc;
+    use std::task::Poll;
+
+    use tokio::sync::oneshot;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn a_dropped_request_leaves_the_slot_with_its_running_check() {
+        let slots = Arc::new(Semaphore::new(1));
+        let (started, running) = oneshot::channel();
+        let (release, released) = mpsc::channel::<()>();
+        let first = tokio::spawn(check_in_slot(Arc::clone(&slots), move || {
+            let _ = started.send(());
+            let _ = released.recv();
+        }));
+        running.await.expect("the first check starts");
+        first.abort();
+        assert!(first.await.expect_err("aborted").is_cancelled());
+
+        assert_eq!(slots.available_permits(), 0);
+        let mut second = pin!(check_in_slot(Arc::clone(&slots), || 7));
+        let waiting =
+            future::poll_fn(|cx| Poll::Ready(second.as_mut().poll(cx).is_pending())).await;
+        assert!(waiting);
+
+        release.send(()).expect("the first check is still running");
+        assert_eq!(second.await, Some(7));
+        assert_eq!(slots.available_permits(), 1);
+    }
 }

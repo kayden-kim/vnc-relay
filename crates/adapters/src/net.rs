@@ -508,6 +508,8 @@ async fn accept_connections_with_keepalive<L: crate::listener::Listener, Serve, 
     let mut held = JoinSet::new();
     loop {
         let accepted = tokio::select! {
+            // A ready accept must not win over a stop that is already set.
+            biased;
             _ = stop.wait_for(|stop| *stop) => break,
             // Reaps ended holds so that their results do not pile up.
             Some(_) = held.join_next() => continue,
@@ -519,8 +521,10 @@ async fn accept_connections_with_keepalive<L: crate::listener::Listener, Serve, 
                 if crate::listener::is_fatal_accept_error(&error) {
                     break;
                 }
-                tokio::time::sleep(ACCEPT_RETRY_DELAY).await;
-                continue;
+                tokio::select! {
+                    _ = stop.wait_for(|stop| *stop) => break,
+                    () = tokio::time::sleep(ACCEPT_RETRY_DELAY) => continue,
+                }
             }
         };
         let at = Instant::now();
@@ -685,6 +689,73 @@ mod accept_tests {
             self.0
                 .send(value)
                 .unwrap_or_else(|error| panic!("send log line: {error}"));
+        }
+    }
+
+    /// Fails every accept with an error that is worth a retry.
+    struct StubListener(Arc<AtomicUsize>);
+
+    impl crate::listener::Listener for StubListener {
+        async fn accept(&mut self) -> io::Result<(TcpStream, SocketAddr)> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Err(io::ErrorKind::ConnectionAborted.into())
+        }
+        fn local_addr(&self) -> io::Result<SocketAddr> {
+            Ok(SocketAddr::from(([127, 0, 0, 1], 0)))
+        }
+    }
+
+    /// spec: operations.md:OPS-046 partial
+    #[tokio::test(start_paused = true)]
+    async fn stop_ends_accept_retries_at_once_and_wins_over_a_ready_accept() {
+        let settings = crate::config_file::parse(
+            "[admin]\naccounts_file='accounts.toml'\n[management]\nlisten='127.0.0.1:8443'\n[status]\nlisten='127.0.0.1:9090'\n",
+            std::path::Path::new("."),
+        )
+        .unwrap_or_else(|error| panic!("settings: {error:?}"));
+        let cell = Arc::new(snapshot::Cell::new(ReloadSnapshot::new(
+            vnc_relay_application::reload::ConfigCandidate {
+                settings,
+                presence: Default::default(),
+            },
+            None,
+            None,
+        )));
+        let run = |stopped| {
+            let accepts = Arc::new(AtomicUsize::new(0));
+            let (events, _lines) = mpsc::unbounded_channel();
+            let task = tokio::spawn(accept_connections(
+                ListenerKind::TcpViewer,
+                StubListener(Arc::clone(&accepts)),
+                AcceptPolicy {
+                    allow: AllowSource::tcp_viewer(Arc::clone(&cell)),
+                    relay_budget: ConnectionBudget::new(),
+                },
+                Arc::new(SpyEventSink(events)),
+                stopped,
+                |_, _, _, _| async {},
+            ));
+            (accepts, task)
+        };
+
+        let (stop, stopped) = watch::channel(false);
+        let (accepts, task) = run(stopped);
+        while accepts.load(Ordering::SeqCst) == 0 {
+            tokio::task::yield_now().await;
+        }
+        let started = Instant::now();
+        stop.send_replace(true);
+        task.await
+            .unwrap_or_else(|error| panic!("accept task: {error}"));
+        assert_eq!(started.elapsed(), Duration::ZERO, "no retry delay");
+
+        // Both branches are ready on the first poll of every loop.
+        for _ in 0..32 {
+            let (_stop, stopped) = watch::channel(true);
+            let (accepts, task) = run(stopped);
+            task.await
+                .unwrap_or_else(|error| panic!("accept task: {error}"));
+            assert_eq!(accepts.load(Ordering::SeqCst), 0);
         }
     }
 

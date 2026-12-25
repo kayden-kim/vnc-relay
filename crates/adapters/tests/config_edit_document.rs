@@ -763,3 +763,42 @@ fn server_only_wss_uses_parent_tls_and_never_records_inactive_paths() {
             .contains("relay.wss.server.cert_file")
     );
 }
+
+#[test]
+fn multi_line_string_values_add_no_lf_only_line_to_a_crlf_file() {
+    let source = format!(
+        "\u{feff}{REQUIRED}[relay.ticket.viewer]\nissuer = 'old'\n[relay.ws.viewer]\nallowed_origins = ['a']\n"
+    )
+    .replace('\n', "\r\n");
+    let value = "first\nsecond \"q\" \\ \r\u{1}";
+    let next = edit(
+        &source,
+        &[
+            change(
+                "relay.ticket.viewer.issuer",
+                ConfigValue::String(value.to_owned()),
+            ),
+            change(
+                "relay.ticket.viewer.relay_host",
+                ConfigValue::String(value.to_owned()),
+            ),
+            change("relay.ws.viewer.allowed_origins", strings(&[value, value])),
+        ],
+    );
+    assert_eq!(
+        next.matches('\n').count(),
+        next.matches("\r\n").count(),
+        "{next:?}"
+    );
+    let table: toml::Table = next
+        .trim_start_matches('\u{feff}')
+        .parse()
+        .unwrap_or_else(|error| panic!("invalid edited TOML: {error}"));
+    for key in ["issuer", "relay_host"] {
+        assert_eq!(
+            table["relay"]["ticket"]["viewer"][key].as_str(),
+            Some(value)
+        );
+    }
+    assert_eq!(array_values(&next), [value, value]);
+}

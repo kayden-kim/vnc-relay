@@ -47,6 +47,9 @@ pub struct WsRelayStream<S> {
     terminal_close: bool,
     raw_terminal_disposal: bool,
     transport_eof: bool,
+    /// A data frame write failed. The frame can never finish, so no Close can
+    /// follow it either.
+    data_write_failed: bool,
     keepalive: Keepalive,
     /// Where a missed Pong deadline is counted, and the listener label.
     ping_timeouts: Option<(Arc<Metrics>, ListenerKind)>,
@@ -90,6 +93,7 @@ impl<S> WsRelayStream<S> {
             terminal_close: false,
             raw_terminal_disposal: false,
             transport_eof: false,
+            data_write_failed: false,
             keepalive: Keepalive::new(keepalive),
             ping_timeouts: None,
         }
@@ -581,9 +585,14 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send> AsyncRead for WsRelayStream<S> {
                         }
                     }
 
-                    // Control frame is complete
+                    // Control frame is complete. Server Pings are empty, so a
+                    // Pong with a payload answers none of them (RFC 6455 §5.5.3).
+                    let empty = matches!(
+                        this.decoder.state,
+                        DecodeState::ReadingControl { payload_len: 0, .. }
+                    );
                     let op = this.decoder.finish_control_frame()?;
-                    if op == Some(ControlOp::Pong) {
+                    if op == Some(ControlOp::Pong) && empty {
                         this.keepalive.pong();
                     }
 
@@ -730,6 +739,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send> AsyncWrite for WsRelayStream<S> {
             {
                 Poll::Ready(Ok(0)) => {
                     this.outbound_frame = Some(frame);
+                    this.data_write_failed = true;
                     return Poll::Ready(Err(io::Error::from(io::ErrorKind::WriteZero)));
                 }
                 Poll::Ready(Ok(n)) => {
@@ -745,6 +755,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send> AsyncWrite for WsRelayStream<S> {
                 }
                 Poll::Ready(Err(e)) => {
                     this.outbound_frame = Some(frame);
+                    this.data_write_failed = true;
                     return Poll::Ready(Err(e));
                 }
                 Poll::Pending => {
@@ -772,6 +783,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send> AsyncWrite for WsRelayStream<S> {
         {
             Poll::Ready(Ok(0)) => {
                 this.outbound_frame = Some(frame);
+                this.data_write_failed = true;
                 Poll::Ready(Err(io::Error::from(io::ErrorKind::WriteZero)))
             }
             Poll::Ready(Ok(n)) => {
@@ -785,6 +797,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send> AsyncWrite for WsRelayStream<S> {
             }
             Poll::Ready(Err(e)) => {
                 this.outbound_frame = Some(frame);
+                this.data_write_failed = true;
                 Poll::Ready(Err(e))
             }
             Poll::Pending => {
@@ -852,7 +865,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send> RelayStream for WsRelayStream<S> 
         let this = self.get_mut();
         // Our own expired Pong deadline is an abnormal, code-less shutdown.
         // 4006 remains reserved for a dead TCP endpoint on the other side.
-        if this.keepalive.expired {
+        // A transport that failed inside a data frame cannot carry a Close.
+        if this.keepalive.expired || this.data_write_failed {
             return Pin::new(&mut this.io)
                 .poll_shutdown(cx)
                 .map_err(net::classify_socket_error);

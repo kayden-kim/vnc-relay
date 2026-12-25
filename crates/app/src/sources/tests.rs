@@ -133,8 +133,10 @@ impl Fixture {
             metadata: IpDbMetadata::new("DBIP-ASN-Lite", at(START_MS)),
             rows,
         });
-        self.lookup.set(IpDbKey::Country, Arc::clone(&table));
-        self.lookup.set(IpDbKey::Asn, table);
+        self.lookup.set_all(vec![
+            (IpDbKey::Country, Arc::clone(&table)),
+            (IpDbKey::Asn, table),
+        ]);
     }
 
     fn accept(&self, listener: ListenerKind, ip: &str) -> ConnId {

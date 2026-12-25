@@ -165,11 +165,15 @@ impl Argon2Params {
 /// `$argon2id$v=19$m=<m>,t=<t>,p=<p>$<salt>$<hash>`.
 ///
 /// Parsing checks the form only; the parameter ranges are checked by
-/// [`Argon2Params::check_range`]. `Debug` hides the hash string.
+/// [`Argon2Params::check_range`]. The password check uses the values decoded
+/// here, so every accepted string can be verified. `Debug` hides the hash
+/// string.
 #[derive(Clone, PartialEq, Eq)]
 pub struct PasswordHash {
     encoded: String,
     params: Argon2Params,
+    salt: Vec<u8>,
+    digest: [u8; 32],
 }
 
 /// Which part of the PHC string is wrong. `Display` names the part and never
@@ -224,23 +228,35 @@ impl PasswordHash {
             return Err(PasswordHashError::Version);
         }
         let params = parse_params(params).ok_or(PasswordHashError::Params)?;
-        if !base64_decoded_len(salt).is_some_and(|len| len >= Self::MIN_SALT_LEN) {
-            return Err(PasswordHashError::Salt);
-        }
-        if base64_decoded_len(hash) != Some(Self::HASH_LEN) {
-            return Err(PasswordHashError::Hash);
-        }
+        let salt = base64_decode(salt)
+            .filter(|salt| salt.len() >= Self::MIN_SALT_LEN)
+            .ok_or(PasswordHashError::Salt)?;
+        let digest = base64_decode(hash)
+            .and_then(|hash| <[u8; Self::HASH_LEN]>::try_from(hash).ok())
+            .ok_or(PasswordHashError::Hash)?;
         Ok(Self {
             encoded: text.to_owned(),
             params,
+            salt,
+            digest,
         })
+    }
+
+    /// The decoded salt, at least [`Self::MIN_SALT_LEN`] bytes.
+    pub fn salt(&self) -> &[u8] {
+        &self.salt
+    }
+
+    /// The decoded hash. Never write it to output or logs.
+    pub fn digest(&self) -> &[u8; Self::HASH_LEN] {
+        &self.digest
     }
 
     pub fn params(&self) -> Argon2Params {
         self.params
     }
 
-    /// The PHC string, for password verification. Never write it to output or logs.
+    /// The PHC string, as the account file stores it. Never write it to output or logs.
     pub fn as_str(&self) -> &str {
         &self.encoded
     }
@@ -280,13 +296,18 @@ fn decimal_field(field: &str, prefix: &str) -> Option<u32> {
     value.parse().ok()
 }
 
-/// Decoded length of unpadded standard Base64 text, or `None` when the text
-/// has other characters, padding, an impossible length, or non-zero unused
-/// bits in the last character.
-fn base64_decoded_len(text: &str) -> Option<usize> {
-    let mut last = 0u8;
+/// Decodes unpadded standard Base64 text, or returns `None` when the text has
+/// other characters, padding, an impossible length, or non-zero unused bits in
+/// the last character.
+fn base64_decode(text: &str) -> Option<Vec<u8>> {
+    if text.len() % 4 == 1 {
+        return None;
+    }
+    let mut decoded = Vec::with_capacity(text.len() / 4 * 3 + 2);
+    let mut buffer = 0u32;
+    let mut bits = 0u32;
     for b in text.bytes() {
-        last = match b {
+        let value = match b {
             b'A'..=b'Z' => b - b'A',
             b'a'..=b'z' => b - b'a' + 26,
             b'0'..=b'9' => b - b'0' + 52,
@@ -294,15 +315,14 @@ fn base64_decoded_len(text: &str) -> Option<usize> {
             b'/' => 63,
             _ => return None,
         };
+        buffer = (buffer << 6 | u32::from(value)) & 0xfff;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            decoded.push((buffer >> bits) as u8);
+        }
     }
-    let remainder = text.len() % 4;
-    let unused_bits = match remainder {
-        0 => 0,
-        2 => 0x0f,
-        3 => 0x03,
-        _ => return None,
-    };
-    (last & unused_bits == 0).then_some(text.len() / 4 * 3 + remainder.saturating_sub(1))
+    (buffer & ((1 << bits) - 1) == 0).then_some(decoded)
 }
 
 #[cfg(test)]

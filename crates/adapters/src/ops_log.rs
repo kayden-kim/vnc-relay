@@ -47,28 +47,60 @@ pub struct JsonLinesEventSink {
     recent_logs: Option<Arc<RecentLogs>>,
 }
 
-enum Output {
+struct Output {
+    target: Target,
+    /// A failed write left part of a line behind.
+    torn: bool,
+    /// `server_stopped` is recorded; it stays the last line (ops-info-v2 §1.5).
+    stopped: bool,
+}
+
+enum Target {
     Stdout,
     File { handle: File, reopen_failed: bool },
 }
 
 impl Output {
     fn write_line(&mut self, line: &[u8]) -> io::Result<()> {
-        match self {
-            Self::Stdout => {
+        match &mut self.target {
+            Target::Stdout => {
                 let mut stdout = io::stdout().lock();
-                stdout.write_all(line)?;
+                write_record(&mut stdout, line, &mut self.torn)?;
                 stdout.flush()
             }
-            Self::File { handle, .. } => handle.write_all(line),
+            Target::File { handle, .. } => write_record(handle, line, &mut self.torn),
         }
     }
+}
+
+/// Writes one line. After a write that stopped partway, the next line first
+/// ends the partial one, so only the failed record is lost.
+fn write_record(out: &mut impl Write, line: &[u8], torn: &mut bool) -> io::Result<()> {
+    if *torn {
+        out.write_all(b"\n")?;
+        *torn = false;
+    }
+    let mut rest = line;
+    while !rest.is_empty() {
+        let error = match out.write(rest) {
+            Ok(0) => io::Error::from(ErrorKind::WriteZero),
+            Ok(written) => {
+                rest = rest.get(written..).unwrap_or_default();
+                continue;
+            }
+            Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+            Err(error) => error,
+        };
+        *torn = rest.len() < line.len();
+        return Err(error);
+    }
+    Ok(())
 }
 
 impl JsonLinesEventSink {
     /// Writes to stdout. The start uses it before the log output is known.
     pub fn stdout(on_first_failure: impl Fn(&io::Error) + Send + Sync + 'static) -> Self {
-        Self::with_output(Output::Stdout, None, on_first_failure, None)
+        Self::with_output(Target::Stdout, None, on_first_failure, None)
     }
 
     /// Opens the configured output. A file is appended to and created when
@@ -79,9 +111,9 @@ impl JsonLinesEventSink {
         on_reopen_failure: impl Fn(&LogFileError) + Send + Sync + 'static,
     ) -> Result<Self, LogFileError> {
         let (output, path) = match output {
-            LogOutput::Stdout => (Output::Stdout, None),
+            LogOutput::Stdout => (Target::Stdout, None),
             LogOutput::File(path) => (
-                Output::File {
+                Target::File {
                     handle: open_append(path)?,
                     reopen_failed: false,
                 },
@@ -97,13 +129,17 @@ impl JsonLinesEventSink {
     }
 
     fn with_output(
-        output: Output,
+        target: Target,
         path: Option<PathBuf>,
         on_first_failure: impl Fn(&io::Error) + Send + Sync + 'static,
         on_reopen_failure: Option<ReopenNotice>,
     ) -> Self {
         Self {
-            output: Mutex::new(output),
+            output: Mutex::new(Output {
+                target,
+                torn: false,
+                stopped: false,
+            }),
             failed: AtomicBool::new(false),
             on_first_failure: Box::new(on_first_failure),
             path,
@@ -128,10 +164,11 @@ impl JsonLinesEventSink {
     pub fn reopen(&self) {
         let Some(path) = self.file_path() else { return };
         let mut output = self.output.lock().unwrap_or_else(PoisonError::into_inner);
-        let Output::File {
+        let stopped = output.stopped;
+        let Target::File {
             handle,
             reopen_failed,
-        } = &mut *output
+        } = &mut output.target
         else {
             return;
         };
@@ -140,7 +177,7 @@ impl JsonLinesEventSink {
                 *handle = file;
                 *reopen_failed = false;
             }
-            Err(error) if !*reopen_failed => {
+            Err(error) if !*reopen_failed && !stopped => {
                 *reopen_failed = true;
                 let (entry, line) = self.prepare(&Event::LogReopenFailed {
                     detail: error.cause().to_owned(),
@@ -186,6 +223,10 @@ impl EventSink for JsonLinesEventSink {
     fn record(&self, event: &Event) {
         let (entry, line) = self.prepare(event);
         let mut output = self.output.lock().unwrap_or_else(PoisonError::into_inner);
+        if output.stopped {
+            return;
+        }
+        output.stopped = matches!(event, Event::ServerStopped);
         if let Some((recent_logs, entry)) = entry {
             recent_logs.record(entry);
         }
@@ -381,6 +422,7 @@ struct RecentLogsInner {
 }
 
 struct QuerySnapshot {
+    at: SystemTime,
     entries: Vec<RecentLogItem>,
     session: Option<Arc<LogEntry>>,
     oldest_seq: Option<u64>,
@@ -431,8 +473,14 @@ impl RecentLogs {
         (entries, oldest_seq, latest_seq)
     }
 
-    fn query_snapshot(&self, filter: &LogsFilter) -> QuerySnapshot {
+    fn query_snapshot(
+        &self,
+        filter: &LogsFilter,
+        now: impl FnOnce() -> SystemTime,
+    ) -> QuerySnapshot {
         let inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+        // Read under the lock: every entry of this cut was recorded before.
+        let at = now();
         let oldest = inner.entries.front().map(|item| item.seq);
         let latest = inner.entries.back().map(|item| item.seq);
         let start = filter.after.map_or(0, |seq| {
@@ -455,6 +503,7 @@ impl RecentLogs {
         });
         let entries = inner.entries.range(start..end).cloned().collect();
         QuerySnapshot {
+            at,
             entries,
             session,
             oldest_seq: oldest,
@@ -462,13 +511,16 @@ impl RecentLogs {
         }
     }
 
-    pub fn query(&self, filter: &LogsFilter, at: SystemTime) -> LogsResponse {
+    /// `now` gives the `as_of` of the response. It is called once, while the
+    /// buffer cannot change.
+    pub fn query(&self, filter: &LogsFilter, now: impl FnOnce() -> SystemTime) -> LogsResponse {
         let QuerySnapshot {
+            at,
             entries,
             session,
             oldest_seq,
             latest_seq,
-        } = self.query_snapshot(filter);
+        } = self.query_snapshot(filter, now);
         if self.max_entries == 0 || entries.is_empty() {
             return LogsResponse {
                 as_of: clock::timestamp(at),
@@ -1438,6 +1490,61 @@ mod tests {
         assert!(lock.ends_with(tail), "{lock}");
     }
 
+    #[test]
+    fn nothing_is_recorded_after_server_stopped() {
+        let buffer = Arc::new(RecentLogs::new(10));
+        let sink = JsonLinesEventSink::stdout(|_| {}).with_recent_logs(Arc::clone(&buffer));
+        sink.record(&Event::ServerStopped);
+        sink.record(&Event::ServerStarting);
+        let (entries, ..) = buffer.snapshot();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].entry.get("event").unwrap(), "server_stopped");
+    }
+
+    /// Accepts `room` bytes, fails once, then accepts everything.
+    struct FailingOnce {
+        bytes: Vec<u8>,
+        room: usize,
+        failed: bool,
+    }
+
+    impl Write for FailingOnce {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            if !self.failed && self.room == 0 {
+                self.failed = true;
+                return Err(io::Error::other("disk full"));
+            }
+            let taken = if self.failed {
+                buf.len()
+            } else {
+                buf.len().min(self.room)
+            };
+            self.room = self.room.saturating_sub(taken);
+            self.bytes.extend_from_slice(&buf[..taken]);
+            Ok(taken)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn the_line_after_a_partial_write_stands_alone() {
+        for (room, expected) in [(3, "one\ntwo\n"), (0, "two\n")] {
+            let mut out = FailingOnce {
+                bytes: Vec::new(),
+                room,
+                failed: false,
+            };
+            let mut torn = false;
+            write_record(&mut out, b"one-record\n", &mut torn).unwrap_err();
+            write_record(&mut out, b"two\n", &mut torn).unwrap();
+            let written = String::from_utf8(out.bytes).unwrap();
+            assert_eq!(written, expected, "room {room}");
+        }
+    }
+
     /// spec: operations.md:OPS-068 partial
     #[test]
     fn recent_logs_record_order_and_seq() {
@@ -1510,12 +1617,12 @@ mod tests {
         let sink = JsonLinesEventSink::stdout(|_| {}).with_recent_logs(Arc::clone(&buffer));
 
         sink.record(&Event::ServerStarting); // seq 1
-        sink.record(&Event::ServerStopped); // seq 2
+        sink.record(&Event::ServerStarting); // seq 2
         sink.record(&Event::ServerStarting); // seq 3
         assert_eq!(buffer.snapshot().1, Some(1));
         assert_eq!(buffer.snapshot().2, Some(3));
 
-        sink.record(&Event::ServerStopped); // seq 4 -> evicts 1
+        sink.record(&Event::ServerStarting); // seq 4 -> evicts 1
         let (entries, oldest, latest) = buffer.snapshot();
         assert_eq!(entries.len(), 3);
         assert_eq!(oldest, Some(2));
@@ -1536,6 +1643,20 @@ mod tests {
         );
     }
 
+    /// An entry recorded after `as_of` cannot be part of the answer: the time
+    /// is taken while the buffer cannot change.
+    /// spec: operations.md:OPS-068 partial
+    #[test]
+    fn recent_logs_as_of_is_taken_from_the_same_cut_as_the_entries() {
+        let buffer = RecentLogs::new(3);
+        let mut appendable = true;
+        buffer.query(&LogsFilter::default(), || {
+            appendable = buffer.inner.try_lock().is_ok();
+            UNIX_EPOCH
+        });
+        assert!(!appendable);
+    }
+
     /// spec: operations.md:OPS-068 partial
     #[test]
     fn recent_logs_zero_max_entries_keeps_nothing() {
@@ -1551,7 +1672,7 @@ mod tests {
         assert_eq!(latest, None);
         assert_eq!(buffer.max_entries(), 0);
 
-        let query = buffer.query(&LogsFilter::default(), UNIX_EPOCH);
+        let query = buffer.query(&LogsFilter::default(), || UNIX_EPOCH);
         assert_eq!(query.max_entries, 0);
         assert_eq!(query.oldest_seq, None);
         assert_eq!(query.latest_seq, None);
@@ -1568,9 +1689,13 @@ mod tests {
 
         let exe = std::env::current_exe().unwrap();
         let sink = JsonLinesEventSink {
-            output: Mutex::new(Output::File {
-                handle: OpenOptions::new().read(true).open(exe).unwrap(),
-                reopen_failed: false,
+            output: Mutex::new(Output {
+                target: Target::File {
+                    handle: OpenOptions::new().read(true).open(exe).unwrap(),
+                    reopen_failed: false,
+                },
+                torn: false,
+                stopped: false,
             }),
             failed: AtomicBool::new(false),
             on_first_failure: Box::new(move |_| {
@@ -1630,7 +1755,7 @@ mod tests {
             ..Default::default()
         };
         filter.levels = Some(BTreeSet::from(["warn".to_owned()]));
-        let res = buffer.query(&filter, UNIX_EPOCH);
+        let res = buffer.query(&filter, || UNIX_EPOCH);
         assert_eq!(res.items.len(), 1);
         assert_eq!(res.items[0].entry["event"], "connection_rejected");
 
@@ -1640,7 +1765,7 @@ mod tests {
             ..Default::default()
         };
         filter.events = Some(BTreeSet::from(["connection_accepted".to_owned()]));
-        let res = buffer.query(&filter, UNIX_EPOCH);
+        let res = buffer.query(&filter, || UNIX_EPOCH);
         assert_eq!(res.items.len(), 1);
         assert_eq!(res.items[0].entry["event"], "connection_accepted");
 
@@ -1650,7 +1775,7 @@ mod tests {
             ..Default::default()
         };
         filter.events = Some(BTreeSet::from(["unknown_event".to_owned()]));
-        let res = buffer.query(&filter, UNIX_EPOCH);
+        let res = buffer.query(&filter, || UNIX_EPOCH);
         assert_eq!(res.items.len(), 0);
         assert_eq!(res.oldest_seq, Some(1));
         assert_eq!(res.latest_seq, Some(4));
@@ -1661,7 +1786,7 @@ mod tests {
             ..Default::default()
         };
         filter.q = Some("IP_NOT".to_owned());
-        let res = buffer.query(&filter, UNIX_EPOCH);
+        let res = buffer.query(&filter, || UNIX_EPOCH);
         assert_eq!(res.items.len(), 1);
         assert_eq!(res.items[0].entry["reason"], "ip_not_allowed");
 
@@ -1671,12 +1796,12 @@ mod tests {
             ..Default::default()
         };
         filter.session_id = Some(sid1.to_string());
-        let res = buffer.query(&filter, UNIX_EPOCH);
+        let res = buffer.query(&filter, || UNIX_EPOCH);
         assert_eq!(res.items.len(), 2);
         assert_eq!(res.items[0].entry["event"], "connection_accepted");
         assert_eq!(res.items[1].entry["event"], "session_started");
         filter.before = Some(2);
-        let before = buffer.query(&filter, UNIX_EPOCH);
+        let before = buffer.query(&filter, || UNIX_EPOCH);
         assert_eq!(
             before.items.len(),
             1,
@@ -1691,13 +1816,13 @@ mod tests {
         }));
         filter.before = None;
         filter.after = Some(4);
-        let after = buffer.query(&filter, UNIX_EPOCH);
+        let after = buffer.query(&filter, || UNIX_EPOCH);
         assert_eq!(after.items.len(), 1);
         assert_eq!(after.items[0].seq, 5);
         assert_eq!(after.oldest_seq, Some(1));
         assert_eq!(after.latest_seq, Some(5));
         filter.after = Some(5);
-        let empty = buffer.query(&filter, UNIX_EPOCH);
+        let empty = buffer.query(&filter, || UNIX_EPOCH);
         assert!(empty.items.is_empty());
         assert!(!empty.has_more);
         assert_eq!(empty.oldest_seq, Some(1));
@@ -1742,7 +1867,7 @@ mod tests {
                 limit: 512,
                 ..Default::default()
             },
-            UNIX_EPOCH,
+            || UNIX_EPOCH,
         );
         assert_eq!(retained.items.len(), 512);
         assert_eq!(lines.len(), 512);

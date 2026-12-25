@@ -141,7 +141,7 @@ pub(super) async fn run_session_controlled(
             close_once(
                 viewer,
                 other,
-                close_action(session, error_kind, is_ws),
+                close_actions(session, error_kind, is_ws),
                 &mut ws_close_sent,
             )
             .await;
@@ -164,7 +164,7 @@ pub(super) async fn run_session_controlled(
                 close_once(
                     viewer,
                     other,
-                    close_action(session, error_kind, is_ws),
+                    close_actions(session, error_kind, is_ws),
                     &mut ws_close_sent,
                 )
                 .await;
@@ -180,7 +180,7 @@ pub(super) async fn run_session_controlled(
                     close_once(
                         viewer,
                         other,
-                        close_action(session, error_kind, is_ws),
+                        close_actions(session, error_kind, is_ws),
                         &mut ws_close_sent,
                     )
                     .await;
@@ -236,7 +236,14 @@ pub(super) async fn run_session_controlled(
                         };
                         if let Poll::Ready(Err(error)) = Pin::new(&mut *stream).poll_maintenance(cx)
                         {
-                            return Poll::Ready(Wake::Direction(index, Step::input_error(&error)));
+                            // The model ignores errors of a completed direction.
+                            // After this peer's Close, its open direction is the
+                            // output one; reporting the other would spin until E.
+                            return Poll::Ready(if directions[index].complete {
+                                Wake::Direction(1 - index, Step::output_error(&error))
+                            } else {
+                                Wake::Direction(index, Step::input_error(&error))
+                            });
                         }
                         if !terminal[index]
                             && let Poll::Ready(Err(error)) = Pin::new(stream).poll_flush(cx)
@@ -261,15 +268,9 @@ pub(super) async fn run_session_controlled(
                         let incoming = &mut directions[1 - index];
                         // Stop new messages on both endpoints, but finish any
                         // frame header that already reached a WebSocket peer.
+                        // No Close can be sent inside that frame, whatever the
+                        // cause is.
                         if is_ws[index]
-                            && matches!(
-                                session.close_cause(),
-                                Some(
-                                    CloseCause::AdminTerminated
-                                        | CloseCause::SessionExpired
-                                        | CloseCause::IpDenied
-                                )
-                            )
                             && stream.pending_write_len() > 0
                             && incoming.start < incoming.end
                         {
@@ -278,10 +279,10 @@ pub(super) async fn run_session_controlled(
                             }
                             continue;
                         }
-                        let Some(action) = close_action(session, error_kind, is_ws) else {
+                        let Some(actions) = close_actions(session, error_kind, is_ws) else {
                             return Poll::Ready(Wake::Terminal(index));
                         };
-                        if Pin::new(stream).poll_close(cx, action).is_ready() {
+                        if Pin::new(stream).poll_close(cx, actions[index]).is_ready() {
                             return Poll::Ready(Wake::Terminal(index));
                         }
                     } else {
@@ -620,14 +621,24 @@ enum Wake {
     Terminal(usize),
 }
 
-fn close_action(
+/// The close action of each endpoint, viewer first. Only the endpoint that
+/// failed is told what it did wrong; the other one learns that its peer failed
+/// (websocket-relay-v2 §1.6).
+fn close_actions(
     session: &Session,
     error_kind: Option<ConnectionErrorKind>,
     is_ws: [bool; 2],
-) -> Option<RelayCloseAction> {
-    Some(match session.close_cause() {
+) -> Option<[RelayCloseAction; 2]> {
+    let action = match session.close_cause() {
         Some(CloseCause::ConnectionError) => {
-            RelayCloseAction::StreamError(error_kind.unwrap_or(ConnectionErrorKind::IoError))
+            let failed =
+                RelayCloseAction::StreamError(error_kind.unwrap_or(ConnectionErrorKind::IoError));
+            let peer = RelayCloseAction::StreamError(ConnectionErrorKind::IoError);
+            return Some(if session.close_side() == Some(Side::Viewer) {
+                [failed, peer]
+            } else {
+                [peer, failed]
+            });
         }
         Some(CloseCause::DeadConnection) => RelayCloseAction::DeadConnection,
         Some(CloseCause::AdminTerminated) => RelayCloseAction::AdminTerminated,
@@ -647,21 +658,22 @@ fn close_action(
                 RelayCloseAction::PeerEof
             }
         }
-    })
+    };
+    Some([action; 2])
 }
 
 async fn close_once<'a>(
     viewer: &'a mut dyn RelayStream,
     other: &'a mut dyn RelayStream,
-    action: Option<RelayCloseAction>,
+    actions: Option<[RelayCloseAction; 2]>,
     ws_close_sent: &mut [bool; 2],
 ) {
-    let Some(action) = action else { return };
+    let Some(actions) = actions else { return };
     future::poll_fn(|cx| {
         for (index, stream) in [&mut *viewer, &mut *other].into_iter().enumerate() {
             if !ws_close_sent[index] {
                 let is_ws = stream.transport().is_websocket();
-                if let Poll::Ready(Ok(())) = Pin::new(stream).poll_close(cx, action) {
+                if let Poll::Ready(Ok(())) = Pin::new(stream).poll_close(cx, actions[index]) {
                     ws_close_sent[index] = is_ws;
                 }
             }
@@ -1884,7 +1896,7 @@ mod tests {
                 assert!(
                     other_control
                         .actions()
-                        .contains(&RelayCloseAction::StreamError(kind))
+                        .contains(&RelayCloseAction::StreamError(ConnectionErrorKind::IoError))
                 );
             }
         }
@@ -2164,11 +2176,12 @@ mod tests {
     /// spec: websocket.md:WS-008 partial
     /// spec: websocket.md:WS-010 partial
     #[tokio::test(start_paused = true)]
-    async fn retains_typed_stream_errors_for_the_caller_and_close_actions() {
+    async fn typed_stream_errors_reach_the_caller_and_only_the_endpoint_that_failed() {
         for kind in [
             ConnectionErrorKind::WsProtocolError,
             ConnectionErrorKind::WsTextMessage,
             ConnectionErrorKind::WsMessageTooLarge,
+            ConnectionErrorKind::TlsFailed,
         ] {
             for write_error in [false, true] {
                 let clock = FakeClock::new();
@@ -2207,15 +2220,13 @@ mod tests {
                 assert_eq!(outcome, Some(kind));
                 assert_eq!(session.close_cause(), Some(CloseCause::ConnectionError));
                 assert_eq!(session.close_side(), Some(Side::Viewer));
-                assert!(
-                    viewer_control
-                        .actions()
-                        .contains(&RelayCloseAction::StreamError(kind))
+                assert_eq!(
+                    viewer_control.actions(),
+                    [RelayCloseAction::StreamError(kind)]
                 );
-                assert!(
-                    other_control
-                        .actions()
-                        .contains(&RelayCloseAction::StreamError(kind))
+                assert_eq!(
+                    other_control.actions(),
+                    [RelayCloseAction::StreamError(ConnectionErrorKind::IoError)]
                 );
                 assert_eq!(session.bytes(Direction::TargetToViewer), 0);
             }
@@ -2499,7 +2510,14 @@ mod tests {
             .expect("Force does not wait for a first close poll");
             assert_eq!(outcome, kind);
             assert_eq!(viewer_control.actions(), [expected_action]);
-            assert_eq!(other_control.actions(), [expected_action]);
+            // Only the viewer failed; its peer just learns that the other end
+            // is gone.
+            let peer_action = if kind.is_some() {
+                RelayCloseAction::StreamError(ConnectionErrorKind::IoError)
+            } else {
+                expected_action
+            };
+            assert_eq!(other_control.actions(), [peer_action]);
             assert_eq!(clock.monotonic(), Duration::ZERO);
             assert_eq!(
                 session.close_cause(),
@@ -2564,7 +2582,10 @@ mod tests {
         assert_eq!(session.close_cause(), Some(CloseCause::ConnectionError));
         assert_eq!(session.close_side(), Some(Side::Viewer));
         assert_eq!(clock.monotonic(), E);
-        for control in [viewer_control, other_control] {
+        for (control, kind) in [
+            (viewer_control, kind),
+            (other_control, ConnectionErrorKind::IoError),
+        ] {
             assert!(
                 control
                     .actions()
@@ -2927,6 +2948,101 @@ mod tests {
                     .contains(&RelayCloseAction::IpDenied)
             );
         }
+    }
+
+    /// spec: websocket.md:WS-008 partial
+    #[tokio::test(start_paused = true)]
+    async fn an_error_on_either_side_finishes_the_started_ws_frame_before_its_close() {
+        for (viewer_fails, kind) in [
+            (true, ConnectionErrorKind::WsTextMessage),
+            (false, ConnectionErrorKind::IoError),
+        ] {
+            let clock = FakeClock::new();
+            let mut session = model(Mode::Mode2);
+            let (_lifecycle, receiver) = watch::channel(RelayLifecycle::Running);
+            let (mut viewer, viewer_control) = stream(b"x", false);
+            let (mut other, other_control) = stream(&[], false);
+            viewer_control.change(|state| {
+                state.transport = Transport::Ws;
+                state.pending_write = 4;
+                state.output.extend_from_slice(b"he");
+                state.write_chunk = 1;
+                state.require_frame_finished = true;
+                if viewer_fails {
+                    state.read_error = true;
+                    state.typed_error = Some(kind);
+                }
+            });
+            if !viewer_fails {
+                other_control.change(|state| state.error_after = Some(0));
+            }
+            let error_kind = run_session(
+                &mut viewer,
+                &mut other,
+                Vec::new(),
+                b"aderNEW".to_vec(),
+                &mut session,
+                clock.as_ref(),
+                receiver,
+                8,
+                E,
+                |_| {},
+            )
+            .await
+            .unwrap_or_else(|error| panic!("error cleanup: {error}"));
+            assert_eq!(error_kind, Some(kind));
+            assert_eq!(viewer_control.output(), b"header");
+            assert_eq!(
+                viewer_control.actions(),
+                [RelayCloseAction::StreamError(kind)]
+            );
+            assert_eq!(session.close_cause(), Some(CloseCause::ConnectionError));
+            assert_eq!(clock.monotonic(), Duration::ZERO, "E must not be spent");
+        }
+    }
+
+    /// spec: websocket.md:WS-017 partial
+    #[tokio::test(start_paused = true)]
+    async fn a_control_error_after_the_peer_close_ends_the_open_direction() {
+        let clock = FakeClock::new();
+        let mut session = model(Mode::Mode2);
+        let (_lifecycle, receiver) = watch::channel(RelayLifecycle::Running);
+        let (mut viewer, viewer_control) = stream(&[], true);
+        let (mut other, _other_control) = stream(&[], false);
+        viewer_control.change(|state| {
+            state.transport = Transport::Ws;
+            state.terminal = CloseBehavior::Pending;
+        });
+        {
+            let mut relay = pin!(run_session(
+                &mut viewer,
+                &mut other,
+                Vec::new(),
+                Vec::new(),
+                &mut session,
+                clock.as_ref(),
+                receiver,
+                32,
+                E,
+                |_| {},
+            ));
+            // The viewer direction is complete; the Close echo is still blocked.
+            pump(&mut relay).await;
+            viewer_control.change(|state| {
+                state.maintenance_error = Some(RelayStreamError::new(ConnectionErrorKind::IoError));
+                state.terminal = CloseBehavior::Error;
+            });
+            let mut finished = false;
+            for _ in 0..16 {
+                finished = finished
+                    || future::poll_fn(|cx| Poll::Ready(relay.as_mut().poll(cx).is_ready())).await;
+                if finished {
+                    break;
+                }
+            }
+            assert!(finished, "the reported error must not be retried forever");
+        }
+        assert_eq!(session.close_cause(), Some(CloseCause::ConnectionError));
     }
 
     /// The existing adapter maps AdminTerminated to Close 4005; here the

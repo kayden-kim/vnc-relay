@@ -1031,6 +1031,66 @@ fn poll_idle_read<S: AsyncRead + AsyncWrite + Unpin + Send>(
     Pin::new(ws).poll_read(cx, &mut ReadBuf::new(&mut [0; 32]))
 }
 
+/// The first cut is where the upgrade request read ended, so the bytes before
+/// it arrive as the upgrade suffix. The second cut splits the socket reads.
+/// spec: websocket.md:WS-007 partial
+/// spec: websocket.md:WS-009 partial
+#[tokio::test]
+async fn every_two_cuts_of_the_wire_give_the_same_payload_and_pong() {
+    let plain = (false, false, false);
+    let wire = [
+        make_client_frame(false, plain, 2, [1, 2, 3, 4], b"RFB"),
+        make_client_frame(true, plain, 9, [5, 6, 7, 8], b"hi"),
+        make_client_frame(false, plain, 0, [9, 8, 7, 6], b" 00"),
+        make_client_frame(true, plain, 10, [1, 1, 2, 3], b""),
+        make_client_frame(true, plain, 0, [5, 8, 1, 3], b"3"),
+        make_client_frame(true, plain, 2, [3, 1, 4, 1], b""),
+        make_client_frame(true, plain, 2, [5, 9, 2, 6], b".008"),
+    ]
+    .concat();
+    let mut cx = Context::from_waker(Waker::noop());
+    for first in 0..=wire.len() {
+        for second in first..=wire.len() {
+            // A spent cooperative budget would look like an idle peer.
+            tokio::task::yield_now().await;
+            let (mut peer, io) = io::duplex(4096);
+            let mut ws = WsRelayStream::new(
+                io,
+                wire[..first].to_vec(),
+                65536,
+                16384,
+                Transport::Ws,
+                KEEPALIVE,
+            );
+            let mut payload = Vec::new();
+            for part in [&[][..], &wire[first..second], &wire[second..]] {
+                peer.write_all(part).await.expect("part");
+                loop {
+                    let mut bytes = [0; 2];
+                    let mut buf = ReadBuf::new(&mut bytes);
+                    match Pin::new(&mut ws).poll_read(&mut cx, &mut buf) {
+                        Poll::Ready(result) => {
+                            result.unwrap_or_else(|error| panic!("{first} {second}: {error}"));
+                            assert!(!buf.filled().is_empty(), "no EOF at {first} {second}");
+                            payload.extend_from_slice(buf.filled());
+                        }
+                        Poll::Pending => break,
+                    }
+                }
+            }
+            assert_eq!(payload, b"RFB 003.008", "{first} {second}");
+            assert!(matches!(
+                Pin::new(&mut ws).poll_flush(&mut cx),
+                Poll::Ready(Ok(()))
+            ));
+            drop(ws);
+            let mut sent = Vec::new();
+            peer.read_to_end(&mut sent).await.expect("sent");
+            assert_eq!(sent, b"\x8a\x02hi", "{first} {second}");
+        }
+    }
+}
+
 /// spec: websocket.md:WS-009 partial
 #[tokio::test]
 async fn reads_only_the_remaining_control_payload_before_the_next_frame() {
@@ -1148,6 +1208,75 @@ async fn preserves_an_active_pong_and_coalesces_only_unsent_pongs() {
         };
         assert_eq!(wire, expected);
     }
+}
+
+/// spec: websocket.md:WS-009 partial
+#[tokio::test]
+async fn a_received_close_drops_the_unstarted_pong_and_keeps_a_started_one() {
+    for (allowance, expected) in [
+        (0, b"\x88\x02\x03\xe8".as_slice()),
+        (1, b"\x8a\x04ping\x88\x02\x03\xe8"),
+    ] {
+        let (mut peer, io) = io::duplex(4096);
+        let (io, gate) = FakeControlledStream::new(io, allowance);
+        let mut ws = WsRelayStream::new(io, Vec::new(), 65536, 16384, Transport::Ws, KEEPALIVE);
+        let waker = noop_waker();
+        let mut cx = Context::from_waker(&waker);
+        for (opcode, payload) in [(9, b"ping".as_slice()), (8, &[0x03, 0xe8])] {
+            peer.write_all(&make_client_frame(
+                true,
+                (false, false, false),
+                opcode,
+                [0; 4],
+                payload,
+            ))
+            .await
+            .expect("control frame");
+            // Ping leaves the read pending; Close reports EOF.
+            let read = poll_idle_read(&mut ws, &mut cx);
+            assert_eq!(read.is_ready(), opcode == 8);
+        }
+        grant_writes(&gate, 4096);
+        // The session flushes controls before it echoes the Close.
+        assert!(matches!(
+            Pin::new(&mut ws).poll_flush(&mut cx),
+            Poll::Ready(Ok(()))
+        ));
+        assert!(matches!(
+            Pin::new(&mut ws).poll_close(&mut cx, RelayCloseAction::PeerEof),
+            Poll::Ready(Ok(()))
+        ));
+        drop(ws);
+        let mut wire = Vec::new();
+        peer.read_to_end(&mut wire).await.expect("wire");
+        assert_eq!(wire, expected, "{allowance}");
+    }
+}
+
+/// spec: websocket.md:WS-019 partial
+#[tokio::test]
+async fn a_text_frame_inside_a_fragmented_message_is_a_sequence_error() {
+    let (mut peer, io) = io::duplex(4096);
+    let mut ws = WsRelayStream::new(io, Vec::new(), 65536, 16384, Transport::Ws, KEEPALIVE);
+    for (fin, opcode, payload) in [(false, 2, b"part"), (true, 1, b"text")] {
+        peer.write_all(&make_client_frame(
+            fin,
+            (false, false, false),
+            opcode,
+            [1, 2, 3, 4],
+            payload,
+        ))
+        .await
+        .expect("frame");
+    }
+    let mut buf = [0; 4];
+    ws.read_exact(&mut buf).await.expect("first fragment");
+    assert_eq!(&buf, b"part");
+    let error = ws.read(&mut buf).await.expect_err("sequence error");
+    assert_eq!(
+        RelayStreamError::classify(&error),
+        ConnectionErrorKind::WsProtocolError
+    );
 }
 
 #[tokio::test]
@@ -1521,6 +1650,34 @@ async fn kw_expiry_is_codeless_but_other_endpoint_dead_connection_sends_4006() {
         .await
         .unwrap_or_else(|error| panic!("other dead endpoint Close: {error}"));
     assert_eq!(&close, b"\x88\x11\x0f\xa6dead_connection");
+}
+
+/// spec: websocket.md:WS-026 partial
+#[tokio::test(start_paused = true)]
+async fn only_an_empty_pong_answers_the_empty_server_ping() {
+    for (payload, answers) in [(b"".as_slice(), true), (b"x", false)] {
+        let (mut peer, io) = io::duplex(4096);
+        let mut ws = WsRelayStream::new(io, Vec::new(), 65536, 16384, Transport::Ws, kw_settings());
+        let mut cx = Context::from_waker(Waker::noop());
+        tokio::time::advance(std::time::Duration::from_secs(5)).await;
+        assert!(Pin::new(&mut ws).poll_maintenance(&mut cx).is_pending());
+        peer.write_all(&make_client_frame(
+            true,
+            (false, false, false),
+            10,
+            [1, 2, 3, 4],
+            payload,
+        ))
+        .await
+        .expect("Pong");
+        assert!(poll_idle_read(&mut ws, &mut cx).is_pending());
+        tokio::time::advance(std::time::Duration::from_secs(5)).await;
+        let expired = match Pin::new(&mut ws).poll_maintenance(&mut cx) {
+            Poll::Ready(Err(error)) => RelayStreamError::is_dead_connection(&error),
+            Poll::Ready(Ok(())) | Poll::Pending => false,
+        };
+        assert_eq!(expired, !answers, "{payload:?}");
+    }
 }
 
 #[tokio::test(start_paused = true)]

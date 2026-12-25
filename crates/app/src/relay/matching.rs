@@ -59,7 +59,7 @@ fn session_deadline(entry: &WaitingConnection) -> Option<std::time::Duration> {
 
 /// Why the entry must leave the waiting table now, if it must: a deny list
 /// change first, then the ticket `sx` or the waiting deadline.
-fn expiry_reason(entry: &WaitingConnection, now: std::time::Duration) -> Option<RemovedReason> {
+fn removal_reason(entry: &WaitingConnection, now: std::time::Duration) -> Option<RemovedReason> {
     if entry.denied {
         return Some(RemovedReason::Removed(WaitingRemovalReason::IpDenied));
     }
@@ -84,6 +84,8 @@ enum Registration {
     Shutdown(OwnedConnection),
     /// The current deny list denies the client address (OPS-R55).
     Denied(OwnedConnection),
+    /// The ticket `sx` passed after the initial exchange (RLY-R22).
+    SessionExpired(OwnedConnection),
 }
 
 enum RemovedReason {
@@ -164,11 +166,28 @@ pub(super) async fn dispatch<C: TargetGateway>(
                 Registration::Shutdown(incoming)
             } else if settings.relay.deny.denies(context.client_ip()) {
                 Registration::Denied(incoming)
+            } else if incoming
+                .ticket
+                .as_ref()
+                .and_then(|binding| binding.session_deadline)
+                .is_some_and(|end| service.clock.monotonic() >= end)
+            {
+                Registration::SessionExpired(incoming)
             } else {
+                // A deny list just published may not have reached the entry
+                // through `close_denied` yet, so its address is checked too.
+                if let Some(entry) = state.waiting.get_mut(&id)
+                    && settings
+                        .relay
+                        .deny
+                        .denies(entry.connection.context.client_ip())
+                {
+                    entry.denied = true;
+                }
                 if let Some(reason) = state
                     .waiting
                     .get(&id)
-                    .and_then(|entry| expiry_reason(entry, service.clock.monotonic()))
+                    .and_then(|entry| removal_reason(entry, service.clock.monotonic()))
                     && let Some(mut entry) = state.waiting.remove(&id)
                 {
                     state.matching.remove_waiting(&id, entry.metadata.conn_id);
@@ -269,12 +288,54 @@ pub(super) async fn dispatch<C: TargetGateway>(
             _ => None,
         },
     };
-    let registration = registration;
-    if let Some(expired) = expired {
-        cleanup(service, runtime, expired).await;
-    }
+    // The replaced connection may need E to close. The new one is served
+    // meanwhile: its EOF, ping, W, and shutdown do not wait for that close.
+    let replaced = async {
+        if let Some(expired) = expired {
+            cleanup(service, runtime, expired).await;
+        }
+    };
+    let registered = register(
+        service,
+        runtime,
+        &id,
+        reference,
+        context,
+        waiting_limit,
+        registration,
+    );
+    let (mut replaced, mut registered) = (pin!(replaced), pin!(registered));
+    let (mut closed, mut result) = (false, None);
+    future::poll_fn(|cx| {
+        closed = closed || replaced.as_mut().poll(cx).is_ready();
+        if result.is_none()
+            && let Poll::Ready(outcome) = registered.as_mut().poll(cx)
+        {
+            result = Some(outcome);
+        }
+        match result.take() {
+            Some(outcome) if closed => Poll::Ready(outcome),
+            pending => {
+                result = pending;
+                Poll::Pending
+            }
+        }
+    })
+    .await
+}
+
+/// Serves one connection after its registration was decided.
+async fn register<C: TargetGateway>(
+    service: &RelayService,
+    runtime: &RelayRuntime<C>,
+    id: &RelayId,
+    reference: RelayIdRef,
+    context: super::ConnectionContext,
+    waiting_limit: u32,
+    registration: Registration,
+) -> Result<(), RelayDispatchError> {
     match registration {
-        Registration::Waiting(metadata) => wait(service, runtime, &id, metadata).await,
+        Registration::Waiting(metadata) => wait(service, runtime, id, metadata).await,
         Registration::Matched(incoming, other, claim) => {
             let (viewer, server) = if context.entry_point.role() == Role::Viewer {
                 (incoming, other)
@@ -348,6 +409,20 @@ pub(super) async fn dispatch<C: TargetGateway>(
             });
             Err(RelayDispatchError::Rejected(RejectReason::IpDenied))
         }
+        Registration::SessionExpired(connection) => {
+            service
+                .reject_connection(connection, RelayCloseAction::SessionExpired, runtime)
+                .await;
+            // It never waited, so it still ends as an initial exchange
+            // (websocket-relay-v2 §1.9.5).
+            service.aborted(
+                context,
+                Stage::InitialExchange,
+                Mode::Mode2,
+                AbortReason::SessionExpired,
+            );
+            Err(RelayDispatchError::Aborted(AbortReason::SessionExpired))
+        }
     }
 }
 
@@ -382,7 +457,7 @@ async fn wait<C: TargetGateway>(
         let mut reason = if state.lifecycle != RelayLifecycle::Running || shutdown {
             Some(RemovedReason::Removed(WaitingRemovalReason::ServerShutdown))
         } else {
-            expiry_reason(entry, now.max(if timer_expired { deadline } else { now }))
+            removal_reason(entry, now.max(if timer_expired { deadline } else { now }))
         };
         if reason.is_none() {
             let entry = match state.waiting.get_mut(id) {
@@ -429,7 +504,7 @@ async fn wait<C: TargetGateway>(
         if state.lifecycle == RelayLifecycle::Running
             && !shutdown
             && let Some(entry) = state.waiting.get(id)
-            && let Some(expired) = expiry_reason(entry, service.clock.monotonic())
+            && let Some(expired) = removal_reason(entry, service.clock.monotonic())
         {
             reason = Some(expired);
         }

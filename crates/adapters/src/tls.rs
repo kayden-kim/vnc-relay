@@ -7,7 +7,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use rustls::crypto::aws_lc_rs;
-use rustls::{InconsistentKeys, ServerConfig};
+use rustls::server::ParsedCertificate;
+use rustls::{CertificateError, InconsistentKeys, ServerConfig};
 use rustls_pki_types::pem::PemObject;
 use rustls_pki_types::{CertificateDer, PrivateKeyDer};
 use tokio_rustls::TlsAcceptor;
@@ -35,7 +36,8 @@ impl File {
 pub enum TlsError {
     /// The file does not exist or cannot be read.
     Unreadable { file: File },
-    /// The file is not PEM, or it has no item of the expected kind.
+    /// The file is not PEM, has no item of the expected kind, has a certificate
+    /// entry that is not X.509, or has more than one private key.
     Malformed { file: File },
     /// The private key kind is not supported, or the key is damaged.
     KeyUnsupported,
@@ -67,7 +69,11 @@ impl fmt::Display for TlsError {
         match self {
             Self::Unreadable { file } => write!(f, "{}을 읽을 수 없다.", file.label()),
             Self::Malformed { file } => {
-                write!(f, "{}이 PEM 형식이 아니거나 항목이 없다.", file.label())
+                write!(
+                    f,
+                    "{}이 PEM 형식이 아니거나 항목의 내용·개수가 맞지 않다.",
+                    file.label()
+                )
             }
             Self::KeyUnsupported => f.write_str(
                 "지원하지 않는 개인키 종류이거나 손상되었다. RSA, ECDSA(P-256·P-384·P-521), Ed25519만 쓸 수 있다.",
@@ -119,15 +125,31 @@ fn parse_chain(pem: &[u8]) -> Result<Vec<CertificateDer<'static>>, TlsError> {
     let chain = CertificateDer::pem_slice_iter(pem)
         .collect::<Result<Vec<_>, _>>()
         .map_err(|_| TlsError::Malformed { file: File::Cert })?;
-    if chain.is_empty() {
+    if chain.is_empty() || !chain.iter().all(is_x509) {
         return Err(TlsError::Malformed { file: File::Cert });
     }
     Ok(chain)
 }
 
-/// Parses the first private key in the PEM bytes.
+/// Whether the entry parses as an X.509 certificate. rustls checks only the
+/// first one when it builds the configuration.
+fn is_x509(entry: &CertificateDer<'_>) -> bool {
+    match ParsedCertificate::try_from(entry) {
+        Ok(_) => true,
+        // A certificate that the parser does not support, such as a CA with an
+        // unknown critical extension, is still X.509 and is sent as written.
+        Err(rustls::Error::InvalidCertificate(CertificateError::Other(_))) => true,
+        Err(_) => false,
+    }
+}
+
+/// Parses the private key in the PEM bytes. The file holds exactly one.
 fn parse_key(pem: &[u8]) -> Result<PrivateKeyDer<'static>, TlsError> {
-    PrivateKeyDer::from_pem_slice(pem).map_err(|_| TlsError::Malformed { file: File::Key })
+    let mut keys = PrivateKeyDer::pem_slice_iter(pem);
+    match (keys.next(), keys.next()) {
+        (Some(Ok(key)), None) => Ok(key),
+        _ => Err(TlsError::Malformed { file: File::Key }),
+    }
 }
 
 /// Builds the rustls configuration and the acceptor from a parsed chain and key.

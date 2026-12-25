@@ -16,7 +16,9 @@ use vnc_relay_domain::account::Name;
 use vnc_relay_domain::budget::{ConnectionBudget, Permit};
 use vnc_relay_domain::conn_id::ConnId;
 use vnc_relay_domain::entry_point::{EntryPoint, Role};
-use vnc_relay_domain::handshake::{HandshakeError, HandshakeRequest, Mode, Policy};
+use vnc_relay_domain::handshake::{
+    HandshakeError, HandshakeRequest, Mode, Policy, VIEWER_GREETING,
+};
 use vnc_relay_domain::matching::{MatchClaim, WaitingTable};
 use vnc_relay_domain::peer_ip::PeerIp;
 use vnc_relay_domain::recent_closed::List;
@@ -319,12 +321,19 @@ impl RelayService {
                         RelayCloseAction::SessionExpired
                     }
                 };
-                self.close_stream(
-                    &mut resources.stream,
-                    action,
-                    self.close_timeout(),
-                    shutdown,
-                )
+                let stream = &mut resources.stream;
+                self.close_bounded(self.close_timeout(), shutdown, |cx| {
+                    // No Close fits inside a greeting frame that already
+                    // started, so its remainder goes out first.
+                    while let Some(rest) = started_greeting(stream) {
+                        match Pin::new(&mut *stream).poll_write(cx, rest) {
+                            Poll::Ready(Ok(1..)) => {}
+                            Poll::Ready(_) => break,
+                            Poll::Pending => return Poll::Pending,
+                        }
+                    }
+                    Pin::new(&mut *stream).poll_close(cx, action).map(|_| ())
+                })
                 .await;
                 drop(resources);
                 match error {
@@ -541,6 +550,15 @@ impl Counts {
 
     pub fn sessions(&self, mode: Mode, viewer: Transport, target: Transport) -> usize {
         self.sessions[mode_index(mode)][transport_index(viewer)][transport_index(target)]
+    }
+}
+
+/// The unsent end of a viewer greeting whose WebSocket frame already started.
+/// Before a request is accepted, no other data frame is ever in flight.
+fn started_greeting<S: RelayStream>(stream: &S) -> Option<&'static [u8]> {
+    match stream.pending_write_len() {
+        0 => None,
+        rest => VIEWER_GREETING.get(VIEWER_GREETING.len().checked_sub(rest)?..),
     }
 }
 
@@ -1758,6 +1776,10 @@ impl RelayService {
             .await
         };
         let error_kind = result.map_err(RelayDispatchError::Session)?;
+        // The engine may see G expire on its own clock read, after the check
+        // above. Force is published first, so `shutdown_forced` precedes this
+        // `session_closed` and still counts the session (ops-info-v2 §1.5).
+        runtime.force_if_due(self.clock.as_ref(), self.events.as_ref());
         let relay = pair.relay.take();
         // Both sockets must be gone before either L place is released.
         let OwnedConnection {
@@ -1887,6 +1909,8 @@ mod tests {
         on_drop: Option<Arc<dyn Fn() + Send + Sync>>,
         eof_signal: Option<Arc<std::sync::atomic::AtomicBool>>,
         panic_after_eof: Option<Arc<std::sync::atomic::AtomicBool>>,
+        /// Moves the clock by this many milliseconds when data is read.
+        jump_on_data: Option<(Arc<FakeClock>, u64)>,
     }
 
     impl std::fmt::Debug for FakeRelayStream {
@@ -1925,6 +1949,11 @@ mod tests {
             } else {
                 let before = buffer.filled().len();
                 let result = Pin::new(&mut self.stream).poll_read(cx, buffer);
+                if buffer.filled().len() > before
+                    && let Some((clock, by)) = self.jump_on_data.take()
+                {
+                    clock.offset.fetch_add(by, Ordering::Relaxed);
+                }
                 if matches!(result, Poll::Ready(Ok(())))
                     && buffer.filled().len() == before
                     && let Some(flag) = &self.eof_signal
@@ -2154,6 +2183,7 @@ mod tests {
                 on_drop,
                 eof_signal: None,
                 panic_after_eof: None,
+                jump_on_data: None,
             };
             let mut bytes = vec![0; HANDSHAKE_REQUEST_LEN];
             bytes[..request.len()].copy_from_slice(request.as_bytes());
@@ -2384,6 +2414,7 @@ mod tests {
                     on_drop: None,
                     eof_signal: None,
                     panic_after_eof: None,
+                    jump_on_data: None,
                 }),
             });
         let (prepared, _viewer, viewer_actions) =
@@ -3218,7 +3249,7 @@ mod tests {
                     server_actions
                         .lock()
                         .expect("actions")
-                        .contains(&RelayCloseAction::StreamError(kind))
+                        .contains(&RelayCloseAction::StreamError(ConnectionErrorKind::IoError))
                 );
                 assert!(harness.snapshot().active.is_empty());
                 assert_eq!(
@@ -3369,6 +3400,7 @@ mod tests {
                         on_drop: None,
                         eof_signal: None,
                         panic_after_eof: None,
+                        jump_on_data: None,
                     }),
                 },
             ]);
@@ -3511,6 +3543,139 @@ mod tests {
         );
         harness.stop();
         new_owner.await.expect("new task").expect("shutdown");
+    }
+
+    /// spec: relay.md:RLY-016 partial
+    #[tokio::test(start_paused = true)]
+    async fn a_new_waiter_is_served_while_the_expired_one_is_still_closing() {
+        let harness = Harness::new(3, 1, 8, &[]);
+        let (prepared, _old_peer, _) = harness
+            .prepare_with_options(Role::Server, "ID:8", b"", true, None)
+            .await;
+        let mut old = Box::pin(harness.service.dispatch(prepared, &harness.runtime));
+        future::poll_fn(|cx| {
+            assert!(old.as_mut().poll(cx).is_pending());
+            Poll::Ready(())
+        })
+        .await;
+        harness.clock.offset.fetch_add(5000, Ordering::Relaxed);
+        let (prepared, new_peer, _) = harness.prepare(Role::Viewer, "ID:8", b"").await;
+        let new_conn = prepared.context().conn_id;
+        let new_owner = harness.start(prepared);
+        settle().await;
+        assert_eq!(harness.snapshot().waiting[0].context.conn_id, new_conn);
+        // The old peer never answers its Close, so that close takes all of E.
+        drop(new_peer);
+        settle().await;
+        assert!(harness.snapshot().waiting.is_empty());
+        assert_eq!(harness.waiting.current(), 0);
+        new_owner.await.expect("new task").expect("both cleaned up");
+        assert_eq!(harness.budget.current(), 0);
+    }
+
+    /// spec: relay.md:RLY-031 partial
+    #[tokio::test(start_paused = true)]
+    async fn a_ticket_that_ran_out_after_the_exchange_neither_waits_nor_matches() {
+        for with_waiter in [false, true] {
+            let harness = Harness::new(3, 2, 8, &[]);
+            let mut waiting_conn = None;
+            let mut waiter = None;
+            let mut peers = Vec::new();
+            if with_waiter {
+                let (prepared, peer, _) = harness.prepare(Role::Server, "ID:9", b"").await;
+                waiting_conn = Some(prepared.context().conn_id);
+                peers.push(peer);
+                waiter = Some(harness.start(prepared));
+                settle().await;
+            }
+            let (mut prepared, _viewer, actions) = harness.prepare(Role::Viewer, "ID:9", b"").await;
+            bind_ticket(
+                &mut prepared,
+                "9",
+                Some(harness.clock.monotonic() + Duration::from_secs(1)),
+            );
+            harness.clock.offset.fetch_add(1000, Ordering::Relaxed);
+            assert!(matches!(
+                harness.service.dispatch(prepared, &harness.runtime).await,
+                Err(RelayDispatchError::Aborted(AbortReason::SessionExpired))
+            ));
+            assert_eq!(
+                *actions.lock().expect("actions"),
+                [RelayCloseAction::SessionExpired]
+            );
+            assert_eq!(
+                harness
+                    .snapshot()
+                    .waiting
+                    .first()
+                    .map(|entry| entry.context.conn_id),
+                waiting_conn
+            );
+            let events = harness.events();
+            assert!(matches!(
+                events.last(),
+                Some(Event::RelayAborted {
+                    stage: Stage::InitialExchange,
+                    reason: AbortReason::SessionExpired,
+                    ..
+                })
+            ));
+            assert!(
+                !events
+                    .iter()
+                    .any(|event| matches!(event, Event::SessionStarted { .. }))
+            );
+            harness.stop();
+            if let Some(waiter) = waiter {
+                waiter.await.expect("waiter task").expect("shutdown");
+            }
+            assert_eq!(harness.budget.current(), 0);
+        }
+    }
+
+    /// spec: relay.md:RLY-034 partial
+    #[tokio::test(start_paused = true)]
+    async fn an_arrival_never_matches_a_waiter_that_the_current_deny_list_covers() {
+        let harness = Harness::new(3, 2, 8, &[]);
+        let (mut prepared, _server, actions) = harness.prepare(Role::Server, "ID:12", b"").await;
+        prepared.context.peer_ip = PeerIp::new(std::net::Ipv4Addr::new(198, 51, 100, 7).into());
+        let waiter = harness.start(prepared);
+        settle().await;
+        // The list is published, but the sweep of waiting entries has not run.
+        harness.settings.change(|settings| {
+            let item = vnc_relay_domain::allow_list::IpItem::parse("198.51.100.7")
+                .unwrap_or_else(|error| panic!("deny item: {error:?}"));
+            settings.relay.deny = vnc_relay_domain::deny_list::DenyList::new(vec![
+                vnc_relay_domain::deny_list::DenyEntry::new("198.51.100.7".to_owned(), item),
+            ]);
+        });
+        let (prepared, _viewer, _) = harness.prepare(Role::Viewer, "ID:12", b"").await;
+        let viewer_conn = prepared.context().conn_id;
+        let owner = harness.start(prepared);
+        settle().await;
+        assert_eq!(harness.snapshot().waiting[0].context.conn_id, viewer_conn);
+        assert!(
+            actions
+                .lock()
+                .expect("actions")
+                .contains(&RelayCloseAction::IpDenied)
+        );
+        let events = harness.events();
+        assert!(events.iter().any(|event| matches!(
+            event,
+            Event::WaitingRemoved {
+                reason: crate::events::WaitingRemovalReason::IpDenied,
+                ..
+            }
+        )));
+        assert!(
+            !events
+                .iter()
+                .any(|event| matches!(event, Event::SessionStarted { .. }))
+        );
+        harness.stop();
+        waiter.await.expect("denied task").expect("removed");
+        owner.await.expect("viewer task").expect("shutdown");
     }
 
     /// spec: relay.md:RLY-020 partial
@@ -4138,6 +4303,39 @@ mod tests {
             )));
             assert_eq!(harness.free_places(&harness.budget), 3);
         }
+    }
+
+    /// spec: operations.md:OPS-008 partial
+    #[tokio::test(start_paused = true)]
+    async fn g_expiring_inside_one_engine_poll_still_forces_before_closed() {
+        let harness = Harness::new(3, 1, 8, &[]);
+        let (prepared, _server, _) = harness.prepare(Role::Server, "ID:71", b"").await;
+        let waiter = harness.start(prepared);
+        settle().await;
+        let (mut prepared, mut viewer, _) = harness.prepare(Role::Viewer, "ID:71", b"").await;
+        prepared.stream_mut().jump_on_data = Some((Arc::clone(&harness.clock), 3000));
+        let owner = harness.start(prepared);
+        settle().await;
+        harness
+            .service
+            .request_shutdown(&harness.runtime, Duration::from_secs(3));
+        settle().await;
+        // Reading this byte takes the clock past G after the check that starts the poll.
+        viewer.write_all(b"x").await.expect("viewer data");
+        waiter.await.expect("waiter").expect("handoff");
+        owner.await.expect("owner").expect("forced session");
+        let order: Vec<_> = harness
+            .events()
+            .iter()
+            .filter_map(|event| match event {
+                Event::ShutdownForced { remaining_sessions } => {
+                    Some(("forced", *remaining_sessions))
+                }
+                Event::SessionClosed { .. } => Some(("closed", 0)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(order, [("forced", 1), ("closed", 0)]);
     }
 
     /// spec: operations.md:OPS-007 partial

@@ -1,6 +1,7 @@
 //! Reads one TOML table key by key, records which keys were read, and turns
 //! type and range problems into diagnostics.
 
+use std::net::SocketAddr;
 use std::ops::RangeInclusive;
 
 use toml::{Table, Value};
@@ -8,7 +9,12 @@ use vnc_relay_application::settings::{ConfigDiagnostic, ConfigError};
 
 /// All diagnostics found so far, in the order they were found.
 #[derive(Debug, Default)]
-pub(super) struct Diagnostics(Vec<ConfigDiagnostic>);
+pub(super) struct Diagnostics {
+    found: Vec<ConfigDiagnostic>,
+    /// Every valid `listen` of an enabled listener, in contract order. The
+    /// conflict check needs only these, not otherwise valid tables.
+    pub(super) listeners: Vec<(String, SocketAddr)>,
+}
 
 impl Diagnostics {
     pub(super) fn push(
@@ -17,7 +23,7 @@ impl Diagnostics {
         key: impl Into<String>,
         message: impl Into<String>,
     ) {
-        self.0.push(ConfigDiagnostic {
+        self.found.push(ConfigDiagnostic {
             error,
             key: key.into(),
             message: message.into(),
@@ -25,11 +31,11 @@ impl Diagnostics {
     }
 
     pub(super) fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.found.is_empty()
     }
 
     pub(super) fn into_vec(self) -> Vec<ConfigDiagnostic> {
-        self.0
+        self.found
     }
 }
 
@@ -77,6 +83,8 @@ pub(super) struct Section<'a> {
     path: String,
     table: Option<&'a Table>,
     read: Vec<&'static str>,
+    /// This table or a parent is not a table. Its keys are unknown, not absent.
+    mistyped: bool,
 }
 
 impl<'a> Section<'a> {
@@ -85,7 +93,12 @@ impl<'a> Section<'a> {
             path: String::new(),
             table: Some(table),
             read: Vec::new(),
+            mistyped: false,
         }
+    }
+
+    pub(super) fn is_mistyped(&self) -> bool {
+        self.mistyped
     }
 
     /// Full dotted path of a key in this table.
@@ -104,11 +117,13 @@ impl<'a> Section<'a> {
 
     pub(super) fn section(&mut self, key: &'static str, d: &mut Diagnostics) -> Section<'a> {
         let path = self.key_path(key);
+        let mut mistyped = self.mistyped;
         let table = match self.get(key) {
             None => None,
             Some(Value::Table(table)) => Some(table),
             Some(other) => {
                 type_mismatch(d, &path, "테이블", other);
+                mistyped = true;
                 None
             }
         };
@@ -116,6 +131,7 @@ impl<'a> Section<'a> {
             path,
             table,
             read: Vec::new(),
+            mistyped,
         }
     }
 
@@ -161,21 +177,30 @@ impl<'a> Section<'a> {
         }
     }
 
-    /// Array of strings. A non-string element is reported at `key[i]`.
-    pub(super) fn string_array(
+    /// Array of strings, each parsed by `parse`. Every bad element, of the
+    /// wrong type or refused by `parse`, is reported at `key[i]` and makes the
+    /// whole value invalid. Items keep their written text.
+    pub(super) fn item_array<T>(
         &mut self,
         key: &'static str,
         d: &mut Diagnostics,
-    ) -> Field<Vec<&'a str>> {
+        mut parse: impl FnMut(&'a str) -> Result<T, (ConfigError, String)>,
+    ) -> Field<Vec<(&'a str, T)>> {
         let path = self.key_path(key);
         match self.get(key) {
             None => Field::Absent,
             Some(Value::Array(values)) => {
-                let mut strings = Vec::with_capacity(values.len());
+                let mut items = Vec::with_capacity(values.len());
                 let mut valid = true;
                 for (index, value) in values.iter().enumerate() {
                     match value {
-                        Value::String(text) => strings.push(text.as_str()),
+                        Value::String(text) => match parse(text) {
+                            Ok(item) => items.push((text.as_str(), item)),
+                            Err((error, message)) => {
+                                d.push(error, format!("{path}[{index}]"), message);
+                                valid = false;
+                            }
+                        },
                         other => {
                             type_mismatch(d, &format!("{path}[{index}]"), "문자열", other);
                             valid = false;
@@ -183,7 +208,7 @@ impl<'a> Section<'a> {
                     }
                 }
                 if valid {
-                    Field::Value(strings)
+                    Field::Value(items)
                 } else {
                     Field::Invalid
                 }

@@ -68,13 +68,14 @@ impl LifecycleService {
         Readiness::from_u8(self.state.load(Ordering::Acquire))
     }
 
-    /// Moves from starting to ready. A shutdown that began first stays.
-    pub fn mark_ready(&self) {
-        // A failed exchange means the state already left `Starting`, which
-        // is the case this method leaves alone.
-        let _ = self
-            .state
-            .compare_exchange(STARTING, READY, Ordering::AcqRel, Ordering::Acquire);
+    /// Moves from starting to ready. A shutdown or a listener failure that
+    /// came first stays, and the return value is false: the caller must not
+    /// announce readiness.
+    #[must_use]
+    pub fn mark_ready(&self) -> bool {
+        self.state
+            .compare_exchange(STARTING, READY, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
     }
 
     /// Begins requested shutdown without replacing an earlier fatal cause.
@@ -108,7 +109,7 @@ mod tests {
         assert_eq!(lifecycle.readiness(), Readiness::Starting);
         assert_eq!(lifecycle.readiness().not_ready_reason(), Some("starting"));
 
-        lifecycle.mark_ready();
+        assert!(lifecycle.mark_ready());
         assert_eq!(lifecycle.readiness(), Readiness::Ready);
         assert_eq!(lifecycle.readiness().not_ready_reason(), None);
 
@@ -125,7 +126,7 @@ mod tests {
     fn a_shutdown_during_the_start_is_never_undone_by_ready() {
         let lifecycle = LifecycleService::new();
         lifecycle.begin_shutdown();
-        lifecycle.mark_ready();
+        assert!(!lifecycle.mark_ready());
         assert_eq!(lifecycle.readiness(), Readiness::ShuttingDown);
     }
 }

@@ -90,13 +90,13 @@ H 감시는 유효 요청 반환으로 끝난다. C·W·E에서 H를 다시 쓰�
 - `AsyncWrite`는 쓰기에 성공한 **페이로드** 길이만 반환한다. WS 어댑터는 무제한 내부 큐에 복사한 길이를 성공으로 알리면 안 된다. 아직 전송 계층에 쓰지 못한 데이터의 소유권은 방향 버퍼에 남긴다.
 - WS 어댑터가 저장한 미전달 페이로드도 같은 B에 포함한다. 제어 프레임·TLS 프레이밍은 스트림과 카운터에 섞지 않는다. 자체 프레임 코덱은 M>B 프레임을 전체 저장 없이 스트리밍한다. Kw는 `websocket_stream/keepalive.rs`와 공통 소유 루프에 연결되어 있다.
 
-초기 교환 실패는 `HandshakeInvalid`(WS 4008), `HandshakeTimeout`(4009), `ModeDisabled`(1008), `ServerShutdown`(1001) action으로 구별한다. 형식 있는 스트림 오류는 `StreamError(kind)`로 전달한다. WS 어댑터는 종류에 따라 1002·1003·1009를 선택한다. TCP는 추가 오류 바이트 없이 FIN·소켓 정리만 수행한다. `handle_connection`은 실패 판정 뒤 절대 `close_started + E`까지 action을 진행한다. 이후 stream → L permit → 사건 순서로 정리한다. H는 요청 판정의 기한이다. Close 대기 때문에 H를 다시 시작하지 않는다. 초기 실패의 종료 교환에도 기존 E를 쓴다. Close 오류·E 만료는 원래 초기 실패의 사건 사유를 바꾸지 않는다.
+초기 교환 실패는 `HandshakeInvalid`(WS 4008), `HandshakeTimeout`(4009), `ModeDisabled`(1008), `ServerShutdown`(1001) action으로 구별한다. 형식 있는 스트림 오류는 `StreamError(kind)`로 전달한다. WS 어댑터는 종류에 따라 1002·1003·1009를 선택한다. TCP는 추가 오류 바이트 없이 FIN·소켓 정리만 수행한다. `handle_connection`은 실패 판정 뒤 절대 `close_started + E`까지 action을 진행한다. 이후 stream → L permit → 사건 순서로 정리한다. H는 요청 판정의 기한이다. Close 대기 때문에 H를 다시 시작하지 않는다. 초기 실패의 종료 교환에도 기존 E를 쓴다. Close 오류·E 만료는 원래 초기 실패의 사건 사유를 바꾸지 않는다. 뷰어 인사말 프레임을 이미 보내기 시작했으면 같은 E 안에서 그 잔여를 먼저 보내고 Close를 보낸다.
 
 초기 실패와 활성화 전 두 연결의 Close 대기는 action 완료·절대 E·Grace의 절대 G·Force 중 먼저 온 경계에서 끝낸다. Grace 수신 때 E나 G를 다시 시작하지 않는다. 대기 중 수명 변경도 wake 원인이다. 경계 뒤에는 stream → permit → 사건 순서를 그대로 지킨다.
 
 중계 엔진은 양쪽 스트림 타입을 다르게 받을 수 있다. 공유 대기 표에는 `Box<dyn RelayStream>`을 보관한다. `Unpin` 조건으로 poll할 때만 `Pin<&mut dyn RelayStream>`을 만든다. 이 연결당 한 번의 타입 소거로 TCP·WS·WSS의 뷰어와 서버를 같은 표에서 매칭한다. 중계 청크마다 박싱하거나 복사하지 않는다.
 
-[WS 스트림 설계 5.4절](websocket-stream.md#54-필요한-공통-인터페이스-변경)의 현재 포트와 소유 루프를 따른다. 별도 WS 전용 스트림 trait나 소켓 소유 작업은 없다. 아래 진행 방식은 구현 판단이다. Close 전에 이미 시작한 프레임의 잔여만 같은 E 안에서 마친다.
+[WS 스트림 설계 5.4절](websocket-stream.md#54-필요한-공통-인터페이스-변경)의 현재 포트와 소유 루프를 따른다. 별도 WS 전용 스트림 trait나 소켓 소유 작업은 없다. 아래 진행 방식은 구현 판단이다. 종료 원인과 관계없이 Close 전에 이미 시작한 프레임의 잔여만 같은 E 안에서 마친다.
 
 | 현재 경계 | 구현과 의미 | 소유자 |
 | --- | --- | --- |
@@ -163,7 +163,7 @@ DNS 후보는 반환 순서를 유지해 허용된 주소만 순차 시도한다
 원자적 전이는 동시에 온 작업 중 하나만 상태를 바꾼다는 뜻이다. app은 `relay::State` 잠금 아래 domain 표의 판정과 스트림 이동을 함께 한다. 잠금은 짧게 잡는다. I/O 결과로 이미 관찰한 EOF·오류만 값으로 반영한다.
 
 1. 새 요청의 정확한 `RelayId`로 ref를 계산한다. 수명 상태가 종료 중이면 등록하지 않는다.
-2. 잠금을 잡고 현재 시각을 읽는다. 같은 ID 대기의 W 기한·ticket 세션 만료 기한과 관찰한 EOF·오류를 먼저 판정한다. 종료 대상은 매칭 후보에서 제거한다. 제거된 연결의 정리는 잠금 밖에서 끝낸다.
+2. 잠금을 잡고 현재 시각을 읽는다. 같은 ID 대기의 W 기한·ticket 세션 만료 기한과 관찰한 EOF·오류를 먼저 판정한다. 종료 대상은 매칭 후보에서 제거한다. 제거된 연결의 정리는 잠금 밖에서 끝낸다. 새 연결의 대기·매칭은 그 정리와 함께 진행하므로 이전 연결의 Close가 E만큼 걸려도 밀리지 않는다. 도착한 연결의 `sx`가 이미 지났으면 등록하지 않고 초기 교환 중 만료로 끝낸다. 기존 대기의 클라이언트 주소는 현재 차단 목록으로 다시 검사한다.
 3. 유효한 같은 역할 대기가 있거나 `Claimed`·`Active`·`Closing`이 ID를 점유했으면 후발만 `duplicate_id`로 거절한다. 기존 대기와 세션은 건드리지 않는다. 후발은 Lw를 얻지 않고 대기 사건도 만들지 않는다. TCP는 오류 바이트 없이 FIN, WS·WSS는 Close 4004다.
 4. 유효한 반대 역할 대기가 있으면 Lw 고갈 여부보다 먼저 매칭한다. 추가 대기 항목을 만들지 않으므로 후발용 Lw가 필요 없다. 두 연결의 종료 상태·W·ticket 세션 만료 기한·VNC Relay 종료를 다시 검사하고 둘을 한 번에 `Claimed`로 옮긴다. 선행 항목의 Lw permit을 이 전이에서 반환한다. L permit 두 개는 유지한다.
 5. 반대 역할이 없으면 Lw `try_acquire`를 잠금 안에서 호출한다. 없으면 `waiting_full`로 후발만 거절한다. 있으면 `registered_at`·W 기한과 app 항목을 함께 삽입한다. `waiting_registered`를 기록한다. 처음 온 역할이 뷰어인지 서버인지에 따른 별도 경로를 두지 않는다.
@@ -218,14 +218,14 @@ WS·WSS는 `WsRelayStream`으로 같은 초기 교환→`dispatch`에 연결된�
 
 뷰어↔TCP 사례의 종료 규칙은 양쪽 스트림에 역할과 무관하게 적용한다. WS 서버↔TCP 뷰어에서는 서버가 WS 끝점이다. 양쪽이 WS이면 각 끝점의 제어 출력·유지 처리·Close를 진행한다. 첫 EOF의 실제 쪽과 각 전송 종류로 action을 정한다. 한쪽 Close를 다른 쪽 Close 수신으로 취급하지 않는다. 각 끝점은 자기 Close 코드와 출력 상태를 유지하며 같은 E·G·Force를 따른다.
 
-`is_ws: [bool; 2]`와 `ws_close_sent: [bool; 2]`는 뷰어와 서버/Mode I 대상을 따로 추적한다. 관리자 종료는 양쪽에서 이미 시작한 프레임의 잔여만 같은 E 안에 마친다. `close_once`는 끝점별 Close 시작을 보존한다.
+`is_ws: [bool; 2]`와 `ws_close_sent: [bool; 2]`는 뷰어와 서버/Mode I 대상을 따로 추적한다. 어떤 원인으로 끝나든 양쪽에서 이미 시작한 프레임의 잔여만 같은 E 안에 마친다. 한쪽이 Close를 보내 그 입력 방향이 끝난 뒤 유지 처리에서 난 오류는 아직 열린 반대 방향의 출력 오류로 판정한다. `close_once`는 끝점별 Close 시작을 보존한다.
 
 
 
 - `Session::first_eof()`의 첫 쪽으로 Close 순서를 고정한다. 뷰어가 먼저 Close를 보내면 `PeerEof`를 선택한다. 유효한 수신 코드만 응답한다. 코드가 없으면 1000이다. Close 앞의 데이터를 TCP로 소진한 뒤 TCP 쓰기 방향을 닫는다.
 - 뷰어가 먼저 Close를 보냈다면 이미 시작한 출력 프레임의 잔여만 같은 E 안에서 마친다. 새 메시지는 시작하지 않는다. 이후 TCP 데이터는 버리고 전송량에 세지 않는다. TCP EOF도 같은 E까지 기다린다.
 - TCP가 먼저 EOF를 내면 받은 데이터를 WS로 소진한 뒤 `WriteHalf`로 Close 1000을 보낸다. `WriteHalf`가 `Pending`인 동안 늦은 뷰어 Close를 받아도 `PeerEof` 응답으로 바꾸지 않는다. 상대 Close 또는 같은 E까지 WS 데이터를 TCP로 전달할 수 있다. Close를 보낸 뒤 새 WS 데이터 메시지는 시작하지 않는다.
-- TCP 오류 4007, 반대 TCP 끊긴 연결 4006, 관리자 종료 4005, VNC Relay 종료 1001의 action을 구분한다. Mode I 대상 L 부족은 `TargetConnectionLimit`로 4011을 보낸다.
+- TCP 오류 4007, 반대 TCP 끊긴 연결 4006, 관리자 종료 4005, VNC Relay 종료 1001의 action을 구분한다. 연결 오류의 action은 끝점마다 다르다. 오류를 낸 끝점(`Session::close_side`)만 `StreamError(kind)`를 받고, 그 상대는 `StreamError(IoError)`(4007)를 받는다. Mode I 대상 L 부족은 `TargetConnectionLimit`로 4011을 보낸다.
 - `Force` 또는 G 만료이면 먼저 `Session::force_server_shutdown()`을 적용한다. 이후 보존된 원인으로 action을 선택한다. typed 오류는 `StreamError(kind)`를 유지한다. 뷰어 첫 EOF는 `PeerEof`를 유지한다. TCP 첫 EOF는 `WriteHalf`를 유지한다. 기존 정리 원인이 없을 때만 `ServerShutdown`(1001)을 선택한다.
 - 강제 경계에서는 Close 교환이나 막힌 shutdown을 기다리지 않는다. action을 한 번 poll한 뒤 소유자에게 반환한다. 이미 보낸 Close는 다시 보내지 않는다. 반환하는 `error_kind`는 최종 원인이 `ConnectionError`일 때만 유지한다.
 - `run_session_controlled`는 Force에서도 최종 원인이 `ConnectionError`이면 기존 `error_kind`를 반환한다. `RelayService::run_pair`는 두 스트림과 L permit을 반환한 뒤 `SessionClosed`에 이 값을 넣는다. 다른 최종 원인에는 오류 종류를 붙이지 않는다. 최초 원인은 필드는 [운영 정보 계약 1.6·1.7절](../contracts/ops-info-v2.md#16-원인-코드)을 따른다.
@@ -327,6 +327,8 @@ Mode II가 초기 교환을 마쳤더라도 대기 등록 전에 VNC Relay 종�
 | `crates/adapters/tests/relay_stream_scenarios.rs` | RLY-017·018·019·021 전체 | 동시 양방향 전달, 실제 방향별 B 상한과 수신 재개, half-close, RST 때 다른 세션 격리 |
 | `tests/management_query.rs`, `tests/management_terminate.rs` | 관리 조회·종료 시나리오와 중계 카운터·선택 종료의 부분 범위 | 실제 HTTP 인증·조회·종료가 공유 runtime에 연결됨. 표식의 전체·부분 판정은 각 시험 소스를 기준으로 함 |
 | `crates/app/src/relay.rs`, `crates/app/src/relay/session.rs` | relay·operations·management 부분 표식과 표식 없는 내부 시험 | 단일 전이·취소 guard·부분 쓰기·E·G·Force·원인 보존·정확한 자원 반환 |
+| `crates/domain/src/matching.rs` `only_the_owner_changes_an_id_in_every_reachable_state`, `crates/domain/src/session.rs` `close_facts_hold_in_every_reachable_state_of_both_modes` | RLY-013·014·016·020 부분 | 작은 인스턴스(연결 3개·ID 2개, 세션 하나)에서 도달할 수 있는 모든 상태를 돌며 점유 소유자만 전이를 일으키는지, 종료 원인·쪽·EOF가 뒤바뀌지 않는지 확인 |
+| `crates/adapters/tests/relay_state_space.rs` | RLY-005·023 등 부분 | 실제 `RelayService`·`WsRelayStream`에 스크립트 소켓을 붙이고 데이터·EOF·리셋·막힘·관리자 종료·시간 경과 17개 동작의 모든 순서를 깊이 3까지 실행. 바이트 보존, Close 코드, 종료 원인, E·G 안의 정리, L·Lw·ID 반환을 확인. 깊이는 `VNC_RELAY_STATE_SPACE_DEPTH`로 바꾼다 |
 | `crates/adapters/src/crypto.rs`, `crates/adapters/tests/tcp_target.rs`, `crates/adapters/tests/ops_info_contract.rs` | 내부 규칙과 부분 표식 | 식별자 순열·키 비노출, 실제 TCP 연결·K·half-close, 사건 필드·level·원문 비노출 |
 | `tests/relay_dead_peer_linux.rs` `removes_unresponsive_waiting_server_and_reuses_id_and_l`·`removes_unresponsive_active_peers_without_harming_other_sessions` | 각각 `/// spec: relay.md:RLY-025`, `/// spec: relay.md:RLY-026` | Linux의 권한 없는 `unshare --user --map-root-user --net` 안에서 `lo`를 켠다. `nft` input/output DROP으로 응답 없는 대기 서버, 활성 Mode II 뷰어·서버와 Mode I 뷰어·대상을 각각 만든다. K=11초와 Linux 타이머·스케줄링 오차 최대 5초(상한 16초) 안에 정리 사건이 나오는지 확인한다. 시간은 DROP 직전과 사건 줄을 읽은 순간의 단조 시계(`Instant`) 차이로 잰다. 로그 `ts`는 벽시계라서 벽시계 보정에 흔들리므로 시간 판정에 쓰지 않는다(구현 판단). 반대쪽 EOF·L 반환·동일 대기 ID 재등록·다른 세션 양방향 전송도 확인한다. 대기 시험은 설정 최솟값 L=2에서 정상 대기 서버 하나로 자리를 채운다. 그래서 교체 서버는 끊긴 연결이 돌려준 자리에만 들어갈 수 있다. 실패시킬 연결에는 초기 교환 뒤 데이터를 보내지 않아 미확인 데이터의 재전송과 keepalive를 섞지 않는다. 하한은 그 연결의 마지막 초기 교환·대상 연결 시각으로 비교한다. 규칙의 패킷 카운터로 실제 DROP을 확인한다. 필수 도구·사용자 네임스페이스가 없으면 실패한다. Windows는 부분 시험만 둔다([준비 절차](../how-to/set-up-and-verify.md#wsl-끊긴-연결-감지-시험-준비)). |
 | `tests/relay_log_scenarios.rs` `idle_active_sessions_survive_longer_than_k_and_transfer_data` | `/// spec: relay.md:RLY-027` | Mode I·II에서 살아 있는 유휴 연결을 K보다 오래 유지하고 양방향 데이터를 보낸다. |
@@ -368,7 +370,7 @@ Mode II가 초기 교환을 마쳤더라도 대기 등록 전에 VNC Relay 종�
 
 ### 현재 Kw 시험
 
-`crates/adapters/src/websocket_stream/keepalive.rs`의 세 내부 시험과 `websocket_stream/tests.rs`의 `kw_` 시험 네 개가 고정 주기·FIFO 상한·기한·B 뒤 Pong·부분 출력 순서를 확인한다. `crates/adapters/tests/websocket_scenarios.rs`의 `ws_and_wss_kw_keeps_idle_peers_and_drops_unresponsive_peers`는 WS-026 전체 표식이다. 실제 WS·WSS의 응답 없는 활성·대기 뷰어 제거, 살아 있는 유휴 연결 유지와 자원 반환을 확인한다. 정책은 [WS 스트림 설계 6절](websocket-stream.md#6-제어-프레임kw종료-상태)을 따른다.
+`crates/adapters/src/websocket_stream/keepalive.rs`의 다섯 시험과 `websocket_stream/tests.rs`의 `kw_` 시험 네 개가 고정 주기·FIFO 상한·기한·B 뒤 Pong·부분 출력 순서를 확인한다. `crates/adapters/tests/websocket_scenarios.rs`의 `ws_and_wss_kw_keeps_idle_peers_and_drops_unresponsive_peers`는 WS-026 전체 표식이다. 실제 WS·WSS의 응답 없는 활성·대기 뷰어 제거, 살아 있는 유휴 연결 유지와 자원 반환을 확인한다. 정책은 [WS 스트림 설계 6절](websocket-stream.md#6-제어-프레임kw종료-상태)을 따른다.
 
 ## 8. 현재 코드와의 차이와 연결 순서
 

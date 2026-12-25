@@ -395,6 +395,242 @@ impl WaitingTable {
 mod tests {
     use super::*;
 
+    #[derive(Debug, Clone, Copy)]
+    enum Step {
+        Arrive(Role, ConnId, Duration, usize),
+        Expire(ConnId, Duration),
+        Eof(ConnId),
+        Activate([ConnId; 2], u8),
+        Cancel([ConnId; 2]),
+        BeginClosing(u8),
+        Release(u8),
+    }
+
+    fn copy_occupancy(occupancy: &IdOccupancy) -> IdOccupancy {
+        match occupancy {
+            IdOccupancy::Waiting(waiter) => IdOccupancy::Waiting(*waiter),
+            IdOccupancy::Claimed(claim) => IdOccupancy::Claimed(*claim),
+            IdOccupancy::Session {
+                session_id,
+                viewer_conn_id,
+                server_conn_id,
+                phase,
+            } => IdOccupancy::Session {
+                session_id: session_id.clone(),
+                viewer_conn_id: *viewer_conn_id,
+                server_conn_id: *server_conn_id,
+                phase: *phase,
+            },
+        }
+    }
+
+    fn copy_table(table: &WaitingTable) -> WaitingTable {
+        WaitingTable {
+            entries: table
+                .entries
+                .iter()
+                .map(|(id, occupancy)| (id.clone(), copy_occupancy(occupancy)))
+                .collect(),
+            connections: table.connections.clone(),
+            waiting_count: table.waiting_count,
+        }
+    }
+
+    fn owners(occupancy: &IdOccupancy) -> Vec<ConnId> {
+        match occupancy {
+            IdOccupancy::Waiting(waiter) => vec![waiter.conn_id],
+            IdOccupancy::Claimed(claim) => vec![claim.viewer_conn_id, claim.server_conn_id],
+            IdOccupancy::Session {
+                viewer_conn_id,
+                server_conn_id,
+                ..
+            } => vec![*viewer_conn_id, *server_conn_id],
+        }
+    }
+
+    /// What one step may do to its ID: `None` leaves it alone, `Some(after)`
+    /// is the only change that its owner may make.
+    fn allowed(table: &WaitingTable, id: &RelayId, step: Step) -> Option<Option<IdOccupancy>> {
+        let session = |sid, [viewer_conn_id, server_conn_id]: [ConnId; 2], phase| {
+            Some(Some(IdOccupancy::Session {
+                session_id: Id::from_block([sid; 16]),
+                viewer_conn_id,
+                server_conn_id,
+                phase,
+            }))
+        };
+        match (table.get(id), step) {
+            (_, Step::Arrive(_, conn_id, ..))
+                if table
+                    .entries
+                    .values()
+                    .any(|other| owners(other).contains(&conn_id)) =>
+            {
+                None
+            }
+            (None, Step::Arrive(role, conn_id, now, limit)) => (table.waiting().count() < limit)
+                .then_some(Some(IdOccupancy::Waiting(WaitingEntry {
+                    conn_id,
+                    role,
+                    registered_at: now,
+                    deadline: now + at(1),
+                }))),
+            (Some(IdOccupancy::Waiting(waiter)), Step::Arrive(role, conn_id, now, _)) => {
+                if now >= waiter.deadline {
+                    return Some(None);
+                }
+                let (viewer_conn_id, server_conn_id) = match (waiter.role, role) {
+                    (Role::Server, Role::Viewer) => (conn_id, waiter.conn_id),
+                    (Role::Viewer, Role::Server) => (waiter.conn_id, conn_id),
+                    _ => return None,
+                };
+                Some(Some(IdOccupancy::Claimed(MatchClaim {
+                    viewer_conn_id,
+                    server_conn_id,
+                    waiter: *waiter,
+                    matched_at: now,
+                })))
+            }
+            (Some(IdOccupancy::Waiting(waiter)), Step::Expire(conn_id, now)) => {
+                (waiter.conn_id == conn_id && now >= waiter.deadline).then_some(None)
+            }
+            (Some(IdOccupancy::Waiting(waiter)), Step::Eof(conn_id)) => {
+                (waiter.conn_id == conn_id).then_some(None)
+            }
+            (Some(IdOccupancy::Claimed(claim)), Step::Activate(pair, sid))
+                if [claim.viewer_conn_id, claim.server_conn_id] == pair =>
+            {
+                session(sid, pair, SessionPhase::Active)
+            }
+            (Some(IdOccupancy::Claimed(claim)), Step::Cancel(pair)) => {
+                ([claim.viewer_conn_id, claim.server_conn_id] == pair).then_some(None)
+            }
+            (
+                Some(IdOccupancy::Session {
+                    session_id,
+                    viewer_conn_id,
+                    server_conn_id,
+                    phase,
+                }),
+                Step::BeginClosing(sid) | Step::Release(sid),
+            ) if *session_id == Id::from_block([sid; 16]) => match (phase, step) {
+                (SessionPhase::Active, Step::BeginClosing(_)) => session(
+                    sid,
+                    [*viewer_conn_id, *server_conn_id],
+                    SessionPhase::Closing,
+                ),
+                (SessionPhase::Closing, Step::Release(_)) => Some(None),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// Applies one step and returns whether the table reported a change.
+    fn apply(table: &mut WaitingTable, id: &RelayId, step: Step) -> bool {
+        let claim = |[viewer_conn_id, server_conn_id]: [ConnId; 2]| MatchClaim {
+            viewer_conn_id,
+            server_conn_id,
+            waiter: WaitingEntry {
+                conn_id: viewer_conn_id,
+                role: Role::Viewer,
+                registered_at: Duration::ZERO,
+                deadline: Duration::ZERO,
+            },
+            matched_at: Duration::ZERO,
+        };
+        match step {
+            Step::Arrive(role, conn_id, now, waiting_limit) => {
+                let policy = RegistrationPolicy {
+                    waiting_limit,
+                    wait_timeout: at(1),
+                };
+                !matches!(
+                    table.arrive(id, role, conn_id, now, policy),
+                    ArrivalOutcome::Rejected(_)
+                )
+            }
+            Step::Expire(conn_id, now) => table.expire(id, conn_id, now).is_some(),
+            Step::Eof(conn_id) => table.observe_eof(id, conn_id).is_some(),
+            Step::Activate(pair, sid) => table
+                .activate(id, &claim(pair), Id::from_block([sid; 16]))
+                .is_ok(),
+            Step::Cancel(pair) => table.cancel_claim(id, &claim(pair)),
+            Step::BeginClosing(sid) => table.begin_closing(id, &Id::from_block([sid; 16])),
+            Step::Release(sid) => table.release(id, &Id::from_block([sid; 16])),
+        }
+    }
+
+    /// Walks every state that 3 connections, 2 relay IDs, 2 session IDs, a
+    /// limit of 1 or 2, and times on both sides of W can reach. In each state
+    /// it tries every step, including late and foreign ones.
+    /// spec: relay.md:RLY-013 partial
+    /// spec: relay.md:RLY-014 partial
+    /// spec: relay.md:RLY-016 partial
+    #[test]
+    fn only_the_owner_changes_an_id_in_every_reachable_state() {
+        let ids = [id("1"), id("2")];
+        let conns = [ConnId::next(), ConnId::next(), ConnId::next()];
+        let mut steps = Vec::new();
+        for conn in conns {
+            steps.push(Step::Eof(conn));
+            for now in [at(0), at(1)] {
+                steps.push(Step::Expire(conn, now));
+                for role in [Role::Viewer, Role::Server] {
+                    for limit in [1, 2] {
+                        steps.push(Step::Arrive(role, conn, now, limit));
+                    }
+                }
+            }
+            for other in conns {
+                if other != conn {
+                    steps.push(Step::Cancel([conn, other]));
+                    steps.push(Step::Activate([conn, other], 1));
+                    steps.push(Step::Activate([conn, other], 2));
+                }
+            }
+        }
+        for sid in [1, 2] {
+            steps.push(Step::BeginClosing(sid));
+            steps.push(Step::Release(sid));
+        }
+
+        let key = |table: &WaitingTable| format!("{:?}", ids.each_ref().map(|id| table.get(id)));
+        let mut seen = HashSet::from([key(&WaitingTable::new())]);
+        let mut open = vec![WaitingTable::new()];
+        while let Some(before) = open.pop() {
+            for (index, id) in ids.iter().enumerate() {
+                for &step in &steps {
+                    let expected = allowed(&before, id, step);
+                    let mut after = copy_table(&before);
+                    let changed = apply(&mut after, id, step);
+                    let context = || format!("{step:?} on {id:?} in {before:?}");
+                    assert_eq!(changed, expected.is_some(), "{}", context());
+                    let expected = expected.unwrap_or_else(|| before.get(id).map(copy_occupancy));
+                    assert_eq!(after.get(id), expected.as_ref(), "{}", context());
+                    let other = &ids[1 - index];
+                    assert_eq!(after.get(other), before.get(other), "{}", context());
+
+                    let owned: Vec<_> = after.entries.values().flat_map(owners).collect();
+                    let distinct: HashSet<_> = owned.iter().copied().collect();
+                    assert_eq!(owned.len(), distinct.len(), "{}", context());
+                    assert_eq!(after.connections, distinct, "{}", context());
+                    assert_eq!(
+                        after.waiting_count,
+                        after.waiting().count(),
+                        "{}",
+                        context()
+                    );
+                    if seen.insert(key(&after)) {
+                        open.push(after);
+                    }
+                }
+            }
+        }
+        // Every occupancy kind took part, also beside a second ID.
+        assert!(seen.len() > 700, "{}", seen.len());
+    }
+
     fn id(text: &str) -> RelayId {
         RelayId::parse(text).unwrap_or_else(|error| panic!("{error}"))
     }

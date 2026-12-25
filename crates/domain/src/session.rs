@@ -1275,6 +1275,210 @@ mod tests {
         assert_eq!(finish(&mut closing).close_cause(), CloseCause::PeerEof);
     }
 
+    #[derive(Debug, Clone, Copy)]
+    enum Step {
+        Eof(Side, u64),
+        Complete(Direction),
+        IoError(Direction, Side),
+        Dead(Side),
+        Admin(u64),
+        Expiry(u64),
+        Denied(u64),
+        Force,
+        ExpireClose(u64),
+        Finish,
+        OwnerLoss(bool),
+    }
+
+    const LIMIT: Duration = Duration::from_secs(2);
+
+    fn step(session: &mut Session, step: Step) -> Result<(), SessionError> {
+        let at = Duration::from_secs;
+        let end = SystemTime::UNIX_EPOCH;
+        match step {
+            Step::Eof(side, now) => session.observe_eof(side, at(now)),
+            Step::Complete(direction) => session.complete_direction(direction),
+            Step::IoError(direction, side) => session.io_error(direction, side).map(|_| ()),
+            Step::Dead(side) => session.dead_connection(side).map(|_| ()),
+            Step::Admin(now) => session.begin_admin_close(at(now)).map(|_| ()),
+            Step::Expiry(now) => session.begin_session_expiry(at(now)).map(|_| ()),
+            Step::Denied(now) => session.begin_ip_denied_close(at(now)).map(|_| ()),
+            Step::Force => session.force_server_shutdown().map(|_| ()),
+            Step::ExpireClose(now) => session.expire_close(at(now), LIMIT).map(|_| ()),
+            Step::Finish => session.finish(end, at(20)).map(|_| ()),
+            Step::OwnerLoss(stopping) => session
+                .finish_after_owner_loss(stopping, end, at(20))
+                .map(|_| ()),
+        }
+    }
+
+    fn copy(session: &Session) -> Session {
+        Session {
+            id: session.id.clone(),
+            ..*session
+        }
+    }
+
+    /// Facts that hold in one state, whatever steps led to it.
+    fn check_state(session: &Session) {
+        let eof_side = session.first_eof.map(|(side, _)| side);
+        for index in [0, 1] {
+            assert!(
+                session.eof[index] || !session.completed[index],
+                "{session:?}"
+            );
+        }
+        assert_eq!(eof_side.is_some(), session.eof != [false; 2], "{session:?}");
+        match session.state {
+            State::Active => assert!(
+                session.close_cause.is_none()
+                    && eof_side.is_none()
+                    && session.close_started_mono.is_none(),
+                "{session:?}"
+            ),
+            State::Closing => assert!(
+                session.close_cause.is_some() || eof_side.is_some(),
+                "{session:?}"
+            ),
+            State::Finished => assert!(session.close_cause.is_some(), "{session:?}"),
+        }
+        match session.close_cause {
+            None => assert_eq!(session.close_side, None, "{session:?}"),
+            Some(CloseCause::PeerEof) => {
+                assert!(eof_side.is_some(), "{session:?}");
+                assert_eq!(session.close_side, eof_side, "{session:?}");
+            }
+            Some(CloseCause::ConnectionError | CloseCause::DeadConnection) => {
+                assert!(session.close_side.is_some(), "{session:?}");
+            }
+            // An administrator timeout has no endpoint, even after an EOF.
+            Some(CloseCause::CloseTimeout) => assert!(
+                session.close_side.is_none() || session.close_side == eof_side,
+                "{session:?}"
+            ),
+            Some(
+                CloseCause::AdminTerminated
+                | CloseCause::SessionExpired
+                | CloseCause::IpDenied
+                | CloseCause::ServerShutdown
+                | CloseCause::InternalError,
+            ) => assert_eq!(session.close_side, None, "{session:?}"),
+        }
+        // A cleanup that still waits for a peer has a start for E, and E
+        // always leads to one final summary.
+        if session.state == State::Closing {
+            let mut session = copy(session);
+            session.expire_close(Duration::MAX, LIMIT).unwrap();
+            finish(&mut session);
+        }
+    }
+
+    /// Facts about one step from `before` to `after`.
+    fn check_step(
+        before: &Session,
+        after: &Session,
+        taken: Step,
+        result: Result<(), SessionError>,
+    ) {
+        let context = || format!("{taken:?} -> {result:?}: {before:?} -> {after:?}");
+        let unchanged = format!("{before:?}") == format!("{after:?}");
+        if result.is_err() || before.state == State::Finished {
+            assert!(unchanged, "{}", context());
+        }
+        assert!(before.state as u8 <= after.state as u8, "{}", context());
+        if before.first_eof.is_some() {
+            assert_eq!(before.first_eof, after.first_eof, "{}", context());
+        }
+        if before.close_started_mono.is_some() {
+            assert_eq!(
+                before.close_started_mono,
+                after.close_started_mono,
+                "{}",
+                context()
+            );
+        }
+        match (before.close_cause, after.close_cause) {
+            (None, None) => {}
+            (None, Some(CloseCause::CloseTimeout)) => {
+                let eof_side = before.first_eof.map(|(side, _)| side);
+                assert!(eof_side.is_some(), "{}", context());
+                assert_eq!(after.close_side, eof_side, "{}", context());
+            }
+            (None, Some(_)) => {}
+            (Some(CloseCause::AdminTerminated), Some(CloseCause::CloseTimeout)) => {
+                assert_eq!(after.close_side, None, "{}", context());
+            }
+            (cause, later) => {
+                assert_eq!(cause, later, "{}", context());
+                assert_eq!(before.close_side, after.close_side, "{}", context());
+            }
+        }
+        if after.state == State::Finished && before.state != State::Finished {
+            assert!(
+                matches!(taken, Step::Finish | Step::OwnerLoss(_)),
+                "{}",
+                context()
+            );
+        }
+        if matches!(taken, Step::Finish) {
+            let ready = before.state == State::Closing
+                && (before.close_cause.is_some() || before.completed == [true; 2]);
+            assert_eq!(result.is_ok(), ready, "{}", context());
+        }
+        if matches!(taken, Step::OwnerLoss(_)) {
+            assert_eq!(
+                result.is_ok(),
+                before.state != State::Finished,
+                "{}",
+                context()
+            );
+        }
+    }
+
+    /// Walks every state that the lifecycle calls can reach with event times
+    /// before, at, and after E. Byte counters do not affect these transitions.
+    /// spec: relay.md:RLY-020 partial
+    #[test]
+    fn close_facts_hold_in_every_reachable_state_of_both_modes() {
+        for mode in [Mode::Mode1, Mode::Mode2] {
+            let other = match mode {
+                Mode::Mode1 => Side::Target,
+                Mode::Mode2 => Side::Server,
+            };
+            let mut steps = vec![Step::Force, Step::Finish];
+            steps.extend([true, false].map(Step::OwnerLoss));
+            steps.extend([FORWARD, REVERSE].map(Step::Complete));
+            for side in [Side::Viewer, other] {
+                steps.push(Step::Dead(side));
+                steps.extend([FORWARD, REVERSE].map(|direction| Step::IoError(direction, side)));
+            }
+            for now in [10, 11, 12, 13] {
+                steps.extend([Side::Viewer, other].map(|side| Step::Eof(side, now)));
+                steps.extend([
+                    Step::Admin(now),
+                    Step::Expiry(now),
+                    Step::Denied(now),
+                    Step::ExpireClose(now),
+                ]);
+            }
+            let start = session(mode);
+            let mut seen = std::collections::HashSet::from([format!("{start:?}")]);
+            let mut open = vec![start];
+            while let Some(before) = open.pop() {
+                check_state(&before);
+                for &taken in &steps {
+                    let mut after = copy(&before);
+                    let result = step(&mut after, taken);
+                    check_step(&before, &after, taken, result);
+                    if seen.insert(format!("{after:?}")) {
+                        open.push(after);
+                    }
+                }
+            }
+            assert!(seen.len() > 100, "{}", seen.len());
+        }
+    }
+
     /// spec: management.md:MGT-067
     #[test]
     fn a_selected_close_cause_survives_every_later_close_event() {

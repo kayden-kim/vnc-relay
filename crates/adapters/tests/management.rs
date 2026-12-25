@@ -1814,6 +1814,128 @@ async fn expired_admin_cookie_cannot_query_or_terminate_and_the_relay_survives()
     pair.assert_listed_and_terminate(running).await;
 }
 
+/// A command that was not accepted before the logout does not start after it,
+/// even when the request passed authentication earlier.
+/// spec: management.md:MGT-019 partial
+#[tokio::test]
+async fn a_termination_whose_body_ends_after_logout_is_refused() {
+    let relay = RunningRelay::start(session_policy()).await;
+    let mut pair = relay.pair().await;
+    let running = &relay.management;
+    let login = plain_exchange(running.addr, &login_request(ACCOUNT, PASSWORD)).await;
+    assert_eq!(login.status, 200);
+    let cookie = cookie_line(&login);
+    let csrf = csrf_line(&login);
+
+    // The server answers `100 Continue` when the handler starts to read the
+    // body, which is after authentication and the CSRF check.
+    let mut terminate = TcpStream::connect(running.addr)
+        .await
+        .unwrap_or_else(|error| panic!("loopback connect: {error}"));
+    let head = request(
+        "POST",
+        &format!("/api/v1/sessions/{}/terminate", pair.session_id),
+        &[
+            &cookie,
+            &csrf,
+            "Expect: 100-continue",
+            "Transfer-Encoding: chunked",
+        ],
+    );
+    terminate
+        .write_all(&head)
+        .await
+        .unwrap_or_else(|error| panic!("request head is sent: {error}"));
+    let expected = b"HTTP/1.1 100 Continue\r\n\r\n";
+    let mut interim = vec![0; expected.len()];
+    time::timeout(LIMIT, terminate.read_exact(&mut interim))
+        .await
+        .unwrap_or_else(|error| panic!("interim answer in time: {error}"))
+        .unwrap_or_else(|error| panic!("interim answer: {error}"));
+    assert_eq!(interim, expected);
+
+    let logout = plain_exchange(
+        running.addr,
+        &request("DELETE", "/api/v1/session", &[&cookie, &csrf]),
+    )
+    .await;
+    assert_eq!(logout.status, 204);
+
+    let reply = parse(&exchange(&mut terminate, b"0\r\n\r\n").await);
+    assert_unauthenticated(&reply);
+    assert!(
+        !running
+            .events
+            .snapshot()
+            .iter()
+            .any(|event| matches!(event, Event::AdminTerminate { .. }))
+    );
+    pair.assert_bidirectional().await;
+}
+
+/// Only an accepted user action extends the idle deadline
+/// (management-api-v1 §1.3, §1.4.2).
+/// spec: management.md:MGT-025 partial
+#[tokio::test]
+async fn refused_reads_do_not_extend_the_idle_deadline() {
+    let clock = Arc::new(FakeClock::default());
+    let running = start_with_ports(
+        None,
+        ROOMY_LM,
+        UPGRADE,
+        session_policy(),
+        limit_policy(),
+        Arc::new(Argon2PasswordVerifyGateway),
+        clock.clone(),
+    )
+    .await;
+    let login = plain_exchange(running.addr, &login_request(ACCOUNT, PASSWORD)).await;
+    assert_eq!(login.status, 200);
+    let cookie = cookie_line(&login);
+
+    clock.set(Duration::from_secs(599));
+    let text_body = ["Content-Type: text/plain", "Content-Length: 1"];
+    for (path, body, status) in [
+        ("/api/v1/logs?limit=0", false, 400),
+        ("/api/v1/logs", true, 415),
+        ("/api/v1/metrics?history_window=7d", false, 400),
+        ("/api/v1/metrics", true, 415),
+        ("/api/v1/sources?window=7d", false, 400),
+        // A bad encoding is refused in an ignored parameter too.
+        ("/api/v1/sources?other=%ZZ", false, 400),
+        ("/api/v1/sources?other=%FF", false, 400),
+        ("/api/v1/sources", true, 415),
+        ("/api/v1/summary", true, 415),
+        ("/api/v1/sessions/unknown", false, 404),
+        // The session ID is judged before the body.
+        ("/api/v1/sessions/!", true, 400),
+    ] {
+        let mut headers = vec![cookie.as_str()];
+        if body {
+            headers.extend(text_body);
+        }
+        let mut bytes = get(path, &headers);
+        if body {
+            bytes.push(b'x');
+        }
+        let reply = plain_exchange(running.addr, &bytes).await;
+        assert_eq!(reply.status, status, "{path}");
+    }
+    clock.set(Duration::from_secs(600));
+    let poll = get("/api/v1/session", &[&cookie, "X-Relay-Poll: 1"]);
+    assert_unauthenticated(&plain_exchange(running.addr, &poll).await);
+
+    // An accepted read does extend it.
+    let login = plain_exchange(running.addr, &login_request(ACCOUNT, PASSWORD)).await;
+    let cookie = cookie_line(&login);
+    clock.set(Duration::from_secs(1199));
+    let read = get("/api/v1/sources?other=%41", &[&cookie]);
+    assert_eq!(plain_exchange(running.addr, &read).await.status, 200);
+    clock.set(Duration::from_secs(1200));
+    let poll = get("/api/v1/session", &[&cookie, "X-Relay-Poll: 1"]);
+    assert_eq!(plain_exchange(running.addr, &poll).await.status, 200);
+}
+
 /// spec: management.md:MGT-025
 #[tokio::test]
 async fn idle_polling_and_absolute_activity_expiry_leave_existing_relays_alive() {

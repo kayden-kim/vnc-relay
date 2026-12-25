@@ -57,6 +57,8 @@ fn role_settings(role: Role, signer: &Signer) -> TicketRoleSettings {
 
 struct FakeClock {
     wall: AtomicU64,
+    /// Seconds the wall clock moves on after each read.
+    step: AtomicU64,
     start: tokio::time::Instant,
 }
 
@@ -65,7 +67,8 @@ impl Clock for FakeClock {
         self.start.elapsed()
     }
     fn wall(&self) -> SystemTime {
-        UNIX_EPOCH + Duration::from_secs(self.wall.load(Ordering::SeqCst))
+        let step = self.step.load(Ordering::SeqCst);
+        UNIX_EPOCH + Duration::from_secs(self.wall.fetch_add(step, Ordering::SeqCst))
     }
 }
 
@@ -174,6 +177,7 @@ impl Running {
             source.clone(),
         ));
         let clock = Arc::new(FakeClock {
+            step: AtomicU64::new(0),
             wall: AtomicU64::new(NOW),
             start: tokio::time::Instant::now(),
         });
@@ -832,6 +836,27 @@ async fn use_records_are_atomic_shared_by_ws_wss_and_expire_at_exp_plus_five() {
         101,
     );
     assert_eq!(running.uses.lock().unwrap().len(), 1);
+    // The "retry" ticket is still valid when it is checked and ends before it is
+    // recorded. Its record is already gone, so only the second read refuses it.
+    running.clock.wall.store(NOW + 64, Ordering::SeqCst);
+    running.clock.step.store(1, Ordering::SeqCst);
+    running
+        .rejected(
+            false,
+            Role::Viewer,
+            Some(&format!("binary, ticket.{retry}")),
+            "",
+            401,
+            RejectReason::Ticket(TicketError::Expired),
+            Some("retry"),
+        )
+        .await;
+    // Records were removed at NOW + 65. After the clock steps back, an unused
+    // ticket that ends before that time is still valid (contract §1.9.3 step 10).
+    running.clock.step.store(0, Ordering::SeqCst);
+    running.clock.wall.store(NOW, Ordering::SeqCst);
+    let unused = signer.sign(&claims(Role::Viewer, "after-step-back"));
+    assert_status(&running.ticket(false, Role::Viewer, &unused).await.0, 101);
 }
 
 /// spec: websocket.md:WS-043

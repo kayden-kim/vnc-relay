@@ -32,13 +32,9 @@ pub(super) async fn answer(
         return super::method_not_allowed("GET", "이 경로는 GET 요청만 받는다.");
     }
 
-    match session_api::poll_flag(&parts.headers) {
-        None => return super::json_error(StatusCode::BAD_REQUEST, "invalid_request", POLL_MESSAGE),
-        Some(false) => {
-            shared.auth.touch(admin);
-        }
-        Some(true) => {}
-    }
+    let Some(poll) = session_api::poll_flag(&parts.headers) else {
+        return super::json_error(StatusCode::BAD_REQUEST, "invalid_request", POLL_MESSAGE);
+    };
 
     if !session_api::media_type_allows(body, &parts.headers).await {
         return super::json_error(
@@ -55,7 +51,12 @@ pub(super) async fn answer(
         }
     };
 
-    let response = shared.logs.query(&filter, SystemTime::now());
+    // Only an accepted user action extends the idle deadline (§1.4.2).
+    if !poll {
+        shared.auth.touch(admin);
+    }
+
+    let response = shared.logs.query(&filter, SystemTime::now);
     let body = response.to_json_string();
     let mut rep = (StatusCode::OK, body).into_response();
     let headers = rep.headers_mut();
@@ -94,14 +95,8 @@ fn parse_query(query_str: Option<&str>) -> Result<LogsFilter, &'static str> {
         if pair.is_empty() {
             continue;
         }
-        let (raw_key, raw_val) = match pair.split_once('=') {
-            Some((k, v)) => (k, v),
-            None => (pair, ""),
-        };
-        let key =
-            percent_decode(raw_key).ok_or("잘못된 퍼센트 인코딩이거나 UTF-8 형식이 아닙니다.")?;
-        let val =
-            percent_decode(raw_val).ok_or("잘못된 퍼센트 인코딩이거나 UTF-8 형식이 아닙니다.")?;
+        let (key, val) =
+            decode_pair(pair).ok_or("잘못된 퍼센트 인코딩이거나 UTF-8 형식이 아닙니다.")?;
 
         match key.as_str() {
             "level" => {
@@ -219,7 +214,15 @@ fn parse_query(query_str: Option<&str>) -> Result<LogsFilter, &'static str> {
     Ok(filter)
 }
 
-pub(super) fn percent_decode(input: &str) -> Option<String> {
+/// The decoded key and value of one query pair. Both halves are decoded before
+/// the caller looks at the key, so a bad encoding is refused even in a
+/// parameter that is then ignored (management-api-v1 §1.15).
+pub(super) fn decode_pair(pair: &str) -> Option<(String, String)> {
+    let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+    Some((percent_decode(key)?, percent_decode(value)?))
+}
+
+fn percent_decode(input: &str) -> Option<String> {
     let mut bytes = Vec::with_capacity(input.len());
     let mut iter = input.bytes();
     while let Some(b) = iter.next() {

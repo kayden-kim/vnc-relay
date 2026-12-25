@@ -82,6 +82,8 @@ impl ChangeQueue {
     /// Handles one OS event (file-watch.md §4 step 1).
     pub(super) fn offer_event(&self, event: &notify::Event) {
         if event.need_rescan() {
+            // Changes may be lost, so a candidate being validated is out of date.
+            self.generation.fetch_add(1, Ordering::SeqCst);
             self.overflow.store(true, Ordering::SeqCst);
             self.log_changed.notify_one();
             self.nudge();

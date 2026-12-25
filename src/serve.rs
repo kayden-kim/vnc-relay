@@ -6,6 +6,7 @@
 
 use std::fmt::Display;
 use std::io;
+use std::net::SocketAddr;
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
@@ -20,7 +21,7 @@ use vnc_relay_adapters::accounts_file::{
 use vnc_relay_adapters::clock::SystemClock;
 use vnc_relay_adapters::config_edit::{FsConfigFileStore, TomlConfigDocumentGateway};
 use vnc_relay_adapters::crypto::{CryptoError, RelayIdKey, SessionIdKey, SystemTokenSource};
-use vnc_relay_adapters::file_watch::{self, FsReloadFileStore, SystemReloadClock};
+use vnc_relay_adapters::file_watch::{self, StartupFileStore, SystemReloadClock};
 use vnc_relay_adapters::ip_db::MmdbFileGateway;
 use vnc_relay_adapters::listener::{ListenerError, SupervisedListener};
 use vnc_relay_adapters::management_http::{DashboardHints, ManagementListener, ManagementServices};
@@ -35,7 +36,7 @@ use vnc_relay_adapters::{accounts_file, config_file, net};
 use vnc_relay_application::accounts::{self, ACCOUNTS_FILE_KEY, Diagnostic};
 use vnc_relay_application::events::{Event, Phase};
 use vnc_relay_application::ip_info::{IpInfoService, IpLookup};
-use vnc_relay_application::lifecycle::LifecycleService;
+use vnc_relay_application::lifecycle::{LifecycleService, Readiness};
 use vnc_relay_application::management::config::{ConfigEditService, ConfigService};
 use vnc_relay_application::management::login;
 use vnc_relay_application::management::query::ManagementQueryService;
@@ -47,10 +48,11 @@ use vnc_relay_application::ports::{
     AdminSessionSource, Clock, EventSink, RelaySessionControl, RelayStateSource,
 };
 use vnc_relay_application::relay::{RelayRuntime, RelayRuntimeConfig, RelayService};
+use vnc_relay_application::reload::ports::ReloadFileStore;
 use vnc_relay_application::reload::service::ReloadService;
 use vnc_relay_application::reload::snapshot::{self, ReloadSnapshot};
 use vnc_relay_application::reload::{ConfigCandidate, SharedReload};
-use vnc_relay_application::settings::{LogOutput, Settings, TlsFiles};
+use vnc_relay_application::settings::{ConfigDiagnostic, LogOutput, Settings, TlsFiles};
 use vnc_relay_application::sources::{SourceStats, SourcesService, SourcesSink};
 use vnc_relay_domain::admin_session;
 use vnc_relay_domain::budget::ConnectionBudget;
@@ -93,7 +95,9 @@ pub fn start(config: &Path, host: Host) -> u8 {
     let started_at = SystemTime::now();
     // Stage 1: config, then the log output. Until the log is open, events
     // go to stdout (ops-info-v1 §1.1); a service has no stdout.
-    let running = match config_file::load_candidate(config) {
+    // What the reload baselines are built from.
+    let files = Arc::new(StartupFileStore::default());
+    let running = match load_running(config, files.as_ref()) {
         Ok(running) => running,
         Err(diagnostics) => {
             let early = early_log(&host);
@@ -214,7 +218,10 @@ pub fn start(config: &Path, host: Host) -> u8 {
         }
     };
     runtime.block_on(listen_until_shutdown(
-        &running,
+        Startup {
+            running: &running,
+            files,
+        },
         Logging {
             output,
             log,
@@ -229,6 +236,27 @@ pub fn start(config: &Path, host: Host) -> u8 {
         started_at,
         host,
     ))
+}
+
+/// The config of this start and the file bytes it was built from.
+struct Startup<'a> {
+    running: &'a ConfigCandidate,
+    files: Arc<StartupFileStore>,
+}
+
+/// `config_file::load_candidate` over the bytes that `files` keeps.
+fn load_running(
+    config: &Path,
+    files: &dyn ReloadFileStore,
+) -> Result<ConfigCandidate, Vec<ConfigDiagnostic>> {
+    if let Ok(path) = std::path::absolute(config)
+        && let Ok(bytes) = files.read(&path)
+        && std::str::from_utf8(&bytes).is_ok()
+    {
+        return config_file::parse_candidate_file(&bytes, &path);
+    }
+    // The loader words the diagnostic of an unreadable file.
+    config_file::load_candidate(config)
 }
 
 /// The log sinks and the event counters that `start` opened before the
@@ -278,7 +306,7 @@ pub fn check_service_files(config: &Path) -> Result<(), u8> {
     }
     if let Err(diagnostics) = vnc_relay_application::reload::ticket_keys::load(
         &mut running.settings,
-        &FsReloadFileStore,
+        &file_watch::FsReloadFileStore,
         &vnc_relay_adapters::ticket::TicketJwksStore,
     ) {
         failed = true;
@@ -316,7 +344,7 @@ fn report_service_log_stdout() {
 }
 
 async fn listen_until_shutdown(
-    running: &ConfigCandidate,
+    startup: Startup<'_>,
     logging: Logging,
     auth: Arc<AdminAuth>,
     config: &Path,
@@ -324,6 +352,7 @@ async fn listen_until_shutdown(
     started_at: SystemTime,
     host: Host,
 ) -> u8 {
+    let Startup { running, files } = startup;
     let mut running = running.clone();
     let settings = &running.settings;
     let Logging {
@@ -364,7 +393,7 @@ async fn listen_until_shutdown(
     let mut wss_tls = None;
     let mut files_failed = false;
     for check in tls_checks(settings) {
-        match tls::load_acceptor(&check.files.cert_file, &check.files.key_file) {
+        match files.load_acceptor(&check.files.cert_file, &check.files.key_file) {
             Ok(acceptor) if check.listener == "management" => management_tls = Some(acceptor),
             Ok(acceptor) => wss_tls = Some(acceptor),
             Err(error) => {
@@ -377,7 +406,7 @@ async fn listen_until_shutdown(
     // (config-v4 §1.11): any failure exits 3 before binding.
     if let Err(diagnostics) = vnc_relay_application::reload::ticket_keys::load(
         &mut running.settings,
-        &FsReloadFileStore,
+        files.as_ref(),
         &vnc_relay_adapters::ticket::TicketJwksStore,
     ) {
         files_failed = true;
@@ -414,7 +443,7 @@ async fn listen_until_shutdown(
     let reload = Arc::new(std::sync::Mutex::new(ReloadService::new(
         running.clone(),
         Arc::clone(&cell),
-        Arc::new(FsReloadFileStore),
+        Arc::clone(&files) as Arc<dyn ReloadFileStore>,
         Arc::new(tls::RustlsTlsStore),
         Arc::new(vnc_relay_adapters::ticket::TicketJwksStore),
         Arc::clone(&log),
@@ -431,8 +460,8 @@ async fn listen_until_shutdown(
         }
     };
     let (stop, stopped) = watch::channel(false);
-    // IP information databases (config-v4 §1.12): the watcher hashes them as
-    // its baseline, then the first read runs before any listener is bound.
+    // IP information databases (config-v4 §1.12): the first read runs before
+    // any listener is bound, and the watcher starts from what it saw.
     // A failed read is a warning; the server starts without that database.
     let ip_info = Arc::new(IpInfoService::new(
         settings.ip_info.country_db.clone(),
@@ -447,22 +476,27 @@ async fn listen_until_shutdown(
         Arc::clone(&reload),
         settings.reload.poll,
         SystemReloadClock,
-        Arc::new(FsReloadFileStore),
+        Arc::clone(&files) as Arc<dyn ReloadFileStore>,
         Arc::clone(&log),
         output,
     ) {
         Ok(watcher) => watcher,
         Err(error) => return watch_unavailable(log.as_ref(), error.detail()),
     };
-    watcher.attach_ip_info(Arc::clone(&ip_info));
+    // The baselines are taken; the watcher and the reload service read the disk.
+    files.finish();
     // Reading and checking a file of up to 256 MiB blocks this thread.
-    tokio::task::block_in_place(|| ip_info.load_startup());
+    let db_reads = tokio::task::block_in_place(|| ip_info.load_startup());
+    watcher.attach_ip_info(Arc::clone(&ip_info), db_reads);
     let sources_service = Arc::new(SourcesService::new(
         sources,
         ip_info,
         Arc::clone(&cell) as Arc<dyn vnc_relay_application::reload::ports::RuntimeSettingsSource>,
     ));
-    let watch_task = tokio::spawn(watcher.run(stopped.clone()));
+    // The file watch stops ahead of the rest: nothing it read may publish
+    // once shutdown began.
+    let (watch_stop, watch_stopped) = watch::channel(false);
+    let watch_task = tokio::spawn(watcher.run(watch_stopped));
     let lifecycle = Arc::new(LifecycleService::new());
     let (listener_failures, mut failed_listener) = watch::channel(None);
     // Lm, shared by the status listener and the management listener (4.2).
@@ -518,7 +552,8 @@ async fn listen_until_shutdown(
     let status_task = match net::bind_one(status_plan).await {
         Ok(bound) => {
             let status = StatusListener::new(
-                SupervisedListener::new(bound.listener, bound.plan.name, listener_failures.clone()),
+                SupervisedListener::new(bound.listener, bound.plan.name, listener_failures.clone())
+                    .revoking(Arc::clone(&lifecycle)),
                 Arc::clone(&admin_budget),
                 Arc::clone(&lifecycle),
                 Arc::clone(&cell)
@@ -554,7 +589,7 @@ async fn listen_until_shutdown(
         drop(management);
         stop_task(status_task).await;
         // The file watch stops with the other tasks.
-        stop.send_replace(true);
+        watch_stop.send_replace(true);
         let _ = watch_task.await;
         report_bind_failures(log.as_ref(), &failures);
         return EXIT_LISTENER;
@@ -563,14 +598,15 @@ async fn listen_until_shutdown(
     // The first history point is taken before ready (MGT-R32), so every
     // request that sees the server ready also sees that point.
     metrics_service.sample_history();
-    lifecycle.mark_ready();
     let ready = std::iter::once(&status_plan)
         .chain(management.iter().map(|bound| &bound.plan))
         .chain(listeners.iter().map(|bound| &bound.plan))
         .map(|plan| (plan.name, plan.addr))
         .collect();
-    log.record(&Event::ServerReady { listeners: ready });
-    status.ready();
+    let early_request = announce_ready(requests.wait(), &lifecycle, log.as_ref(), ready).await;
+    if lifecycle.readiness() == Readiness::Ready {
+        status.ready();
+    }
     // Points go on through the shutdown grace, so the task stops with the
     // listeners.
     let sampler_task = Some(tokio::spawn(sample_history(Arc::clone(&metrics_service))));
@@ -600,7 +636,8 @@ async fn listen_until_shutdown(
                 as Arc<dyn vnc_relay_application::reload::ports::RuntimeSettingsSource>,
         );
         let listener = ManagementListener::new(
-            SupervisedListener::new(bound.listener, bound.plan.name, listener_failures.clone()),
+            SupervisedListener::new(bound.listener, bound.plan.name, listener_failures.clone())
+                .revoking(Arc::clone(&lifecycle)),
             management_tls_on.then(|| TlsSource::management(Arc::clone(&cell))),
             Arc::clone(&admin_budget),
             Arc::clone(&cell)
@@ -640,6 +677,10 @@ async fn listen_until_shutdown(
     let mut entry_points = JoinSet::new();
     let mut idle = Vec::new();
     for bound in listeners {
+        // A request that arrived during the start admits no relay connection.
+        if early_request.is_some() {
+            break;
+        }
         match bound.plan.listener {
             Some(listener @ (ListenerKind::TcpViewer | ListenerKind::TcpServer)) => {
                 let entry_point = match listener {
@@ -659,7 +700,8 @@ async fn listen_until_shutdown(
                         bound.listener,
                         bound.plan.name,
                         listener_failures.clone(),
-                    ),
+                    )
+                    .revoking(Arc::clone(&lifecycle)),
                     policy,
                     Arc::clone(&relay_service),
                     Arc::clone(&runtime),
@@ -693,7 +735,8 @@ async fn listen_until_shutdown(
                         bound.listener,
                         bound.plan.name,
                         listener_failures.clone(),
-                    ),
+                    )
+                    .revoking(Arc::clone(&lifecycle)),
                     tls,
                     policy,
                     Arc::clone(&relay_service),
@@ -706,18 +749,17 @@ async fn listen_until_shutdown(
         }
     }
 
-    let first_request = wait_for_shutdown(requests.wait(), &mut failed_listener).await;
-    if let ShutdownRequest::ListenerFailed(failure) = first_request {
-        let key = if matches!(failure.listener, "status" | "management") {
-            format!("{}.listen", failure.listener)
-        } else {
-            format!("relay.{}.listen", failure.listener)
-        };
-        cli::report("error", "listener_failed", &key, &failure.detail());
-    }
+    let first_request = match early_request {
+        Some(request) => request,
+        None => wait_for_shutdown(requests.wait(), &mut failed_listener).await,
+    };
+    // Before shutdown starts. Reading the settings next waits for a publication
+    // that had already passed its veto.
+    watch_stop.send_replace(true);
     status.stopping();
     let exit = begin_process_shutdown(
         first_request,
+        &failed_listener,
         &lifecycle,
         &relay_service,
         &runtime,
@@ -739,6 +781,13 @@ async fn listen_until_shutdown(
     stop_task(status_task).await;
     stop_task(sampler_task).await;
     let _ = watch_task.await;
+    // An edit already running finishes and logs first; later ones are refused.
+    tokio::task::block_in_place(|| {
+        reload
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .close();
+    });
     log.record(&Event::ServerStopped);
     exit
 }
@@ -798,28 +847,82 @@ async fn wait_for_shutdown(
     }
 }
 
+/// Takes the ready state and announces it, unless a shutdown request was
+/// already delivered or a required listener already failed. The delivered
+/// request is returned for the caller to handle.
+async fn announce_ready(
+    requested: impl Future<Output = ShutdownRequest>,
+    lifecycle: &LifecycleService,
+    log: &dyn EventSink,
+    listeners: Vec<(&'static str, SocketAddr)>,
+) -> Option<ShutdownRequest> {
+    // Lets the signal driver hand over what the OS delivered during the start.
+    tokio::task::yield_now().await;
+    let mut requested = std::pin::pin!(requested);
+    let early = std::future::poll_fn(|cx| {
+        Poll::Ready(match requested.as_mut().poll(cx) {
+            Poll::Ready(request) => Some(request),
+            Poll::Pending => None,
+        })
+    })
+    .await;
+    if early.is_some() {
+        lifecycle.begin_shutdown();
+    }
+    // Logged before `/readyz` can answer ready, so whoever sees that answer
+    // finds the event. A failure from here on ends readiness as usual.
+    if lifecycle.readiness() == Readiness::Starting {
+        log.record(&Event::ServerReady { listeners });
+        let _ = lifecycle.mark_ready();
+    }
+    early
+}
+
+/// The lifecycle arbitrates the first cause: a listener that failed before the
+/// request was handled started the shutdown, and the request then counts as
+/// the second one.
 fn begin_process_shutdown<C>(
     request: ShutdownRequest,
+    failed: &watch::Receiver<Option<ListenerError>>,
     lifecycle: &LifecycleService,
     service: &RelayService,
     runtime: &RelayRuntime<C>,
     grace: Duration,
 ) -> u8 {
-    match request {
+    let (failure, requested) = match request {
         ShutdownRequest::ListenerFailed(failure) => {
             lifecycle.listener_failed();
-            service.request_fatal_shutdown(runtime, grace, failure.detail());
-            EXIT_RUNTIME
+            (failure, false)
         }
-        requested => {
+        request => {
             lifecycle.begin_shutdown();
-            begin_relay_shutdown(requested, grace, |grace| {
-                service.request_shutdown(runtime, grace)
-            });
-            EXIT_SUCCESS
+            let failure = *failed.borrow();
+            match failure {
+                Some(failure) if lifecycle.readiness() == Readiness::ListenerFailed => {
+                    (failure, true)
+                }
+                _ => {
+                    begin_relay_shutdown(request, grace, |grace| {
+                        service.request_shutdown(runtime, grace)
+                    });
+                    return EXIT_SUCCESS;
+                }
+            }
         }
+    };
+    let key = if matches!(failure.listener, "status" | "management") {
+        format!("{}.listen", failure.listener)
+    } else {
+        format!("relay.{}.listen", failure.listener)
+    };
+    cli::report("error", "listener_failed", &key, &failure.detail());
+    service.request_fatal_shutdown(runtime, grace, failure.detail());
+    if requested {
+        service.request_shutdown(runtime, Duration::ZERO);
     }
+    EXIT_RUNTIME
 }
+
 fn begin_relay_shutdown(
     request: ShutdownRequest,
     grace: Duration,
@@ -1185,6 +1288,11 @@ mod tests {
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicBool, Ordering};
     use vnc_relay_application::events::Event;
+    use vnc_relay_application::management::config::{
+        ConfigActor, ConfigChange, ConfigEditError, ConfigPatch, ConfigValue,
+    };
+    use vnc_relay_domain::account::Name;
+    use vnc_relay_domain::peer_ip::PeerIp;
 
     #[derive(Default)]
     struct SpyEventSink {
@@ -1335,6 +1443,103 @@ mod tests {
         assert_eq!(start.elapsed(), Duration::from_secs(2));
         assert!(stopped.load(Ordering::SeqCst), "supervisor was joined");
         assert!(owners.is_empty(), "forced owners completed cleanup");
+    }
+
+    fn server_ready_recorded(sink: &SpyEventSink) -> bool {
+        sink.events
+            .lock()
+            .expect("sink lock")
+            .iter()
+            .any(|event| matches!(event, Event::ServerReady { .. }))
+    }
+
+    #[tokio::test]
+    async fn a_request_delivered_during_the_start_is_handled_before_ready() {
+        let sink = SpyEventSink::default();
+        let lifecycle = LifecycleService::new();
+        let delivered = async { ShutdownRequest::Requested };
+        let early = announce_ready(delivered, &lifecycle, &sink, Vec::new()).await;
+        assert!(matches!(early, Some(ShutdownRequest::Requested)));
+        assert_eq!(lifecycle.readiness(), Readiness::ShuttingDown);
+        assert!(!server_ready_recorded(&sink));
+    }
+
+    #[tokio::test]
+    async fn a_listener_that_already_failed_prevents_ready() {
+        let sink = SpyEventSink::default();
+        let lifecycle = LifecycleService::new();
+        lifecycle.listener_failed();
+        let early = announce_ready(std::future::pending(), &lifecycle, &sink, Vec::new()).await;
+        assert!(early.is_none());
+        assert!(!server_ready_recorded(&sink));
+    }
+
+    #[test]
+    fn the_start_refuses_its_own_config_file_as_the_log_output() {
+        let dir = std::env::temp_dir().join(format!("vnc-relay-own-log-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("create directory");
+        let path = dir.join("vnc-relay.toml");
+        let text = "[admin]\naccounts_file = \"a.toml\"\n[management]\nlisten = \"127.0.0.1:1\"\n[status]\nlisten = \"127.0.0.1:2\"\n[log]\noutput = \"vnc-relay.toml\"\n";
+        std::fs::write(&path, text).expect("write config");
+        let diagnostics =
+            load_running(&path, &StartupFileStore::default()).expect_err("own file is refused");
+        std::fs::remove_dir_all(&dir).expect("remove directory");
+        assert_eq!(diagnostics.len(), 1);
+        assert_eq!(diagnostics[0].key, "log.output");
+    }
+
+    /// spec: operations.md:OPS-010 partial
+    #[test]
+    fn a_configuration_edit_after_close_changes_nothing() {
+        let dir = std::env::temp_dir().join(format!("vnc-relay-close-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("create directory");
+        let path = dir.join("vnc-relay.toml");
+        let text = "[admin]\naccounts_file = \"a.toml\"\n[management]\nlisten = \"127.0.0.1:1\"\nconfig_edit = true\n[status]\nlisten = \"127.0.0.1:2\"\n[limits]\nwaiting = 5\n";
+        std::fs::write(&path, text).expect("write config");
+        let running = config_file::load_candidate(&path).expect("valid config");
+        let cell = Arc::new(snapshot::Cell::new(ReloadSnapshot::new(
+            running.clone(),
+            None,
+            None,
+        )));
+        let log: Arc<dyn EventSink> = Arc::new(SpyEventSink::default());
+        let reload = Arc::new(Mutex::new(ReloadService::new(
+            running,
+            cell,
+            Arc::new(file_watch::FsReloadFileStore),
+            Arc::new(tls::RustlsTlsStore),
+            Arc::new(vnc_relay_adapters::ticket::TicketJwksStore),
+            Arc::clone(&log),
+        )));
+        let service = config_management(
+            &path,
+            Arc::clone(&reload),
+            Arc::new(SystemClock::new()),
+            log,
+        )
+        .expect("config service");
+        let revision = service
+            .get()
+            .expect("view")
+            .revision
+            .expect("readable file");
+        reload.lock().expect("reload lock").close();
+        let refused = service.patch(
+            ConfigActor {
+                admin_account: Name::parse("admin").expect("name"),
+                peer_ip: PeerIp::new([127, 0, 0, 1].into()),
+            },
+            ConfigPatch {
+                revision,
+                changes: vec![ConfigChange {
+                    key: "limits.waiting".to_owned(),
+                    value: ConfigValue::Integer(6),
+                }],
+            },
+        );
+        assert_eq!(refused.err(), Some(ConfigEditError::Internal));
+        assert_eq!(std::fs::read_to_string(&path).expect("config"), text);
+        std::fs::remove_dir_all(&dir).expect("remove directory");
     }
 
     /// spec: operations.md:OPS-028 partial

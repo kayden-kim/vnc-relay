@@ -8,6 +8,9 @@ use vnc_relay_domain::ticket::{KeyList, TicketKeyError};
 use crate::reload::ports::{ReloadFileStore, ReloadTicketKeyStore};
 use crate::settings::{ConfigDiagnostic, ConfigError, Settings, TicketSettings};
 
+/// Largest accepted key file (config-v4 §1.11).
+pub const MAX_KEY_FILE_BYTES: u64 = 64 * 1024;
+
 /// Fills `keys` of each enabled ticket role and empties it for disabled roles.
 ///
 /// Every failing role gets one `ticket_keys_invalid` diagnostic on its
@@ -30,7 +33,7 @@ pub fn load(
             continue;
         };
         let loaded = files
-            .read(path)
+            .read_limited(path, MAX_KEY_FILE_BYTES)
             .map_err(|_| TicketKeyError::Unreadable)
             .and_then(|bytes| store.parse(&bytes));
         match loaded {
@@ -133,6 +136,27 @@ mod tests {
                 .insert(PathBuf::from(path), text.as_bytes().to_vec());
         }
         files
+    }
+
+    /// Serves a key file through the size-limited read only.
+    struct LimitedOnly;
+
+    impl ReloadFileStore for LimitedOnly {
+        fn read(&self, _path: &Path) -> io::Result<Vec<u8>> {
+            Err(io::Error::other("unbounded read of a key file"))
+        }
+
+        fn read_limited(&self, _path: &Path, limit: u64) -> io::Result<Vec<u8>> {
+            assert_eq!(limit, MAX_KEY_FILE_BYTES);
+            Ok(b"a 1".to_vec())
+        }
+    }
+
+    #[test]
+    fn a_key_file_is_read_with_its_size_limit() {
+        let mut settings = test_support::settings();
+        enable(&mut settings, Role::Viewer, "viewer.jwks");
+        assert_eq!(load(&mut settings, &LimitedOnly, &FakeTicketKeys), Ok(()));
     }
 
     #[test]

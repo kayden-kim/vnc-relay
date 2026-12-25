@@ -34,7 +34,7 @@
   - ticket을 켠 역할의 공개 키 파일을 TLS 파일 뒤에 검사한다. `ticket_keys_invalid` 진단마다 오류 줄과 `startup_failed`를 쓴다. TLS 오류와 함께 종료 코드 3으로 끝낸다. 어떤 리스너도 바인드하지 않는다.
   - 종료 요청을 받으면 준비 상태·중계 lifecycle을 바꾸고 watcher와 TCP·WS·WSS 수락을 멈춘다. 관리·상태 작업은 중계 소유자 정리 뒤 종료한다.
   - 종료 시작 snapshot의 G를 한 번 읽어 유예를 고정한다. `finish_relay_shutdown`은 소유자가 끝날 때까지 G 감독을 유지한다. 유예 중 GET/PATCH와 G 편집은 이미 시작한 종료를 되돌리거나 연장하지 않는다.
-  - 필수 리스너의 복구 불가능 수락 오류 감독. `SupervisedListener`의 최초 장애 채널과 OS 종료 요청을 `wait_for_shutdown`에서 함께 기다린다. 같은 turn에 둘 다 준비됐으면 요청을 우선한다. `begin_process_shutdown`이 준비 상태·중계 종료를 함께 시작한다. 장애가 먼저이면 `listener_failed`, `request_fatal_shutdown`, 종료 코드 1이다. G와 소유자 정리는 그대로다. 
+  - 필수 리스너의 복구 불가능 수락 오류 감독. `SupervisedListener`의 최초 장애 채널과 OS 종료 요청을 `wait_for_shutdown`에서 함께 기다린다. 수락 오류가 치명적이면 `SupervisedListener`가 보고와 함께 `LifecycleService`를 `listener_failed`로 바꾼다. `begin_process_shutdown`은 lifecycle 상태로 최초 원인을 정한다. 요청을 처리할 때 이미 장애 상태이면 장애가 최초 원인이고 그 요청은 두 번째 종료 요청으로 G를 0으로 만든다. `begin_process_shutdown`이 준비 상태·중계 종료를 함께 시작한다. 장애가 먼저이면 `listener_failed`, `request_fatal_shutdown`, 종료 코드 1이다. G와 소유자 정리는 그대로다. 
 - 맡지 않는 책임:
   - `admin`·`service` 하위 명령의 실행. [계정 준비 모듈](admin-accounts.md)과 [Windows 서비스 모듈](windows-service.md)이 맡는다.
   - 변경 감지·후보 수용의 내부 동작. 조립은 여기서 하고 [파일 감지 모듈](file-watch.md)이 규칙을 맡는다.
@@ -88,7 +88,7 @@ flowchart LR
 | `crates/app/src/reload/snapshot.rs` `reload::snapshot::Cell`; `crates/app/src/reload.rs` `SharedReload` | cell은 reader, mutex service는 watcher와 설정 GET/PATCH가 공유한다. | TLS 검사 뒤 생성, 프로세스 수명 | Settings·presence·TLS |
 | `src/serve.rs` `ShutdownSignal::register`, `ShutdownSignal::wait`, `Requests::wait`, `HostStatus` | 터미널은 Ubuntu SIGINT·SIGTERM, Windows Ctrl+C·Ctrl+Break·콘솔 닫기를 처리한다. 바인드 전에 등록한다. 서비스는 콘솔 신호 대신 SCM 제어를 기다리고 준비·종료 상태를 SCM에 보고한다. | 4단계 처음 | tokio, Windows 서비스 어댑터 |
 | `crates/adapters/src/listener.rs` `Listener`, `SupervisedListener`, `ListenerError` | TCP 수락 포트와 최초 장애 보고. `serve`는 모든 필수 리스너를 이 래퍼로 감싼다. 분류는 [운영 정보 계약 1.12절](../contracts/ops-info-v2.md#112-상태-리스너와-엔드포인트)을 따른다. | 바인드 직후, 감독 채널은 프로세스마다 하나 | tokio, std |
-| `src/serve.rs` `wait_for_shutdown`, `begin_process_shutdown` | 최초 종료 원인을 선택한다. 정상 요청은 기존 동작이다. 장애는 상태를 바꾸고 `shutdown_started(fatal_error,error)`를 시작한다. | 준비 뒤 감독 단계 | adapters, app |
+| `src/serve.rs` `wait_for_shutdown`, `begin_process_shutdown` | 최초 종료 원인을 선택한다. 시작 중에 이미 도착한 요청은 `announce_ready`가 받아, `server_ready` 없이 종료 순서로 간다. 정상 요청은 기존 동작이다. 장애는 상태를 바꾸고 `shutdown_started(fatal_error,error)`를 시작한다. | 준비 뒤 감독 단계 | adapters, app |
 | `src/serve.rs` `tls_checks`, `tls_failure` | 활성화된 WSS 진입점과 관리 리스너의 TLS 파일 설정을 검사 목록으로 모은다. 파일 오류 한 건을 stderr 한 줄과 `startup_failed`로 쓴다. | 4단계 | adapters `tls.rs` |
 | `crates/domain/src/account.rs` `account::Name` | 1~32자, `a-z0-9._-`만 받는 계정 이름 값 타입 | 계정 파일을 읽을 때 | 없음 |
 | `crates/domain/src/account.rs` `PasswordHash`, `PasswordHashError`, `Argon2Params`, `Argon2ParamsError` | PHC 문자열 해석(1.4절): 알고리즘·버전·`m,t,p` 순서·솔트 16바이트 이상·해시 32바이트·패딩 없는 표준 Base64. 승인 범위 상수(`MEMORY_KIB` 등)와 범위 판정(하한 미만이 상한 초과보다 먼저다). `Debug`는 해시 문자열을 `"<redacted>"`로 가린다. | 계정 파일을 읽을 때 | 없음 |
@@ -133,9 +133,9 @@ flowchart LR
 | 2 | `src/serve.rs` `start`, `config_file::load_candidate`, `JsonLinesEventSink::open` | 같은 바이트에서 Settings와 presence를 얻는다. 설정 진단은 모두 출력하고 3으로 끝난다. 로그를 열지 못해도 3이다. 성공하면 기록부 사슬 `MetricsSink → SourcesSink → 로그 출력`을 만들고([메트릭](metrics.md), [접속 출처](source-stats.md)) server_starting·시작 경고를 쓴다. | ConfigCandidate·로그 출력·`Metrics`·`SourceStats`·빈 `IpLookup` | 3단계 |
 | 3 | `accounts_file::load`, `accounts::require_any` | `settings.admin.accounts_file`을 읽고 검증한다. 경고는 stderr에 쓴다. 진단이 있거나 계정이 없으면 모두 쓰고, 진단마다 `startup_failed`를 기록하고, 5로 끝난다. | `LoadedAccounts` | 4단계 |
 | 4 | `src/serve.rs` `start`, `ShutdownSignal::register`, `generate_startup_keys`, `tls_checks`, `reload::ticket_keys::load` | 인증 서비스·tokio 런타임·신호·시작 키를 준비한다. 런타임 준비 실패는 1이다. 켜진 WSS·관리 TLS를 모두 검사한 뒤 ticket을 켠 역할의 공개 키 파일을 검사한다. 오류가 있으면 파일별 진단과 `startup_failed`를 남기고 3으로 끝난다. | 인증·런타임·신호·시작 키·검사 통과 acceptor·공개 키를 채운 후보 | 5단계 |
-| 5 | `listen_until_shutdown`, `config_management`, `file_watch::start`, `ReloadWatcher::attach_ip_info`, `IpInfoService::load_startup` | 공개 키를 채운 후보·TLS로 ReloadCell을 만든다. ReloadService에 `TicketJwksStore`를 주입한다. Arc/Mutex로 감싸 설정 서비스와 watcher에 공유한다. 켠 역할의 공개 키 파일도 감시한다. 감시 등록 후 기준 해시를 읽는다. 감시 시작 실패는 바인드 전 `watch_unavailable`·1이다. 이어 `[ip_info]` DB 경로를 감시에 더하고, `block_in_place` 안에서 DB를 처음 읽는다. DB 오류는 `ip_db_unavailable` 경고만 쓰고 시작을 계속한다. 그 뒤 watcher를 spawn한다. | cell·SharedReload·ConfigService·`IpInfoService`·`SourcesService`·감시 작업 | 6단계 |
+| 5 | `listen_until_shutdown`, `config_management`, `file_watch::start`, `ReloadWatcher::attach_ip_info`, `IpInfoService::load_startup` | 공개 키를 채운 후보·TLS로 ReloadCell을 만든다. ReloadService에 `TicketJwksStore`를 주입한다. Arc/Mutex로 감싸 설정 서비스와 watcher에 공유한다. 켠 역할의 공개 키 파일도 감시한다. 감시 등록 후 기준 해시를 읽는다. 설정·TLS·공개 키의 기준은 `StartupFileStore`가 보관한 시작 읽기의 바이트다. 감시 시작 실패는 바인드 전 `watch_unavailable`·1이다. 이어 `block_in_place` 안에서 DB를 처음 읽고, 그 읽기가 본 내용 표시와 `[ip_info]` DB 경로를 감시에 더한다. DB 오류는 `ip_db_unavailable` 경고만 쓰고 시작을 계속한다. 그 뒤 watcher를 spawn한다. | cell·SharedReload·ConfigService·`IpInfoService`·`SourcesService`·감시 작업 | 6단계 |
 | 6 | `Settings::status_listener`, `net::bind_one`, `Settings::management_listener`, `Settings::other_listeners`, `net::bind` | 상태→관리→나머지 순으로 바인드한다. 상태 작업은 바인드 직후 시작한다. 상태와 관리는 같은 count-only Lm과 현재 값 source를 쓴다. 실패는 모두 모아 성공 리스너·상태·감시를 회수하고 listener_bind_failed·4로 끝난다. | 바인드한 리스너·상태 작업 | 7단계 |
-| 7 | `listen_until_shutdown`, `ManagementListener::new`, `TcpEntryPoint::run`, `WsEntryPoint::run` | ready 사건 뒤 count-only L/Lw, source를 가진 TcpTargetGateway·RelayRuntime·RelayService를 만든다. 관리 query/terminate/config와 DashboardHints를 주입하고 관리·중계·G 감독 작업을 실행한다. | 준비 상태·공유 runtime·작업 소유자 | 종료 감독 |
+| 7 | `listen_until_shutdown`, `ManagementListener::new`, `TcpEntryPoint::run`, `WsEntryPoint::run` | ready 사건을 쓰고 준비 상태로 바꾼 뒤(종료 요청이나 리스너 장애가 먼저면 둘 다 하지 않는다) count-only L/Lw, source를 가진 TcpTargetGateway·RelayRuntime·RelayService를 만든다. 관리 query/terminate/config와 DashboardHints를 주입하고 관리·중계·G 감독 작업을 실행한다. | 준비 상태·공유 runtime·작업 소유자 | 종료 감독 |
 
 `start` 시작 시 기동 벽시계를 잰다. `serve`는 `ticket::UseTable` 하나를 만들고 WS·WSS의 `WsPolicy.ticket_uses`에 같은 `Arc<Mutex<_>>`를 넣는다. `WsPolicy.started_at`에는 기동 시각을 넣는다. 사용 기록은 재로드로 지우지 않는다. 시작의 `ticket_tcp_bypass`·`ticket_plaintext_ws` 경고는 `phase=startup`으로 쓴다([접속 ticket 모듈 설계](relay-access-ticket.md#41-시작)).
 
@@ -143,11 +143,11 @@ flowchart LR
 
 `src/serve.rs`의 `finish_relay_shutdown`이 중계 소유자와 G 감독 작업을 정리한다. Force에서도 먼저 관찰한 세션 종료 원인은 보존한다.
 
-1. `wait_for_shutdown`이 최초 원인을 고른다. `cell.current().settings.timeouts.shutdown_grace`를 한 번 읽어 `begin_process_shutdown`에 넘긴다. 정상 요청은 begin_shutdown/request_shutdown, 리스너 장애는 listener_failed/request_fatal_shutdown이다. `stop.send_replace(true)`는 watcher와 새 중계 수락을 멈춘다. 관리 GET/PATCH는 유예 동안 계속된다.
+1. `wait_for_shutdown`이 최초 원인을 고른다(시작 중에 받은 요청이 있으면 그것이다). watcher 전용 stop을 먼저 보내고, `cell.current().settings.timeouts.shutdown_grace`를 한 번 읽어 `begin_process_shutdown`에 넘긴다. 정상 요청은 begin_shutdown/request_shutdown, 리스너 장애는 listener_failed/request_fatal_shutdown이다. `stop.send_replace(true)`는 새 중계 수락을 멈춘다. 관리 GET/PATCH는 유예 동안 계속된다.
 2. `finish_relay_shutdown`은 모든 `entry_points`의 완료와 두 번째 종료 요청을 함께 기다린다. 진입점은 자신이 가진 연결 소유자를 join한 뒤 반환한다. 소유자가 남아 있는 동안 `supervisor`를 취소하지 않는다. `drive_shutdown`이 G 만료를 계속 진행한다.
 3. 두 번째 종료 요청이면 `request_shutdown(&runtime, Duration::ZERO)`를 호출한다. 남은 중계 소유자에게 `Force`를 전달한다. 그 뒤에도 모든 진입점 소유자의 완료를 기다린다.
 4. 모든 진입점을 join한 뒤 `stop_task(Some(supervisor))`를 호출한다. 감독 작업을 abort하고 join한다. 처음부터 소유자가 없거나 먼저 모두 끝나면 G나 추가 종료 요청을 기다리지 않는다.
-5. `idle` 리스너를 버린다. 관리 작업을 abort하고 join한다. 상태 작업도 abort하고 join한다. 감지 작업 `watch_task`를 await한다. 마지막에 `server_stopped`를 기록한다.
+5. `idle` 리스너를 버린다. 관리 작업을 abort하고 join한다. 상태 작업도 abort하고 join한다. 감지 작업 `watch_task`를 await한다. `ReloadService::close`로 진행 중인 설정 편집이 끝나기를 기다리고 이후 편집을 막는다. 마지막에 `server_stopped`를 기록한다. 로그 출력은 그 뒤의 기록을 버린다.
 
 Force는 종료 교환 완료를 기다리는 새 유예가 아니다. 세션은 기존 원인에 맞는 Close action을 유지한 채 즉시 정리한다. typed 오류·첫 EOF·미완료 프레임의 경계는 [중계 수명 설계 4.4절](relay-session.md#44-ws를-나중에-연결하는-경계)을 따른다.
 

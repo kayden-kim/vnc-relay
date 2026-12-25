@@ -120,7 +120,7 @@ flowchart LR
 | 2 | `websocket.rs` `check_upgrade` | 같은 `with_current` 안에서 역할의 ticket이 켜져 있으면 확인한다. 꺼져 있으면 2.0.0과 같다. | 없음 | 다음 순서 |
 | 3 | `ticket/jws.rs` `verify` | 개수 → JWS 구문(세 부분·base64url·JSON 객체·중복 멤버) → 헤더(`alg = ES256`, `kid` 1~128바이트, `crit` 없음) → `kid`의 키 → ES256 R‖S 64바이트 서명 → 클레임 자료형·`rid`·`jti`·`sub` → `ticket::Policy::check`(7~11번). 현재 시각은 `Clock::wall`을 Unix 초로 내린 값이다. | 없음 | 실패: `Refusal::Ticket{reason, jti}`. `jti`는 서명 통과 뒤 문법이 맞을 때만 담는다. |
 | 4 | `websocket.rs` `check_upgrade` | 기존 두 번째 IP 검사(8번) | 없음 | 실패: 403 `Refusal::IpNotAllowed(jti)`. ticket을 켠 역할이면 확인을 통과한 ticket의 `jti`를 `ticket_jti`로 기록한다. 사용 기록은 쓰지 않는다 |
-| 5 | `websocket.rs` `check_upgrade` → `ticket::UseTable::try_record` | 잠금 안에서 만료 기록을 지우고, 없으면 쓴다. | 사용 기록 | 실패: 401 `ticket_reused`(`ticket_jti` 기록) |
+| 5 | `websocket.rs` `check_upgrade` → `ticket::UseTable::try_record` | 잠금 안에서 벽시계를 다시 읽어 만료 기록을 지운다. ticket이 그 시각에 만료됐으면 거절하고, 기록이 없으면 쓴다. 3번 확인 뒤 잠금을 얻기 전에 다른 요청이 기록을 지워도 같은 ticket을 다시 받지 않는다. 벽시계가 뒤로 가면 기록을 지운 ticket이 다시 유효해질 수 있다. 계약 1.9.4절이 기록을 `exp + 5`초에 지우도록 정하기 때문이다. | 사용 기록 | 실패: 401 `ticket_reused`, 그사이 만료됐으면 `ticket_expired`(`ticket_jti` 기록) |
 | 6 | `websocket.rs` `upgrade` | `ticket_accepted`(`info`)를 쓴 뒤 기존 U 재확인, 101 전송. 응답 서브프로토콜은 `binary`뿐이다. `sx`가 9999-12-31T23:59:59Z보다 늦으면 `session_expires_at`만 생략한다. | 없음 | 운영 로그, 클라이언트 |
 | 7 | `websocket.rs` `upgrade` → `session_deadline` | 101 flush 직후 `exchange_at`에 `sx − 현재 벽시계`(음수면 0)를 더해 세션 만료 기한을 정한다. 더하기는 최댓값에서 멈춘다. 그래서 `sx`가 있으면 기한이 항상 있다. 초기 교환·대기에서는 유한한 H·W와 비교한다. 활성 세션 타이머는 한 번에 최대 하루(`MAX_TIMER_STEP`)만 잠들고, 깨어나면 시계를 다시 읽는다. | `TicketBinding` | `RelayService::handle_connection` |
 
@@ -132,7 +132,7 @@ flowchart LR
 | --- | --- | --- | --- | --- |
 | 1 | `relay.rs` `prepare` → `relay/handshake.rs` `exchange` | H 기한과 세션 만료 기한 가운데 이른 값을 기다린다. 두 값이 같으면 기존 H 시간 초과다. 세션 만료가 이르면 `Aborted(SessionExpired)` | 연결 종료 | Close 4013, `connection_aborted(stage=initial_exchange, reason=session_expired)` `info` |
 | 2 | `relay.rs` `dispatch` | 기존 초기 요청 검사 뒤, 모드 분기 전. ticket이 있는데 Mode I이면 거절. Mode II 중계 ID가 `rid`와 바이트 단위로 다르면 거절. `mode1.enabled = false`의 1008은 기존 검사가 먼저 낸다. | 연결 종료 | Close 4012, `connection_rejected(stage=initial_exchange, reason=ticket_relay_mismatch)` `warn`. `mode`, `ticket_jti`, Mode II이면 `relay_id_ref` |
-| 3 | `relay/matching.rs` `wait`·`dispatch` | 세션 만료 기한이 W 기한보다 이르고 지나면 대기에서 뺀다. 두 기한이 같거나 W가 이르면 기존 W 만료다. 상대가 도착하면 매칭 전에 이미 만료된 대기 연결을 먼저 정리한다. 매칭 중 기한을 넘긴 연결은 활성 세션이 되지 않는다. | 대기 표 | Close 4013, `waiting_removed(reason=session_expired)` `info` |
+| 3 | `relay/matching.rs` `wait`·`dispatch` | 세션 만료 기한이 W 기한보다 이르고 지나면 대기에서 뺀다. 두 기한이 같거나 W가 이르면 기존 W 만료다. 상대가 도착하면 매칭 전에 이미 만료된 대기 연결을 먼저 정리한다. 매칭 중 기한을 넘긴 연결은 활성 세션이 되지 않는다. 도착한 연결의 기한이 이미 지났으면 등록·매칭하지 않고 1행의 결과로 끝낸다. | 대기 표 | Close 4013, `waiting_removed(reason=session_expired)` `info` |
 | 4 | `relay.rs` `run_pair` → `relay/session.rs` `run_session_controlled` | 두 쪽 기한 가운데 이른 값. 세션이 활성일 때만 `Session::begin_session_expiry`를 부른다. | `CloseCause::SessionExpired` | WS·WSS 쪽 Close 4013, TCP 쪽 소켓 닫기, 클라이언트 Close를 E까지 기다림. `session_closed` `info`, `side` 없음. 최근 종료 목록 |
 
 ### 4.4 재로드와 편집

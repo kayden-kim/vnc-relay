@@ -187,6 +187,67 @@ fn found(lookup: &IpLookup) -> (Option<&'static str>, Option<u32>) {
     (country, asn.map(Asn::get))
 }
 
+/// Looks an address up each time the service takes the load time.
+struct ObservingClock {
+    lookup: Arc<IpLookup>,
+    seen: Mutex<Vec<(Option<&'static str>, Option<u32>)>>,
+}
+
+impl Clock for ObservingClock {
+    fn monotonic(&self) -> Duration {
+        Duration::ZERO
+    }
+
+    fn wall(&self) -> SystemTime {
+        let pair = found(&self.lookup);
+        self.seen.lock().expect("seen lock").push(pair);
+        SystemTime::UNIX_EPOCH + Duration::from_secs(WALL)
+    }
+}
+
+#[test]
+fn a_lookup_never_pairs_two_generations_of_one_file() {
+    let files = Arc::new(FakeIpDbFileGateway::default());
+    let lookup = Arc::new(IpLookup::new());
+    let clock = Arc::new(ObservingClock {
+        lookup: Arc::clone(&lookup),
+        seen: Mutex::default(),
+    });
+    let path = Some(PathBuf::from("ip.mmdb"));
+    let service = IpInfoService::new(
+        path.clone(),
+        path,
+        Arc::clone(&files) as Arc<dyn IpDbFileGateway>,
+        Arc::clone(&lookup),
+        Arc::clone(&clock) as Arc<dyn Clock>,
+        Arc::new(SpyEventSink::default()),
+    );
+    files.put(
+        "ip.mmdb",
+        Content::Db(1, "DBIP-ASN-Lite", Some("US"), Some(64_496)),
+    );
+    service.load_startup();
+    clock.seen.lock().expect("seen lock").clear();
+    files.put(
+        "ip.mmdb",
+        Content::Db(2, "DBIP-ASN-Lite", Some("KR"), Some(64_497)),
+    );
+    service.refresh(&[PathBuf::from("ip.mmdb")]);
+
+    let seen = clock.seen.lock().expect("seen lock");
+    assert!(!seen.is_empty());
+    for pair in seen.iter() {
+        assert!(
+            matches!(
+                pair,
+                (Some("US"), Some(64_496)) | (Some("KR"), Some(64_497))
+            ),
+            "{pair:?}"
+        );
+    }
+    assert_eq!(found(&lookup), (Some("KR"), Some(64_497)));
+}
+
 /// spec: operations.md:OPS-095 partial
 /// spec: operations.md:OPS-096 partial
 #[test]

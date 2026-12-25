@@ -472,10 +472,14 @@ impl FrameDecoder {
         // 3. Opcode validation & logical message length checks
         match hdr.opcode {
             OpCode::Data(Data::Text) => {
-                // First text frame -> 1003
-                return Err(
-                    RelayStreamError::new(ConnectionErrorKind::WsTextMessage).into_io_error()
-                );
+                // A new text message -> 1003. Inside a fragmented message only
+                // a continuation may follow -> 1002.
+                let kind = if self.in_fragmented_message {
+                    ConnectionErrorKind::WsProtocolError
+                } else {
+                    ConnectionErrorKind::WsTextMessage
+                };
+                return Err(RelayStreamError::new(kind).into_io_error());
             }
             OpCode::Data(Data::Continue) => {
                 if !self.in_fragmented_message {
@@ -619,6 +623,8 @@ impl FrameDecoder {
                 };
                 self.received_close_code = code;
                 self.peer_closed = true;
+                // No Pong starts after a received Close (websocket-relay-v2 §1.4).
+                self.pending_pong = None;
                 self.state = DecodeState::PeerClosed;
             }
             ControlOp::Ping => {
@@ -627,7 +633,6 @@ impl FrameDecoder {
                 self.state = DecodeState::AwaitingHeader;
             }
             ControlOp::Pong => {
-                // Unsolicited Pong: ignored
                 self.state = DecodeState::AwaitingHeader;
             }
         }

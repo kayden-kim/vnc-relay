@@ -69,6 +69,8 @@ pub struct ReloadService<A> {
     /// Test seam (file-watch-v1 §4.3): runs once, right before the next candidate is validated.
     /// Only tests arm it; the product never does.
     before_validation: Option<Box<dyn FnOnce() + Send>>,
+    /// Set by `close` when the process is about to record `server_stopped`.
+    closed: bool,
     /// Closes the open relay connections a changed deny list denies, with the
     /// clock that times each session close (config-v4 §1.8). Attached after
     /// the relay runtime exists; before that no relay connection is open.
@@ -108,6 +110,7 @@ impl<A> ReloadService<A> {
             wss_hashes,
             management_hashes,
             before_validation: None,
+            closed: false,
             deny_control: None,
         }
     }
@@ -133,6 +136,17 @@ impl<A> ReloadService<A> {
             }
         }
         paths
+    }
+
+    /// Refuses configuration edits from here on. A transaction that already holds the shared
+    /// lock finishes, and records its events, before this can run.
+    pub fn close(&mut self) {
+        self.closed = true;
+    }
+
+    /// True after `close`. An edit checks it under the same lock that it commits under.
+    pub fn is_closed(&self) -> bool {
+        self.closed
     }
 
     /// Test seam (file-watch-v1 §4.3): runs `action` once, right before the next candidate is
@@ -268,20 +282,10 @@ impl<A: Clone> ReloadService<A> {
                 Err(PrepareReloadError::RestartRequired(keys)) => {
                     (ConfigFileState::RestartRequired, keys, Vec::new())
                 }
-                Ok(prepared) => {
-                    // File state describes config values, not key-file-only rotations.
-                    let keys = dynamic_changed_keys(&self.running, &prepared.snapshot.settings);
-                    let applied: Vec<_> = prepared
-                        .applied
-                        .into_iter()
-                        .filter(|key| !key.starts_with("relay.ticket.") || keys.contains(key))
-                        .collect();
-                    if applied.is_empty() {
-                        (ConfigFileState::InEffect, Vec::new(), Vec::new())
-                    } else {
-                        (ConfigFileState::Pending, applied, Vec::new())
-                    }
+                Ok(prepared) if prepared.applied.is_empty() => {
+                    (ConfigFileState::InEffect, Vec::new(), Vec::new())
                 }
+                Ok(prepared) => (ConfigFileState::Pending, prepared.applied, Vec::new()),
             },
         };
         FileClassification {
@@ -297,8 +301,21 @@ impl<A: Clone> ReloadService<A> {
         trigger: Trigger,
         at: SystemTime,
     ) -> Vec<String> {
+        self.commit_if(prepared, trigger, at, &|| true)
+            .unwrap_or_default()
+    }
+
+    /// `commit_prepared` with a veto judged at the moment of publication.
+    /// `None` means vetoed: nothing changed and nothing was recorded.
+    fn commit_if(
+        &mut self,
+        prepared: PreparedReload<A>,
+        trigger: Trigger,
+        at: SystemTime,
+        still_wanted: &dyn Fn() -> bool,
+    ) -> Option<Vec<String>> {
         if prepared.applied.is_empty() {
-            return Vec::new();
+            return Some(Vec::new());
         }
         let PreparedReload {
             snapshot,
@@ -323,7 +340,9 @@ impl<A: Clone> ReloadService<A> {
             config_keys: history_keys,
         };
         let deny_changed = self.running.relay.deny != settings.relay.deny;
-        self.cell.publish(snapshot);
+        if !self.cell.publish_if(snapshot, still_wanted) {
+            return None;
+        }
         self.running = settings;
         self.presence = presence;
         self.wss_hashes = wss_hashes;
@@ -342,7 +361,7 @@ impl<A: Clone> ReloadService<A> {
             control.close_denied(clock.as_ref());
         }
         self.last_reload = Some(history);
-        applied
+        Some(applied)
     }
 
     /// Watcher-only transaction. Shutdown/generation veto does not affect PATCH commits.
@@ -373,19 +392,25 @@ impl<A: Clone> ReloadService<A> {
             self.candidate_paths = paths;
         }
         match prepared {
-            Ok(mut prepared) if prepared.applied.is_empty() => {
-                if *prepared.snapshot.presence != *self.presence {
-                    let snapshot = Arc::make_mut(&mut prepared.snapshot);
-                    snapshot.settings = Arc::clone(&self.running);
-                    self.presence = Arc::clone(&snapshot.presence);
-                    self.cell.publish(prepared.snapshot);
+            Ok(prepared) if prepared.applied.is_empty() => {
+                // No runtime value differs, but view-only values of disabled
+                // entries can. They and the presence come from one candidate.
+                let next = &prepared.snapshot;
+                if *next.presence != *self.presence || *next.settings != *self.running {
+                    let running = Arc::clone(&next.settings);
+                    let presence = Arc::clone(&next.presence);
+                    if !self.cell.publish_if(prepared.snapshot, is_current) {
+                        return ReloadOutcome::Discarded;
+                    }
+                    self.running = running;
+                    self.presence = presence;
                 }
                 ReloadOutcome::Unchanged
             }
-            Ok(prepared) => {
-                self.commit_prepared(prepared, Trigger::FileWatch, at);
-                ReloadOutcome::Applied
-            }
+            Ok(prepared) => match self.commit_if(prepared, Trigger::FileWatch, at, is_current) {
+                Some(_) => ReloadOutcome::Applied,
+                None => ReloadOutcome::Discarded,
+            },
             Err(PrepareReloadError::Invalid(diagnostics)) => {
                 let (reason, config_key) = rejection_of(&diagnostics);
                 let detail = diagnostics
@@ -660,15 +685,19 @@ fn tls_paths(settings: &Settings) -> Vec<PathBuf> {
         .collect()
 }
 
-/// All files that participate in candidate verification (config-v4 §1.8).
-fn reload_paths(settings: &Settings) -> Vec<PathBuf> {
-    let mut paths = tls_paths(settings);
-    for role in [Role::Viewer, Role::Server] {
+/// Ticket public key files of enabled roles; their reads are size-limited.
+pub fn ticket_key_paths(settings: &Settings) -> impl Iterator<Item = &PathBuf> {
+    [Role::Viewer, Role::Server].into_iter().filter_map(|role| {
         let ticket = settings.relay.ticket.role(role);
-        if ticket.enabled
-            && let Some(path) = &ticket.public_keys_file
-            && !paths.contains(path)
-        {
+        ticket.public_keys_file.as_ref().filter(|_| ticket.enabled)
+    })
+}
+
+/// All files that participate in candidate verification (config-v4 §1.8).
+pub fn reload_paths(settings: &Settings) -> Vec<PathBuf> {
+    let mut paths = tls_paths(settings);
+    for path in ticket_key_paths(settings) {
+        if !paths.contains(path) {
             paths.push(path.clone());
         }
     }
@@ -1290,6 +1319,27 @@ mod tests {
         settings
     }
 
+    #[test]
+    fn a_veto_raised_while_publication_waits_keeps_the_running_values() {
+        let mut harness = harness(settings(), None);
+        let mut next = settings();
+        next.limits.waiting = 7;
+        // Still current before and after validation, vetoed at publication.
+        let asked = std::cell::Cell::new(0);
+        let is_current = || {
+            asked.set(asked.get() + 1);
+            asked.get() < 3
+        };
+        let outcome =
+            harness
+                .service
+                .handle_config(Ok(candidate(next)), &is_current, SystemTime::UNIX_EPOCH);
+        assert_eq!(outcome, ReloadOutcome::Discarded);
+        assert_eq!(harness.cell.current().settings.limits.waiting, 50);
+        assert!(harness.sink.events().is_empty());
+        assert!(harness.service.last_reload().is_none());
+    }
+
     /// spec: operations.md:OPS-035 partial
     #[test]
     fn restart_required_key_is_reported_and_nothing_is_swapped() {
@@ -1706,11 +1756,48 @@ mod tests {
             ReloadOutcome::Unchanged
         );
         let after = h.cell.current();
-        assert!(Arc::ptr_eq(&before.settings, &after.settings));
+        assert_eq!(before.settings, after.settings);
         assert_eq!(h.service.running_presence(), &presence);
         assert_eq!(*after.presence, presence);
         assert_eq!(h.service.last_reload(), history.as_ref());
         assert_eq!(h.sink.events(), events);
+    }
+    /// A disabled entry is view-only, so the view shows the values and the
+    /// presence of the same accepted file, with or without a live change.
+    #[test]
+    fn disabled_entry_values_follow_the_accepted_file() {
+        let listed = |present: bool| {
+            let mut next = settings();
+            next.relay.tcp_viewer.enabled = false;
+            let mut presence = ConfigPresence::default();
+            if present {
+                next.relay.tcp_viewer.allow =
+                    Some(AllowList::new(vec![IpItem::Single(IpAddr::from([
+                        192, 0, 2, 1,
+                    ]))]));
+                presence.keys.insert("relay.tcp_viewer.allow".to_owned());
+            } else {
+                next.relay.tcp_viewer.allow = None;
+            }
+            ConfigCandidate {
+                settings: next,
+                presence,
+            }
+        };
+        let mut h = harness(listed(true).settings, None);
+        for present in [false, true] {
+            let next = listed(present);
+            assert_eq!(
+                h.service
+                    .handle_config(Ok(next.clone()), &|| true, SystemTime::UNIX_EPOCH),
+                ReloadOutcome::Unchanged
+            );
+            assert_eq!(h.service.running().relay, next.settings.relay, "{present}");
+            assert_eq!(h.service.running_presence(), &next.presence, "{present}");
+            assert_eq!(h.cell.current().settings.relay, next.settings.relay);
+        }
+        assert!(h.sink.events().is_empty());
+        assert!(h.service.last_reload().is_none());
     }
     /// spec: operations.md:OPS-064 partial
     #[test]
@@ -2068,12 +2155,11 @@ mod tests {
             && key == "relay.ticket.viewer.public_keys_file"
             && detail == vnc_relay_domain::ticket::TicketKeyError::Format.detail()));
         h.files.put("viewer.jwks", b"new 2");
-        assert_eq!(
-            h.service
-                .classify_file(Some(Ok(candidate(running.clone()))))
-                .state,
-            ConfigFileState::InEffect
-        );
+        let file = h
+            .service
+            .classify_file(Some(Ok(candidate(running.clone()))));
+        assert_eq!(file.state, ConfigFileState::Pending);
+        assert_eq!(file.config_keys, ["relay.ticket.viewer.public_keys_file"]);
         let prepared = h
             .service
             .prepare_candidate(candidate(running.clone()))
@@ -2084,6 +2170,12 @@ mod tests {
         );
         h.service
             .commit_prepared(prepared, Trigger::ConfigEdit, SystemTime::UNIX_EPOCH);
+        assert_eq!(
+            h.service
+                .classify_file(Some(Ok(candidate(running.clone()))))
+                .state,
+            ConfigFileState::InEffect
+        );
         assert!(
             h.service
                 .running()

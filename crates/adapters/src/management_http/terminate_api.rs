@@ -52,18 +52,23 @@ pub(super) async fn answer(
     if axum::body::to_bytes(body, 0).await.is_err() {
         return invalid_request("관리자 종료 요청에는 본문을 보낼 수 없다.");
     }
-    let Some(accepted) =
-        shared
-            .terminate
-            .request_terminate(id, admin.session().account.clone(), peer.ip)
-    else {
-        return super::json_error(
-            StatusCode::NOT_FOUND,
-            "not_found",
-            "지정한 세션을 찾을 수 없습니다.",
-        );
+    // The body may have taken a while. The command starts only if the admin
+    // session is still live at its acceptance.
+    let account = admin.session().account.clone();
+    let accepted = shared.auth.accept(admin, || {
+        shared.terminate.request_terminate(id, account, peer.ip)
+    });
+    let accepted = match accepted {
+        Ok(Some(accepted)) => accepted,
+        Ok(None) => {
+            return super::json_error(
+                StatusCode::NOT_FOUND,
+                "not_found",
+                "지정한 세션을 찾을 수 없습니다.",
+            );
+        }
+        Err(_) => return super::unauthenticated(shared.secure, &parts.headers),
     };
-    shared.auth.touch(admin);
     // This connection alone stays open through E. The IO wrapper resumes U
     // on the first response write, not when this handler constructs a response.
     peer.idle.pause_for_termination();

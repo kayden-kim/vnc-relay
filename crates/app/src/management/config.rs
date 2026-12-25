@@ -194,6 +194,11 @@ impl<A: Clone + Send + Sync + 'static> ConfigService for ConfigEditService<A> {
         request: ConfigPatch,
     ) -> Result<ConfigEditOutcome, ConfigEditError> {
         let mut reload = self.reload.lock().map_err(|_| ConfigEditError::Internal)?;
+        // Shutdown closes the service once the grace period ends; nothing may
+        // be written after that.
+        if reload.is_closed() {
+            return Err(ConfigEditError::Internal);
+        }
         // Step 1 is checked before the edit switch or any file access. The same
         // guard then covers steps 2–10 and cannot race a watcher or another edit.
         if !valid_revision(&request.revision) || request.changes.is_empty() {

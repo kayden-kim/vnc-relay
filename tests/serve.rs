@@ -3154,7 +3154,7 @@ fn real_relay_logs_reach_management_and_restart_discards_previous_events() {
                     limit: 10,
                     ..Default::default()
                 },
-                std::time::SystemTime::now(),
+                std::time::SystemTime::now,
             );
             let response: serde_json::Value =
                 serde_json::from_str(&response.to_json_string()).unwrap();

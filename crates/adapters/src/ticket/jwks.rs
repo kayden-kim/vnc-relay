@@ -3,10 +3,8 @@
 use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED, ParsedPublicKey};
 use serde_json::{Map, Value};
 use vnc_relay_application::reload::ports::ReloadTicketKeyStore;
+use vnc_relay_application::reload::ticket_keys::MAX_KEY_FILE_BYTES;
 use vnc_relay_domain::ticket::{self, Key, KeyList, MAX_KEYS, TicketKeyError};
-
-/// Largest accepted key file (config-v4 §1.11).
-const MAX_FILE_BYTES: usize = 64 * 1024;
 
 /// Parses JWKS bytes into the key list of one role.
 ///
@@ -17,7 +15,7 @@ pub struct TicketJwksStore;
 
 impl ReloadTicketKeyStore for TicketJwksStore {
     fn parse(&self, bytes: &[u8]) -> Result<KeyList, TicketKeyError> {
-        if bytes.len() > MAX_FILE_BYTES {
+        if bytes.len() as u64 > MAX_KEY_FILE_BYTES {
             return Err(TicketKeyError::TooLarge);
         }
         let text = std::str::from_utf8(bytes).map_err(|_| TicketKeyError::Format)?;
@@ -222,7 +220,7 @@ mod tests {
             parse(&format!(r#"{{"keys":[{seventeen}]}}"#)).err(),
             Some(TicketKeyError::KeyCount)
         );
-        let padding = " ".repeat(MAX_FILE_BYTES);
+        let padding = " ".repeat(MAX_KEY_FILE_BYTES as usize);
         assert_eq!(
             parse(&format!(r#"{{"keys":[{}]}}{padding}"#, key_json("k", ""))).err(),
             Some(TicketKeyError::TooLarge)

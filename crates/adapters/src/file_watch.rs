@@ -8,25 +8,28 @@ mod feed;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
-use std::fs::File;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::pin::pin;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use feed::{ChangeQueue, NotifyWatchGateway, WatchGateway, WatchTarget};
 use tokio::sync::{mpsc, watch};
+use tokio_rustls::TlsAcceptor;
 use vnc_relay_application::events::Event;
-use vnc_relay_application::ip_info::IpInfoService;
+use vnc_relay_application::ip_info::{Fingerprint, IpInfoService};
 use vnc_relay_application::ports::EventSink;
 use vnc_relay_application::reload::ports::{ReloadClock, ReloadFileStore};
-use vnc_relay_application::reload::service::ReloadOutcome;
+use vnc_relay_application::reload::service::{ReloadOutcome, reload_paths, ticket_key_paths};
+use vnc_relay_application::reload::ticket_keys::MAX_KEY_FILE_BYTES;
 use vnc_relay_application::reload::{ChangeSource, SharedReload, WatchError};
 
 use crate::config_file;
+use crate::ip_db;
 use crate::ops_log::JsonLinesEventSink;
+use crate::tls::{self, TlsError};
 
 /// Quiet window Q before a candidate is read (file-watch.md §4 step 3 (a), §9 item 1).
 /// Implementation constant. Q + G + read + verify + swap must stay below the apply limit D
@@ -36,9 +39,6 @@ const QUIET: Duration = Duration::from_millis(300);
 /// Gap G between the two stamp recordings (file-watch.md §4 step 3 (c), §9 item 1).
 /// Implementation constant.
 const GAP: Duration = Duration::from_millis(100);
-
-/// Read size when hashing IP information database files, which can be large.
-const HASH_CHUNK: usize = 64 * 1024;
 
 /// Failure to start the file watcher. The caller reports `startup_failed` with `watch_unavailable`
 /// and exits 1 (file-watch.md §6).
@@ -74,6 +74,78 @@ pub struct FsReloadFileStore;
 impl ReloadFileStore for FsReloadFileStore {
     fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
         std::fs::read(path)
+    }
+
+    fn read_limited(&self, path: &Path, limit: u64) -> io::Result<Vec<u8>> {
+        let (file, _) = ip_db::open_regular(path)?;
+        let mut bytes = Vec::new();
+        file.take(limit.saturating_add(1)).read_to_end(&mut bytes)?;
+        Ok(bytes)
+    }
+}
+
+/// The file store of one process start. Until `finish`, the first read of a
+/// path is kept and repeated, so the reload baselines describe the bytes the
+/// running values were built from (config-v4 §1.8 rule 7). A file that changed
+/// since then differs at the first poll.
+#[derive(Debug)]
+pub struct StartupFileStore {
+    held: Mutex<Option<BTreeMap<PathBuf, Vec<u8>>>>,
+}
+
+impl Default for StartupFileStore {
+    fn default() -> Self {
+        Self {
+            held: Mutex::new(Some(BTreeMap::new())),
+        }
+    }
+}
+
+impl StartupFileStore {
+    /// Ends the start: drops the kept bytes, and every later read is from disk.
+    pub fn finish(&self) {
+        *self.held.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+
+    /// `tls::load_acceptor` over the kept bytes.
+    pub fn load_acceptor(
+        &self,
+        cert_file: &Path,
+        key_file: &Path,
+    ) -> Result<TlsAcceptor, TlsError> {
+        match (self.read(cert_file), self.read(key_file)) {
+            (Ok(cert), Ok(key)) => tls::acceptor_from_pem(&cert, &key),
+            // The loader names the file that cannot be read.
+            _ => tls::load_acceptor(cert_file, key_file),
+        }
+    }
+
+    fn held_or(
+        &self,
+        path: &Path,
+        read: impl FnOnce() -> io::Result<Vec<u8>>,
+    ) -> io::Result<Vec<u8>> {
+        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(files) = held.as_mut() else {
+            drop(held);
+            return read();
+        };
+        if let Some(bytes) = files.get(path) {
+            return Ok(bytes.clone());
+        }
+        let bytes = read()?;
+        files.insert(path.to_path_buf(), bytes.clone());
+        Ok(bytes)
+    }
+}
+
+impl ReloadFileStore for StartupFileStore {
+    fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
+        self.held_or(path, || FsReloadFileStore.read(path))
+    }
+
+    fn read_limited(&self, path: &Path, limit: u64) -> io::Result<Vec<u8>> {
+        self.held_or(path, || FsReloadFileStore.read_limited(path, limit))
     }
 }
 
@@ -120,13 +192,10 @@ fn assemble<A: Clone, C: ReloadClock>(
 ) -> Result<ReloadWatcher<A, C>, ReloadWatchError> {
     let config_path = std::path::absolute(config_path)
         .map_err(|error| ReloadWatchError::new(format!("{}: {error}", config_path.display())))?;
-    // Same rule as `config_file::load`: relative paths resolve against the config file's directory.
-    let base_dir = config_path.parent().unwrap_or(Path::new("")).to_path_buf();
     let (queue, wake) = ChangeQueue::new();
     let feed = make_feed(Arc::clone(&queue))?;
     let mut watcher = ReloadWatcher {
         config_path,
-        base_dir,
         service,
         feed,
         queue,
@@ -136,6 +205,7 @@ fn assemble<A: Clone, C: ReloadClock>(
         files,
         log,
         watched: Vec::new(),
+        key_files: BTreeSet::new(),
         processed: BTreeMap::new(),
         notify_failed: false,
         seen_generation: 0,
@@ -150,7 +220,6 @@ fn assemble<A: Clone, C: ReloadClock>(
 /// Automatic partial reload watcher (file-watch.md §2–§6). Drive it with [`ReloadWatcher::run`].
 pub struct ReloadWatcher<A, C> {
     config_path: PathBuf,
-    base_dir: PathBuf,
     service: SharedReload<A>,
     feed: Box<dyn WatchGateway>,
     queue: Arc<ChangeQueue>,
@@ -162,6 +231,8 @@ pub struct ReloadWatcher<A, C> {
     log_output: Option<Arc<JsonLinesEventSink>>,
     /// Files watched now: the config file plus the service's TLS paths (file-watch.md §9 item 9).
     watched: Vec<PathBuf>,
+    /// Ticket key files seen so far; they are read with their size limit.
+    key_files: BTreeSet<PathBuf>,
     /// Content hash per watched file at the last processed state. `None` means the file is missing
     /// (file-watch.md §4 step 2).
     processed: BTreeMap<PathBuf, Option<u64>>,
@@ -181,8 +252,8 @@ struct IpDbWatch {
     service: Arc<IpInfoService>,
     /// The configured paths, as the service names them.
     paths: Vec<PathBuf>,
-    /// Content hash per path at the last read. `None` means missing or unreadable.
-    processed: BTreeMap<PathBuf, Option<u64>>,
+    /// What each path held when its database was last read.
+    processed: BTreeMap<PathBuf, Fingerprint>,
 }
 
 /// Outcome of one `run` loop turn that is not an episode step.
@@ -233,33 +304,12 @@ fn content_hash(bytes: &[u8]) -> u64 {
     hasher.finish()
 }
 
-/// Hash of a file's current content, or `None` when it is missing or unreadable (file-watch.md §4 step 2).
-fn hash_of(files: &dyn ReloadFileStore, path: &Path) -> Option<u64> {
-    files.read(path).ok().map(|bytes| content_hash(&bytes))
-}
-
-/// Hash of a file's content read in chunks, or `None` when it cannot be read. Database files can
-/// be hundreds of megabytes, so they are never held whole here (source-stats.md §7).
-fn stream_hash(path: &Path) -> Option<u64> {
-    let mut file = File::open(path).ok()?;
-    let mut hasher = DefaultHasher::new();
-    let mut chunk = vec![0; HASH_CHUNK];
-    loop {
-        match file.read(&mut chunk) {
-            Ok(0) => return Some(hasher.finish()),
-            Ok(read) => hasher.write(chunk.get(..read)?),
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-            Err(_) => return None,
-        }
-    }
-}
-
-fn stream_hashes(paths: Vec<PathBuf>) -> BTreeMap<PathBuf, Option<u64>> {
+fn fingerprints(paths: Vec<PathBuf>) -> BTreeMap<PathBuf, Fingerprint> {
     paths
         .into_iter()
         .map(|path| {
-            let hash = stream_hash(&path);
-            (path, hash)
+            let fingerprint = ip_db::fingerprint(&path);
+            (path, fingerprint)
         })
         .collect()
 }
@@ -310,25 +360,40 @@ impl<A: Clone, C: ReloadClock> ReloadWatcher<A, C> {
         self.processed = self
             .watched
             .iter()
-            .map(|path| (path.clone(), hash_of(self.files.as_ref(), path)))
+            .map(|path| (path.clone(), self.hash_of(path)))
             .collect();
         Ok(())
     }
 
     /// The config file plus every path the service watches (file-watch.md §1.8, §9 item 9).
-    fn current_watched(&self) -> Vec<PathBuf> {
+    fn current_watched(&mut self) -> Vec<PathBuf> {
         let mut paths = vec![self.config_path.clone()];
-        for path in self
-            .service
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .watched_paths()
-        {
+        let service = self.service.lock().unwrap_or_else(PoisonError::into_inner);
+        self.key_files
+            .extend(ticket_key_paths(service.running()).cloned());
+        for path in service.watched_paths() {
             if !paths.contains(&path) {
                 paths.push(path);
             }
         }
         paths
+    }
+
+    /// Reads one watched file.
+    fn read_watched(&self, path: &Path) -> io::Result<Vec<u8>> {
+        if self.key_files.contains(path) {
+            self.files.read_limited(path, MAX_KEY_FILE_BYTES)
+        } else {
+            self.files.read(path)
+        }
+    }
+
+    /// Hash of a file's current content, or `None` when it is missing or
+    /// unreadable (file-watch.md §4 step 2).
+    fn hash_of(&self, path: &Path) -> Option<u64> {
+        self.read_watched(path)
+            .ok()
+            .map(|bytes| content_hash(&bytes))
     }
 
     fn sync_notify(&mut self) -> Result<(), ReloadWatchError> {
@@ -414,7 +479,7 @@ impl<A: Clone, C: ReloadClock> ReloadWatcher<A, C> {
         let mut config = None;
         let mut hashes = BTreeMap::new();
         for path in &self.watched {
-            let bytes = self.files.read(path).ok();
+            let bytes = self.read_watched(path).ok();
             hashes.insert(path.clone(), bytes.as_deref().map(content_hash));
             if *path == self.config_path {
                 config = bytes;
@@ -423,19 +488,32 @@ impl<A: Clone, C: ReloadClock> ReloadWatcher<A, C> {
         Candidate { config, hashes }
     }
 
-    /// Hashes every watched file now. An unexpected I/O error is returned as its detail text
-    /// (file-watch.md §4 step 2, §6).
-    fn read_poll(&self) -> Result<BTreeMap<PathBuf, Option<u64>>, String> {
+    /// Hashes every watched file now, with the first unexpected I/O error as
+    /// its detail text (file-watch.md §4 step 2, §6). A file that cannot be
+    /// read keeps its processed state, so it hides no change of another file.
+    /// An unreadable config file keeps the whole processed state.
+    fn read_poll(&self) -> (BTreeMap<PathBuf, Option<u64>>, Option<String>) {
         let mut hashes = BTreeMap::new();
+        let mut failure = None;
         for path in &self.watched {
-            let hash = match self.files.read(path) {
+            let hash = match self.read_watched(path) {
                 Ok(bytes) => Some(content_hash(&bytes)),
                 Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-                Err(error) => return Err(format!("{}: {error}", path.display())),
+                Err(error) => {
+                    let detail = format!("{}: {error}", path.display());
+                    if *path == self.config_path {
+                        return (self.processed.clone(), Some(detail));
+                    }
+                    failure.get_or_insert(detail);
+                    match self.processed.get(path) {
+                        Some(&hash) => hash,
+                        None => continue,
+                    }
+                }
             };
             hashes.insert(path.clone(), hash);
         }
-        Ok(hashes)
+        (hashes, failure)
     }
 
     /// Stamps of the watched files and the database files, so a database copy in progress also
@@ -452,17 +530,12 @@ impl<A: Clone, C: ReloadClock> ReloadWatcher<A, C> {
     /// Makes the candidate's hashes the processed state and re-derives the watch set (file-watch.md §4 step 5, §9 item 9).
     fn refresh_watch_set(&mut self, mut hashes: BTreeMap<PathBuf, Option<u64>>) {
         self.watched = self.current_watched();
+        // A path nobody read for this candidate gets no processed state, so the
+        // next poll validates it.
         self.processed = self
             .watched
             .iter()
-            .map(|path| {
-                let hash = match hashes.remove(path) {
-                    Some(hash) => hash,
-                    // A path that joined the watch set after the candidate was read is read now.
-                    None => hash_of(self.files.as_ref(), path),
-                };
-                (path.clone(), hash)
-            })
+            .filter_map(|path| hashes.remove_entry(path))
             .collect();
         self.resync_notify();
     }
@@ -479,20 +552,35 @@ impl<A: Clone, C: ReloadClock> ReloadWatcher<A, C> {
         let mut service = shared
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let candidate = self.read_candidate();
+        let mut candidate = self.read_candidate();
         if self.stamps() != before || self.queue.generation() != window {
             return None;
+        }
+        let parsed = match candidate.config.as_deref().map(std::str::from_utf8) {
+            Some(Ok(text)) => Some(config_file::parse_candidate_file(
+                text.as_bytes(),
+                &self.config_path,
+            )),
+            _ => None,
+        };
+        // A newly referenced file is hashed before it is validated, so a write
+        // in between stays a difference for the next poll.
+        if let Some(Ok(next)) = &parsed {
+            self.key_files
+                .extend(ticket_key_paths(&next.settings).cloned());
+            for path in reload_paths(&next.settings) {
+                candidate
+                    .hashes
+                    .entry(path)
+                    .or_insert_with_key(|path| self.hash_of(path));
+            }
         }
         let queue = Arc::clone(&self.queue);
         let is_current = || queue.generation() == window && !*stop.borrow();
         let at = SystemTime::now();
-        let outcome = match candidate.config.as_deref().map(std::str::from_utf8) {
-            Some(Ok(text)) => service.handle_config(
-                config_file::parse_candidate(text.as_bytes(), &self.base_dir),
-                &is_current,
-                at,
-            ),
-            _ => service.handle_unreadable(&is_current, at),
+        let outcome = match parsed {
+            Some(parsed) => service.handle_config(parsed, &is_current, at),
+            None => service.handle_unreadable(&is_current, at),
         };
         drop(service);
         self.seen_generation = window;
@@ -503,19 +591,19 @@ impl<A: Clone, C: ReloadClock> ReloadWatcher<A, C> {
         Some(handled)
     }
 
-    /// Content hashes of the database files, computed off the async threads. Takes `&mut self`
-    /// so the future stays `Send`: the change feed is not `Sync`.
-    async fn db_hashes(&mut self) -> Option<BTreeMap<PathBuf, Option<u64>>> {
+    /// Fingerprints of the database files, computed off the async threads. Takes
+    /// `&mut self` so the future stays `Send`: the change feed is not `Sync`.
+    async fn db_fingerprints(&mut self) -> Option<BTreeMap<PathBuf, Fingerprint>> {
         let paths = self.ip_db.as_ref()?.paths.clone();
-        tokio::task::spawn_blocking(move || stream_hashes(paths))
+        tokio::task::spawn_blocking(move || fingerprints(paths))
             .await
             .ok()
     }
 
     /// True when a database file differs from the content last read.
     async fn ip_db_changed(&mut self) -> bool {
-        match (self.db_hashes().await, &self.ip_db) {
-            (Some(hashes), Some(ip_db)) => hashes != ip_db.processed,
+        match (self.db_fingerprints().await, &self.ip_db) {
+            (Some(now), Some(ip_db)) => now != ip_db.processed,
             _ => false,
         }
     }
@@ -525,24 +613,26 @@ impl<A: Clone, C: ReloadClock> ReloadWatcher<A, C> {
     /// and the result never appears in `reload_applied`. Awaited, so its events come before
     /// `server_stopped`.
     async fn refresh_ip_db(&mut self, stop: &watch::Receiver<bool>) {
-        let Some(hashes) = self.db_hashes().await else {
+        let Some(now) = self.db_fingerprints().await else {
             return;
         };
         let Some(ip_db) = self.ip_db.as_mut() else {
             return;
         };
-        let changed: Vec<PathBuf> = hashes
+        let changed: Vec<PathBuf> = now
             .iter()
-            .filter(|(path, hash)| ip_db.processed.get(*path) != Some(*hash))
+            .filter(|(path, fingerprint)| ip_db.processed.get(*path) != Some(*fingerprint))
             .map(|(path, _)| path.clone())
             .collect();
-        ip_db.processed = hashes;
         if changed.is_empty() || *stop.borrow() {
             return;
         }
         let service = Arc::clone(&ip_db.service);
         // A panic inside the read is not expected; the previous databases stay in use.
-        let _ = tokio::task::spawn_blocking(move || service.refresh(&changed)).await;
+        if let Ok(reads) = tokio::task::spawn_blocking(move || service.refresh(&changed)).await {
+            // What the loader saw, which can differ from what was probed.
+            ip_db.processed.extend(reads);
+        }
     }
 
     /// Waits for the quiet window Q. A notify event or a stop signal ends the wait early.
@@ -604,6 +694,8 @@ impl<A: Clone, C: ReloadClock> ReloadWatcher<A, C> {
     async fn on_wake(&mut self, stop: &mut watch::Receiver<bool>) -> Flow {
         self.report_notify_failures();
         if self.queue.take_overflow() {
+            // The recheck below covers every change up to here.
+            self.seen_generation = self.queue.generation();
             return self.poll_check(stop).await;
         }
         if self.queue.generation() != self.seen_generation {
@@ -627,37 +719,37 @@ impl<A: Clone, C: ReloadClock> ReloadWatcher<A, C> {
     /// (file-watch.md §6, §9 item 8). A database file that cannot be read is not a watch failure:
     /// its read reports `file_unreadable` (config-v4 §1.12 rule 2).
     async fn poll_check(&mut self, stop: &mut watch::Receiver<bool>) -> Flow {
-        let config = self.read_poll();
+        let (hashes, failure) = self.read_poll();
         let db_changed = self.ip_db_changed().await;
-        match config {
-            Ok(hashes) if hashes == self.processed && !db_changed => Flow::Continue,
-            Ok(_) => self.episode(ChangeSource::Poll, stop).await,
-            Err(detail) => {
-                self.log.record(&Event::ReloadWatchFailed {
-                    reason: WatchError::PollError,
-                    detail: Some(detail),
-                });
-                if db_changed {
-                    self.episode(ChangeSource::Poll, stop).await
-                } else {
-                    Flow::Continue
-                }
-            }
+        if let Some(detail) = failure {
+            self.log.record(&Event::ReloadWatchFailed {
+                reason: WatchError::PollError,
+                detail: Some(detail),
+            });
+        }
+        if hashes == self.processed && !db_changed {
+            Flow::Continue
+        } else {
+            self.episode(ChangeSource::Poll, stop).await
         }
     }
 }
 
 impl<A: Clone, C: ReloadClock> ReloadWatcher<A, C> {
     /// Watches the IP information database files of `service` too (config-v4 §1.12 rule 2).
-    /// Their content is hashed now as the baseline, so call this before the first read. A
-    /// directory that cannot be registered is polled only and retried on each tick, without a
+    /// `read` is what the startup load saw of each path; a file that differs from it is read
+    /// again. A directory that cannot be registered is polled only and retried on each tick, without a
     /// warning; no error names a database path.
-    pub fn attach_ip_info(&mut self, service: Arc<IpInfoService>) {
+    pub fn attach_ip_info(
+        &mut self,
+        service: Arc<IpInfoService>,
+        read: Vec<(PathBuf, Fingerprint)>,
+    ) {
         let paths = service.paths();
         if paths.is_empty() {
             return;
         }
-        let processed = stream_hashes(paths.clone());
+        let processed = read.into_iter().collect();
         self.ip_db = Some(IpDbWatch {
             service,
             paths,
@@ -677,10 +769,12 @@ impl<A: Clone, C: ReloadClock> ReloadWatcher<A, C> {
         let queue = Arc::clone(&self.queue);
         let clock = Arc::clone(&self.clock);
         let poll = self.poll;
-        tokio::select! {
-            () = self.run_reload(stop.clone()) => {},
-            () = reopen_log(output, queue, clock, poll, stop) => {},
-        }
+        // Both stop on the same signal. Neither is dropped by the other, so a
+        // started reload records its events before this returns.
+        tokio::join!(
+            self.run_reload(stop.clone()),
+            reopen_log(output, queue, clock, poll, stop),
+        );
     }
 
     async fn run_reload(mut self, mut stop: watch::Receiver<bool>) {
@@ -827,9 +921,14 @@ mod tests {
         }
     }
 
+    /// Something a test does to the disk at one point of an episode.
+    type Action = Box<dyn FnOnce() + Send>;
+
     #[derive(Default)]
     struct SpyEventSink {
         events: Mutex<Vec<Event>>,
+        /// Runs once, when `reload_applied` is recorded.
+        on_applied: Mutex<Option<Action>>,
     }
 
     impl SpyEventSink {
@@ -850,6 +949,11 @@ mod tests {
     impl EventSink for SpyEventSink {
         fn record(&self, event: &Event) {
             self.events.lock().expect("sink lock").push(event.clone());
+            if matches!(event, Event::ReloadApplied { .. })
+                && let Some(action) = self.on_applied.lock().expect("hook lock").take()
+            {
+                action();
+            }
         }
     }
 
@@ -1500,6 +1604,312 @@ mod tests {
         assert_eq!(sink.names(), ["reload_applied"]);
     }
 
+    /// Running config and a candidate that differ in the management TLS files.
+    fn tls_config(name: &str) -> String {
+        CONFIG.replace(
+            "[management]\n",
+            &format!("[management]\ncert_file = \"{name}.crt\"\nkey_file = \"{name}.key\"\n"),
+        )
+    }
+
+    fn set_beside(files: &FakeReloadFileStore, config_path: &Path, name: &str, bytes: &[u8]) {
+        files.set(&config_path.with_file_name(name), bytes);
+    }
+
+    /// spec: operations.md:OPS-041 partial
+    #[tokio::test]
+    async fn an_unreadable_old_reference_does_not_hide_a_new_config() {
+        let Fixture {
+            mut watcher,
+            mut sleeps,
+            files,
+            sink,
+            config_path,
+            mut stop,
+            _stop_sender,
+            ..
+        } = fixture_running(&tls_config("old"));
+        for name in ["new.crt", "new.key"] {
+            set_beside(&files, &config_path, name, b"pem");
+        }
+        files.deny(&config_path.with_file_name("old.crt"));
+        files.set(&config_path, tls_config("new").as_bytes());
+        tick_through_episode(&mut watcher, &mut sleeps, &mut stop).await;
+        assert_eq!(
+            sink.names(),
+            [
+                "reload_watch_failed",
+                "reload_change_detected",
+                "reload_applied"
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_newly_referenced_file_rewritten_after_validation_is_read_again() {
+        let Fixture {
+            mut watcher,
+            mut sleeps,
+            files,
+            sink,
+            config_path,
+            mut stop,
+            _stop_sender,
+            ..
+        } = fixture_running(&tls_config("old"));
+        for name in ["old.crt", "old.key", "new.crt", "new.key"] {
+            set_beside(&files, &config_path, name, b"first");
+        }
+        files.set(&config_path, tls_config("new").as_bytes());
+        let rewritten = (Arc::clone(&files), config_path.clone());
+        *sink.on_applied.lock().expect("hook lock") = Some(Box::new(move || {
+            set_beside(&rewritten.0, &rewritten.1, "new.crt", b"second");
+        }));
+        tick_through_episode(&mut watcher, &mut sleeps, &mut stop).await;
+        tick_through_episode(&mut watcher, &mut sleeps, &mut stop).await;
+        assert_eq!(
+            sink.names(),
+            [
+                "reload_change_detected",
+                "reload_applied",
+                "reload_change_detected",
+                "reload_applied",
+            ]
+        );
+    }
+
+    /// spec: operations.md:OPS-028 partial
+    #[tokio::test]
+    async fn a_rescan_during_validation_discards_the_candidate() {
+        let Fixture {
+            mut watcher,
+            mut sleeps,
+            files,
+            sink,
+            config_path,
+            cell,
+            mut stop,
+            _stop_sender,
+        } = fixture_running(RELAY_CONFIG);
+        let before = cell.current().settings.relay.tcp_viewer.allow.clone();
+        files.set(&config_path, RELAY_CANDIDATE.as_bytes());
+        let queue = Arc::clone(&watcher.queue);
+        let newer = (Arc::clone(&files), config_path.clone());
+        watcher
+            .service
+            .lock()
+            .expect("reload lock")
+            .arm_before_validation(Box::new(move || {
+                newer.0.set(&newer.1, INVALID_CONFIG.as_bytes());
+                let rescan = notify::Event::new(notify::EventKind::Other)
+                    .set_flag(notify::event::Flag::Rescan);
+                queue.offer_event(&rescan);
+            }));
+        tick_through_episode(&mut watcher, &mut sleeps, &mut stop).await;
+        assert_eq!(sink.names(), ["reload_change_detected"]);
+        assert_eq!(cell.current().settings.relay.tcp_viewer.allow, before);
+    }
+
+    /// spec: operations.md:OPS-041 partial
+    #[tokio::test]
+    async fn a_config_saved_during_the_start_is_applied_by_the_first_poll() {
+        let dir = db_dir("startup-save");
+        let config_path = dir.join("vnc-relay.toml");
+        std::fs::write(&config_path, RELAY_CONFIG).expect("write config");
+        let store = Arc::new(StartupFileStore::default());
+        let loaded = store.read(&config_path).expect("startup read");
+        let running = config_file::parse_candidate(&loaded, &dir).expect("running config");
+        // Saved after the start read it and before the watcher exists.
+        std::fs::write(&config_path, RELAY_CANDIDATE).expect("save config");
+        let cell = Arc::new(snapshot::Cell::<()>::new(ReloadSnapshot::new(
+            running.clone(),
+            None,
+            None,
+        )));
+        let sink = Arc::new(SpyEventSink::default());
+        let service = ReloadService::new(
+            running,
+            cell,
+            store.clone(),
+            Arc::new(StubReloadTlsStore),
+            Arc::new(crate::ticket::TicketJwksStore),
+            sink.clone(),
+        );
+        let (requests, mut sleeps) = mpsc::unbounded_channel();
+        let mut watcher = assemble(
+            &config_path,
+            Arc::new(Mutex::new(service)),
+            POLL,
+            FakeReloadClock { requests },
+            store.clone(),
+            sink.clone(),
+            |_queue| {
+                let refuse = Arc::default();
+                let feed: Box<dyn WatchGateway> = Box::new(FakeWatchGateway { refuse });
+                Ok(feed)
+            },
+        )
+        .expect("watcher assembles");
+        store.finish();
+        let (_stop_sender, mut stop) = watch::channel(false);
+        tick_through_episode(&mut watcher, &mut sleeps, &mut stop).await;
+        assert_eq!(sink.names(), ["reload_change_detected", "reload_applied"]);
+    }
+
+    #[test]
+    fn a_limited_read_stops_one_byte_past_the_limit() {
+        let path = db_dir("limited").join("keys.jwks");
+        std::fs::write(&path, [b'x'; 40]).expect("write file");
+        let read = FsReloadFileStore.read_limited(&path, 16).expect("read");
+        assert_eq!(read.len(), 17);
+    }
+
+    /// Loader whose reads a test can fail or hold. The first read is the startup one.
+    struct ScriptedIpDbFileGateway {
+        reads: std::sync::atomic::AtomicUsize,
+        fail_next: AtomicBool,
+        /// Signals a held read and waits for its release.
+        hold: Option<(
+            mpsc::UnboundedSender<()>,
+            Mutex<std::sync::mpsc::Receiver<()>>,
+        )>,
+    }
+
+    impl vnc_relay_application::ports::IpDbFileGateway for ScriptedIpDbFileGateway {
+        fn read(&self, path: &Path) -> vnc_relay_application::ip_info::IpDbRead {
+            use vnc_relay_application::ip_info::{IpDbError, IpDbRead, IpDbReadError};
+            if self.reads.fetch_add(1, Ordering::SeqCst) > 0
+                && let Some((entered, release)) = &self.hold
+            {
+                let _ = entered.send(());
+                let _ = release.lock().expect("release lock").recv();
+            }
+            if self.fail_next.swap(false, Ordering::SeqCst) {
+                return IpDbRead {
+                    fingerprint: Fingerprint::Unreadable,
+                    result: Err(IpDbReadError {
+                        failure: IpDbError::FileUnreadable,
+                        detail: None,
+                    }),
+                };
+            }
+            FakeIpDbFileGateway.read(path)
+        }
+    }
+
+    fn attach_scripted_db(
+        watcher: &mut ReloadWatcher<(), FakeReloadClock>,
+        sink: &Arc<SpyEventSink>,
+        path: &Path,
+        loader: Arc<ScriptedIpDbFileGateway>,
+    ) {
+        let service = Arc::new(IpInfoService::new(
+            Some(path.to_path_buf()),
+            None,
+            loader,
+            Arc::new(vnc_relay_application::ip_info::IpLookup::new()),
+            Arc::new(crate::clock::SystemClock::new()),
+            sink.clone(),
+        ));
+        let read = service.load_startup();
+        watcher.attach_ip_info(service, read);
+    }
+
+    /// spec: operations.md:OPS-097 partial
+    #[tokio::test]
+    async fn a_database_the_loader_could_not_open_is_read_again() {
+        let Fixture {
+            mut watcher,
+            mut sleeps,
+            sink,
+            mut stop,
+            _stop_sender,
+            ..
+        } = fixture();
+        let path = db_dir("vanished").join("country.mmdb");
+        std::fs::write(&path, b"db:A").expect("write database");
+        let loader = Arc::new(ScriptedIpDbFileGateway {
+            reads: Default::default(),
+            fail_next: AtomicBool::new(false),
+            hold: None,
+        });
+        attach_scripted_db(&mut watcher, &sink, &path, Arc::clone(&loader));
+        std::fs::write(&path, b"db:B").expect("write database");
+        // The file is gone between the watcher's probe and the loader's open.
+        loader.fail_next.store(true, Ordering::SeqCst);
+        tick_through_episode(&mut watcher, &mut sleeps, &mut stop).await;
+        tick_through_episode(&mut watcher, &mut sleeps, &mut stop).await;
+        assert_eq!(
+            db_events(&sink).last(),
+            Some(&("ip_db_loaded", "B".to_owned(), "reload"))
+        );
+    }
+
+    /// spec: operations.md:OPS-010 partial
+    #[tokio::test]
+    async fn stop_waits_for_a_started_database_read_when_the_log_is_a_file() {
+        let Fixture {
+            mut watcher,
+            mut sleeps,
+            sink,
+            stop,
+            _stop_sender: stop_sender,
+            ..
+        } = fixture();
+        let dir = db_dir("drain");
+        let path = dir.join("country.mmdb");
+        std::fs::write(&path, b"db:A").expect("write database");
+        let (entered, mut held) = mpsc::unbounded_channel();
+        let (release, released) = std::sync::mpsc::channel();
+        attach_scripted_db(
+            &mut watcher,
+            &sink,
+            &path,
+            Arc::new(ScriptedIpDbFileGateway {
+                reads: Default::default(),
+                fail_next: AtomicBool::new(false),
+                hold: Some((entered, Mutex::new(released))),
+            }),
+        );
+        let output = JsonLinesEventSink::open(
+            &vnc_relay_application::settings::LogOutput::File(dir.join("relay.log")),
+            |_| {},
+            |_| {},
+        )
+        .expect("open log");
+        watcher.attach_log(Arc::new(output));
+        std::fs::write(&path, b"db:B").expect("write database");
+        let run = tokio::spawn(watcher.run(stop));
+        // Both loops wait on Dp first; later ticks stay unreleased.
+        let mut ticks = 0;
+        let mut kept = Vec::new();
+        loop {
+            tokio::select! {
+                request = sleeps.recv() => {
+                    let (duration, wake) = request.expect("the watcher requests sleeps");
+                    ticks += u32::from(duration == POLL);
+                    if duration != POLL || ticks <= 2 {
+                        let _ = wake.send(());
+                    } else {
+                        kept.push(wake);
+                    }
+                }
+                _ = held.recv() => break,
+            }
+        }
+        stop_sender.send(true).expect("watcher holds the receiver");
+        for _ in 0..64 {
+            tokio::task::yield_now().await;
+        }
+        assert!(!run.is_finished(), "returned while a read was running");
+        release.send(()).expect("release the read");
+        run.await.expect("watcher task");
+        assert_eq!(
+            db_events(&sink).last(),
+            Some(&("ip_db_loaded", "B".to_owned(), "reload"))
+        );
+    }
+
     /// Reads database files from disk. `db:<type>` is a usable database of that type; any other
     /// content is an invalid file. Lookups find nothing.
     struct FakeIpDbFileGateway;
@@ -1538,7 +1948,7 @@ mod tests {
                     }),
                 };
             };
-            let fingerprint = Fingerprint::Content(content_hash(&bytes));
+            let fingerprint = crate::ip_db::fingerprint(path);
             let result = match bytes.strip_prefix(b"db:") {
                 Some(kind) => {
                     let kind = String::from_utf8_lossy(kind);
@@ -1585,8 +1995,8 @@ mod tests {
             Arc::new(crate::clock::SystemClock::new()),
             sink.clone(),
         ));
-        watcher.attach_ip_info(Arc::clone(&service));
-        service.load_startup();
+        let read = service.load_startup();
+        watcher.attach_ip_info(Arc::clone(&service), read);
         service
     }
 
@@ -1602,8 +2012,14 @@ mod tests {
             let gap = next_sleep(sleeps, GAP).await;
             let _ = gap.send(());
         };
-        let (flow, ()) = tokio::join!(watcher.on_tick(stop), driver);
-        assert_eq!(flow, Flow::Continue);
+        let episode = watcher.on_tick(stop);
+        tokio::pin!(episode, driver);
+        // A tick that starts no episode asks for no sleep: fail instead of waiting.
+        tokio::select! {
+            biased;
+            () = &mut driver => assert_eq!(episode.await, Flow::Continue),
+            flow = &mut episode => panic!("the tick started no episode: {flow:?}"),
+        }
     }
 
     /// `(event name, database_type or reason, phase)` of the database events.

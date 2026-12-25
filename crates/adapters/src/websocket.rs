@@ -329,7 +329,7 @@ fn check_upgrade(
     policy: &WsPolicy,
     role: &mut Option<Role>,
     forwarded_ip: &mut Option<PeerIp>,
-    wall: SystemTime,
+    clock: &dyn Clock,
 ) -> Result<
     (
         crate::upgrade::ValidUpgrade,
@@ -346,10 +346,6 @@ fn check_upgrade(
         decision =
             upgrade::check(head, listener, role, peer_ip, forwarded_ip).and_then(|upgrade| {
                 let ticket_settings = settings.relay.ticket.role(upgrade.role);
-                let now_secs = wall
-                    .duration_since(SystemTime::UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_secs();
                 let ticket = if ticket_settings.enabled {
                     let compact = match &upgrade.ticket {
                         TicketOffer::None => {
@@ -371,18 +367,14 @@ fn check_upgrade(
                         issuer: ticket_settings.issuer.as_deref().unwrap_or_default(),
                         relay_host: ticket_settings.relay_host.as_deref().unwrap_or_default(),
                         max_lifetime_secs: ticket_settings.max_lifetime.as_secs(),
-                        started_at_secs: policy
-                            .started_at
-                            .duration_since(SystemTime::UNIX_EPOCH)
-                            .unwrap_or_default()
-                            .as_secs(),
+                        started_at_secs: unix_secs(policy.started_at),
                     };
                     Some(
                         crate::ticket::jws::verify(
                             compact,
                             &ticket_settings.keys,
                             ticket_policy,
-                            now_secs,
+                            unix_secs(clock.wall()),
                         )
                         .map_err(|error| Refusal::Ticket {
                             reason: error.reason,
@@ -407,12 +399,14 @@ fn check_upgrade(
                             .ticket_uses
                             .lock()
                             .unwrap_or_else(std::sync::PoisonError::into_inner);
-                        if !uses.try_record(upgrade.role, &claims.jti, claims.exp, now_secs) {
-                            return Err(Refusal::Ticket {
-                                reason: TicketError::Reused,
+                        // Read again inside the lock: the ticket may have ended,
+                        // and its record gone, since the check above.
+                        let now = unix_secs(clock.wall());
+                        uses.try_record(upgrade.role, &claims.jti, claims.exp, now)
+                            .map_err(|reason| Refusal::Ticket {
+                                reason,
                                 jti: Some(claims.jti.clone()),
-                            });
-                        }
+                            })?;
                     }
                     Ok((
                         upgrade,
@@ -430,6 +424,13 @@ fn check_upgrade(
             });
     });
     decision
+}
+
+/// Unix seconds, rounded down.
+fn unix_secs(time: SystemTime) -> u64 {
+    time.duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
 }
 
 /// Reads the request head, checks it, runs the pre-upgrade IP recheck, and
@@ -451,7 +452,7 @@ async fn upgrade(
                 &shared.policy,
                 role,
                 forwarded_ip,
-                shared.clock.wall(),
+                shared.clock.as_ref(),
             );
             (decision, suffix)
         }
@@ -701,15 +702,9 @@ mod tests {
                 started_at: SystemTime::UNIX_EPOCH,
             };
             let peer = vnc_relay_domain::peer_ip::PeerIp::new("127.0.0.1".parse().unwrap());
-            let (_, previous, _) = check_upgrade(
-                HEAD,
-                peer,
-                &policy,
-                &mut None,
-                &mut None,
-                SystemTime::UNIX_EPOCH,
-            )
-            .unwrap();
+            let clock = crate::clock::SystemClock::new();
+            let (_, previous, _) =
+                check_upgrade(HEAD, peer, &policy, &mut None, &mut None, &clock).unwrap();
             settings.limits.buffer_bytes *= 2;
             settings.limits.ws_message_bytes *= 2;
             settings.timeouts.handshake = Duration::from_secs(21);
@@ -718,15 +713,8 @@ mod tests {
             settings.keepalive.ws_ping = Duration::from_secs(41);
             settings.keepalive.ws_pong_timeout = Duration::from_secs(42);
             cell.replace(ReloadSnapshot::new(candidate(settings.clone()), None, None));
-            let (_, upgraded, _) = check_upgrade(
-                HEAD,
-                peer,
-                &policy,
-                &mut None,
-                &mut None,
-                SystemTime::UNIX_EPOCH,
-            )
-            .unwrap();
+            let (_, upgraded, _) =
+                check_upgrade(HEAD, peer, &policy, &mut None, &mut None, &clock).unwrap();
             assert_eq!(
                 accepted.buffer_bytes * 2,
                 settings.limits.buffer_bytes as usize
@@ -749,14 +737,7 @@ mod tests {
             cell.replace(ReloadSnapshot::new(candidate(settings), None, None));
             assert_eq!(exchange_handshake(&policy), Duration::from_secs(31));
             assert!(matches!(
-                check_upgrade(
-                    HEAD,
-                    peer,
-                    &policy,
-                    &mut None,
-                    &mut None,
-                    SystemTime::UNIX_EPOCH
-                ),
+                check_upgrade(HEAD, peer, &policy, &mut None, &mut None, &clock),
                 Err(Refusal::OriginNotAllowed(_))
             ));
             assert_eq!(upgraded.keepalive.ws_ping, Duration::from_secs(41));

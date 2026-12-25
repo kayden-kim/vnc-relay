@@ -360,11 +360,19 @@ impl UseTable {
 
     /// Records `(role, jti)` at `now` (Unix seconds) unless it is already recorded.
     ///
-    /// First removes the records whose `exp + 5` is at or before `now`; the time
-    /// check rejects those tickets anyway. Returns `false` when the record exists.
-    /// The caller holds one lock around this call, so the check and the write
-    /// cannot be split by another request.
-    pub fn try_record(&mut self, role: Role, jti: &str, exp: u64, now: u64) -> bool {
+    /// First removes the records whose `exp + 5` is at or before `now`. Fails
+    /// with `Expired` when the ticket itself has ended by then, and with
+    /// `Reused` when the record exists. The caller holds one lock around this
+    /// call, so the checks and the write cannot be split by another request. It
+    /// reads `now` inside that lock: with an earlier time, a ticket whose
+    /// record another request just removed would be recorded again.
+    pub fn try_record(
+        &mut self,
+        role: Role,
+        jti: &str,
+        exp: u64,
+        now: u64,
+    ) -> Result<(), TicketError> {
         while let Some((expires_at, _, _)) = self.expiry.first() {
             if *expires_at > now {
                 break;
@@ -373,14 +381,17 @@ impl UseTable {
                 self.set_mut(role).remove(&jti);
             }
         }
+        let expires_at = exp.saturating_add(CLOCK_SKEW_SECS);
+        if expires_at <= now {
+            return Err(TicketError::Expired);
+        }
         if self.set_mut(role).contains(jti) {
-            return false;
+            return Err(TicketError::Reused);
         }
         let jti: Arc<str> = Arc::from(jti);
         self.set_mut(role).insert(Arc::clone(&jti));
-        self.expiry
-            .insert((exp.saturating_add(CLOCK_SKEW_SECS), role, jti));
-        true
+        self.expiry.insert((expires_at, role, jti));
+        Ok(())
     }
 
     /// Number of records currently held.
@@ -583,13 +594,33 @@ mod tests {
     #[test]
     fn records_each_role_and_jti_once_until_exp_plus_skew() {
         let mut table = UseTable::new();
-        assert!(table.try_record(Role::Viewer, "j", 1060, 1000));
-        assert!(!table.try_record(Role::Viewer, "j", 1060, 1001));
+        assert_eq!(table.try_record(Role::Viewer, "j", 1060, 1000), Ok(()));
+        assert_eq!(
+            table.try_record(Role::Viewer, "j", 1060, 1001),
+            Err(TicketError::Reused)
+        );
         // The same jti of the other role is a separate record.
-        assert!(table.try_record(Role::Server, "j", 1060, 1001));
-        assert!(!table.try_record(Role::Viewer, "j", 1060, 1064));
+        assert_eq!(table.try_record(Role::Server, "j", 1060, 1001), Ok(()));
+        assert_eq!(
+            table.try_record(Role::Viewer, "j", 1060, 1064),
+            Err(TicketError::Reused)
+        );
         // At exp + 5 the record is removed.
-        assert!(table.try_record(Role::Viewer, "j", 1100, 1065));
+        assert_eq!(table.try_record(Role::Viewer, "j", 1100, 1065), Ok(()));
         assert_eq!(table.len(), 1);
+    }
+
+    /// spec: websocket.md:WS-042 partial
+    #[test]
+    fn a_ticket_that_ended_by_the_record_time_is_not_recorded_again() {
+        let mut table = UseTable::new();
+        assert_eq!(table.try_record(Role::Viewer, "used", 160, 100), Ok(()));
+        assert_eq!(table.try_record(Role::Viewer, "later", 200, 165), Ok(()));
+        assert_eq!(
+            table.try_record(Role::Viewer, "used", 160, 165),
+            Err(TicketError::Expired)
+        );
+        // After the clock steps back, an unused ticket is valid by that clock.
+        assert_eq!(table.try_record(Role::Viewer, "new", 150, 120), Ok(()));
     }
 }

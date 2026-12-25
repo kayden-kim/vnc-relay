@@ -71,7 +71,7 @@ flowchart LR
 | `crates/adapters/src/config_file/reader.rs` `Section`, `Field`, `Diagnostics` | 한 TOML 테이블의 키를 읽고 읽은 키를 기록한다. 끝에서 읽지 않은 키를 `config_unknown_key`로 보고한다. 자료형·범위 오류를 진단으로 남긴다. `Field`는 키 상태(생략·무효·값)다. | 테이블마다 | toml, app |
 | `crates/adapters/src/config_file/listen.rs` `parse_listen` | `"IP:포트"`, `"[IPv6]:포트"`, 기본 포트가 있을 때 주소만 쓴 형식. 호스트 이름·영역 ID·포트 0을 거절한다. | 호출마다 | 호출한 쪽이 `ListenerKind::default_port()`를 넘긴다. |
 
-v4의 `config_file.rs`는 `read_tcp_listener(ListenerKind)`와 `read_websocket_listener(ListenerKind)`를 나눈다. 뒤 함수는 부모 listen·trusted_proxies·TLS를 읽고 `read_websocket_role`로 뷰어·서버 자식을 읽는다. `read_allow_list`가 allow와 trusted_proxies의 IP 항목 검증을 공유한다. `read_recent_logs`는 max_entries를 읽는다. 주소 충돌은 `check_listen_conflicts`가 `ListenerKind::ALL`을 한 번 순회하므로 공유 리스너를 역할 수만큼 중복 검사하지 않는다.
+v4의 `config_file.rs`는 `read_tcp_listener(ListenerKind)`와 `read_websocket_listener(ListenerKind)`를 나눈다. 뒤 함수는 부모 listen·trusted_proxies·TLS를 읽고 `read_websocket_role`로 뷰어·서버 자식을 읽는다. `read_allow_list`가 allow와 trusted_proxies의 IP 항목 검증을 공유한다. `read_recent_logs`는 max_entries를 읽는다. 주소 충돌은 각 리스너 함수가 켠 리스너의 유효한 `listen`을 한 번씩 모아 `check_listen_conflicts`가 비교하므로 공유 리스너를 역할 수만큼 중복 검사하지 않는다.
 
 `read_relay`는 `[relay.ticket.viewer]`·`[relay.ticket.server]`도 읽는다. 각 역할의 `enabled`는 기본 `false`다. `issuer`·`relay_host`는 1~256바이트 문자열이다. `max_lifetime_secs`는 10~600초이며 기본 60초다. `enabled = true`이면 `issuer`·`relay_host`·`public_keys_file`이 필수다. 빠진 값은 `config_missing_key`다. 공개 키 경로는 설정 파일 디렉터리 기준으로 푼다. 꺼진 역할도 명시한 값의 자료형·범위를 검사한다. 로더는 키 파일을 읽지 않는다([접속 ticket 모듈 설계](relay-access-ticket.md#41-시작)).
 
@@ -115,7 +115,7 @@ v3의 `[relay.ws_viewer]`·`[relay.wss_viewer]`는 `config_unknown_key`다. 자�
 | 2 | `config_file.rs` `parse` | TOML을 `toml::Table`로 해석한다. 구문 오류·중복 키는 `config_syntax_error` 하나로 끝낸다. 메시지에는 줄·열만 쓰고 파일 내용은 쓰지 않는다. | 키 트리 | 3단계 |
 | 3 | `reader.rs` `Section`, `config_file.rs`의 `read_admin`~`read_reload` | 최상위부터 테이블마다 키를 읽는다. 자료형이 다르면 `config_type_mismatch`, 범위 밖이면 `config_value_out_of_range`를 남기고 그 값은 "무효"로 둔다. 테이블을 다 읽으면 읽지 않은 키를 `config_unknown_key`로 남긴다. | 진단 목록, 키별 값(유효·무효·생략) | 4단계 |
 | 4 | `listen.rs` `parse_listen`, domain 각 `parse` | 주소·항목 문자열을 해석한다. 배열 원소 오류는 `key[i]`에 남긴다. | 진단 목록 | 5단계 |
-| 5 | `config_file.rs` `required`, `read_limits`, `read_management`, `check_listen_conflicts` | 필수 키(1.7절)는 각 테이블을 읽으면서 `required`로, 값 관계(1.6절)는 해당 테이블 함수에서 검사한다. 리스너 주소 중복은 모든 테이블을 읽은 뒤 검사한다. 관계에 쓰는 값 중 하나라도 무효면 그 관계는 검사하지 않는다(같은 원인을 두 번 보고하지 않기 위해서). | 진단 목록 | 6단계 |
+| 5 | `config_file.rs` `required`, `read_limits`, `read_management`, `check_listen_conflicts` | 필수 키(1.7절)는 각 테이블을 읽으면서 `required`로, 값 관계(1.6절)는 해당 테이블 함수에서 검사한다. 리스너 주소 중복은 모든 테이블을 읽은 뒤 유효하게 읽힌 `listen`끼리 검사한다. 테이블 자리에 다른 자료형이 있으면 그 아래 키는 누락으로 보고하지 않는다. 설정 검사를 통과한 `log.output`이 VNC Relay가 읽는 파일(계정·TLS·ticket 공개 키·IP DB, 시작 때는 설정 파일 포함)과 같은 파일이면 `config_value_out_of_range`로 거절한다(`config_file/alias.rs`). Windows 드라이브 상대 경로(`C:폴더`)도 같은 코드로 거절한다. 관계에 쓰는 값 중 하나라도 무효면 그 관계는 검사하지 않는다(같은 원인을 두 번 보고하지 않기 위해서). | 진단 목록 | 6단계 |
 | 6 | `config_file.rs` `parse` | 진단이 하나라도 있으면 전체 목록을 `Err`로 돌려준다. 없으면 `Settings`를 조립해 `Ok`로 돌려준다. | 없음 | 호출한 쪽(`serve`, 재로드) |
 
 경고는 7단계로 호출한 쪽이 `Settings::warnings`를 불러 얻는다. 시작과 재로드가 같은 함수를 쓰고 사건의 `phase`는 호출한 쪽이 정한다.

@@ -227,6 +227,40 @@ fn a_file_without_the_fields_supports_neither_key() {
 
 /// spec: operations.md:OPS-096 partial
 #[test]
+fn the_first_listed_field_wins_even_when_its_value_is_empty() {
+    let dir = temp_dir("precedence");
+    let both = MmdbWriter::new("Example", BUILD_EPOCH).insert(
+        "192.0.2.0/24",
+        mmdb::map(&[
+            ("country_code", mmdb::text("")),
+            ("country", mmdb::map(&[("iso_code", mmdb::text("KR"))])),
+            ("asn", mmdb::text("")),
+            ("autonomous_system_number", Value::U32(64496)),
+        ]),
+    );
+    let path = write(&dir, "both.mmdb", &both.to_bytes());
+    let db = load(&path);
+    assert_eq!(country(db.as_ref(), "192.0.2.1"), None);
+    assert_eq!(asn(db.as_ref(), "192.0.2.1"), None);
+}
+
+#[test]
+fn a_build_time_past_the_year_9999_is_an_invalid_file() {
+    let dir = temp_dir("epoch");
+    let file = |name: &str, epoch: u64| {
+        let db = MmdbWriter::new("DBIP-Country-Lite", epoch)
+            .insert("192.0.2.0/24", mmdb::iso_country("KR"));
+        write(&dir, name, &db.to_bytes())
+    };
+    load(&file("last.mmdb", 253_402_300_799));
+    assert_eq!(
+        load_error(&file("next.mmdb", 253_402_300_800)).failure,
+        IpDbError::InvalidFormat
+    );
+}
+
+/// spec: operations.md:OPS-096 partial
+#[test]
 fn each_failure_cause_has_a_fixed_detail_without_the_path() {
     let dir = temp_dir("failures");
     let valid = MmdbWriter::new("DBIP-Country-Lite", BUILD_EPOCH)

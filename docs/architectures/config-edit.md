@@ -57,11 +57,11 @@ flowchart LR
 `ConfigView`는 `as_of: SystemTime`, `revision: Option<String>`, `edit_enabled: bool`, `file: FileClassification`, `last_reload: Option<LastReload>`, `items: Vec<ConfigItem>`를 담는다. `ConfigPatch`는 revision과 `Vec<ConfigChange>`이며 각 값은 `ConfigValue`다. HTTP의 changes 객체를 이 자료로 바꾸므로 app에 JSON/TOML 타입이 들어오지 않는다. `ConfigActor`는 `account::Name`·`PeerIp`, 성공 `ConfigEditOutcome`는 as_of·revision·applied를 담는다.
 
 1. 공유 재로드 mutex를 잡는다. 현재 파일 바이트를 다시 읽고 revision을 계산한다. 실행 `Settings`·`last_reload`·파일 분류를 같은 잠금 구간에서 복사한 뒤 푼다. 파일 I/O 때문에 중계 상태 mutex를 잡지 않는다. GET은 어떤 재로드 결과 사건이나 `last_reload` 갱신도 만들지 않는다.
-2. `ReloadService::classify_file`은 바이트 읽기 실패 또는 비UTF-8 → `unreadable`, 그 밖의 설정/TLS 후보 검증 실패 → `invalid`, 재시작 필요 차이 존재 → `restart_required`, 재로드 대상 차이만 존재 → `pending`, 차이 없음 → `in_effect` 순으로 분류한다. 비UTF-8에서도 읽은 바이트의 revision은 유지한다. `restart_required`에는 재시작 키만, `pending`에는 동적 차이만 담는다. 진단은 `invalid`에만 담는다. 검증과 차이 비교는 쓰기 경로와 같은 함수를 쓰고 TLS 내용 변경도 준비 후보 차이에 포함한다([설정 §1.8 규칙 2~6](../contracts/config-v4.md#18-재로드-구분), [API §1.13](../contracts/management-api-v1.md#113-설정-보기-get-apiv1config)).
+2. `ReloadService::classify_file`은 바이트 읽기 실패 또는 비UTF-8 → `unreadable`, 그 밖의 설정/TLS 후보 검증 실패 → `invalid`, 재시작 필요 차이 존재 → `restart_required`, 재로드 대상 차이만 존재 → `pending`, 차이 없음 → `in_effect` 순으로 분류한다. 비UTF-8에서도 읽은 바이트의 revision은 유지한다. `restart_required`에는 재시작 키만, `pending`에는 동적 차이만 담는다. 진단은 `invalid`에만 담는다. 검증과 차이 비교는 쓰기 경로와 같은 함수를 쓰고 TLS 파일과 ticket 공개 키 파일의 내용 변경도 준비 후보 차이에 포함한다([설정 §1.8 규칙 2~6](../contracts/config-v4.md#18-재로드-구분), [API §1.13](../contracts/management-api-v1.md#113-설정-보기-get-apiv1config)).
 3. `items`는 파일 후보가 아니라 실행 중 유효 `Settings`를 [설정 키 표](../contracts/config-v4.md#12-키-표) 순서의 명시적 descriptor 목록에 투영한다. descriptor는 자료형·정수 정적 min/max·dynamic/restart·편집 조건을 함께 정의한다. Lw의 max는 L의 현재값이 아니라 65535다. 경로는 base_dir 기준으로 이미 푼 값이다. 기능 꺼짐과 무관하게 `editable`을 계산하고 `edit_enabled`는 별도로 보낸다. 꺼진 진입점의 생략 키는 `null`을 보존한다([API §1.13](../contracts/management-api-v1.md#113-설정-보기-get-apiv1config)).
 4. 인증서·개인키·계정 파일은 경로만 투영한다. 내용을 직렬화하지 않는다. 후보의 미적용 값·원시 TOML·해시·비밀번호·토큰을 응답/진단/로그에 넣지 않는다. revision은 설정 파일 바이트만의 SHA-256(`sha256:`+소문자 hex 64자)이며 TLS 파일 해시와 별개다([API §1.1.1](../contracts/management-api-v1.md#111-운영-정보-노출-범위), [설정 §1.10](../contracts/config-v4.md#110-관리-api-편집의-파일-쓰기)).
 
-`config_file::collect_presence`는 명시된 leaf 키를 `ConfigPresence.keys`에 모은다. `config_items`는 이를 실행값과 함께 읽어 꺼진 Origin의 생략/명시적 빈 배열을 구별한다. 꺼진 WSS에 인증서 또는 개인키 경로 하나만 있으면 `ConfigPresence.inactive_paths`에서 절대 기준 경로를 읽는다. 내용은 읽지 않는다. `ReloadSnapshot`은 `Arc<Settings>`·`Arc<ConfigPresence>`·TLS 수락기를 한 번에 발행한다. GET 때 현재 파일의 presence로 실행 표시를 덮지 않는다. watcher가 실행 의미는 같고 presence만 다른 유효 후보를 받으면 보기 정보만 갱신하며 사건·last_reload는 만들지 않는다([API §1.13](../contracts/management-api-v1.md#113-설정-보기-get-apiv1config)).
+`config_file::collect_presence`는 명시된 leaf 키를 `ConfigPresence.keys`에 모은다. `config_items`는 이를 실행값과 함께 읽어 꺼진 Origin의 생략/명시적 빈 배열을 구별한다. 꺼진 WSS에 인증서 또는 개인키 경로 하나만 있으면 `ConfigPresence.inactive_paths`에서 절대 기준 경로를 읽는다. 내용은 읽지 않는다. `ReloadSnapshot`은 `Arc<Settings>`·`Arc<ConfigPresence>`·TLS 수락기를 한 번에 발행한다. GET 때 현재 파일의 presence로 실행 표시를 덮지 않는다. watcher가 실행 의미는 같고 보기 전용 값이나 presence가 다른 유효 후보를 받으면 그 후보의 값과 presence를 함께 갱신하며 사건·last_reload는 만들지 않는다([API §1.13](../contracts/management-api-v1.md#113-설정-보기-get-apiv1config)).
 
 ### v4의 편집 가능 조건
 
@@ -103,13 +103,13 @@ ticket 10개 항목은 WS·WSS 역할 뒤, `mode1` 앞에 놓으며 모두 `dyna
 
 v4의 `edit_change`는 마지막 점 앞까지를 테이블 경로로, 마지막 조각을 leaf 키로 나눈다. `[relay.ws.server]` 같은 중첩 테이블을 따라 기존 source span을 찾는다. 누락한 역할 테이블은 정확한 `[relay.ws.server]` 헤더로 추가한다. 부모 `trusted_proxies`와 역할 `allow`를 같은 scope에 쓰지 않는다. dotted/inline table도 같은 leaf를 찾아 고치며 관련 없는 원문은 그대로 둔다.
 
-- `ConfigFileStore::replace(path, expected_revision, next) -> Result<(), ConfigReplaceError>`: `FsConfigFileStore`의 `replace_file`이 같은 디렉터리에 `create_new` 임시 파일을 만든다. write_all→원본 permission bits 복사→flush→sync_all→close→원본 재읽기·revision 비교→`std::fs::rename` 순이다. 다르거나 재읽기 실패이면 `Conflict`, 그 밖의 교체 전 쓰기/rename 실패이면 `WriteFailed`다. `TempFile::drop`은 실패 때 자기 임시 파일만 지운다. 원본 선삭제·copy+delete는 없다. Windows 공유 삭제가 막힌 핸들은 rename 실패로 남는다. rename 뒤 실패 가능한 directory sync를 추가하지 않아 교체 성공을 원본 불변 오류로 돌리지 않는다. Windows ACL과 Unix 디렉터리 권한의 운영 조건은 [운영 how-to](../how-to/operate-relay.md#351-대시보드-설정-보기편집)와 [설정 §1.10](../contracts/config-v4.md#110-관리-api-편집의-파일-쓰기)을 따른다.
+- `ConfigFileStore::replace(path, expected_revision, next) -> Result<(), ConfigReplaceError>`: `FsConfigFileStore`의 `replace_file`이 같은 디렉터리에 `create_new` 임시 파일을 만든다. Unix에서는 mode `0600`으로 만든다. write_all→원본 permission bits 복사→flush→sync_all→close→원본 재읽기·revision 비교→`std::fs::rename` 순이다. 다르거나 재읽기 실패이면 `Conflict`, 그 밖의 교체 전 쓰기/rename 실패이면 `WriteFailed`다. `TempFile::drop`은 실패 때 자기 임시 파일만 지운다. 원본 선삭제·copy+delete는 없다. Windows 공유 삭제가 막힌 핸들은 rename 실패로 남는다. rename 뒤 실패 가능한 directory sync를 추가하지 않아 교체 성공을 원본 불변 오류로 돌리지 않는다. Windows ACL과 Unix 디렉터리 권한의 운영 조건은 [운영 how-to](../how-to/operate-relay.md#351-대시보드-설정-보기편집)와 [설정 §1.10](../contracts/config-v4.md#110-관리-api-편집의-파일-쓰기)을 따른다.
 
 공유 mutex는 프로세스 안의 watcher/PATCH·PATCH/PATCH를 직렬화한다. 외부 편집은 단계 3 읽기와 교체 직전 재확인으로 검출한다. 마지막 재확인과 원자 교체 사이의 아주 짧은 틈은 계약의 보장 범위가 아니다. 편집 기능을 켠 동안 외부 편집과 대시보드 편집을 동시에 하지 않는다([관리 MGT-033](../specs/management.md#7-수용-테스트)). 충돌 사건은 `config_edit_rejected(reason=config_conflict)`이며 성공 사건은 없다.
 
 고르지 않은 대안은 Linux `renameat2(RENAME_EXCHANGE)`·Windows `ReplaceFileW` 백업의 교체 뒤 원본 revision 검사/복구다. syscall/unsafe 승인·지원 파일시스템·복구 실패 처리가 필요하며 열린 구 inode/handle의 제자리 쓰기와 복구 중 외부 저장은 여전히 막지 못한다. Linux에 임의 편집기를 강제하는 일반 강제 잠금은 없다. 이 대안을 완전 보장으로 표현하거나 구현하지 않는다. 교체 직전 단순 재확인을 사용한다.
 
-새 줄은 파일에서 처음 나오는 줄바꿈 방식으로 넣고, 기존 줄바꿈이 없으면 LF를 쓴다. 고치지 않은 바이트의 줄바꿈은 정규화하지 않는다([설정 §1.10](../contracts/config-v4.md#110-관리-api-편집의-파일-쓰기)).
+새 줄은 파일에서 처음 나오는 줄바꿈 방식으로 넣고, 기존 줄바꿈이 없으면 LF를 쓴다. 새로 쓰는 문자열 값의 줄바꿈 문자는 한 줄 basic string의 escape로 적는다. 고치지 않은 바이트의 줄바꿈은 정규화하지 않는다([설정 §1.10](../contracts/config-v4.md#110-관리-api-편집의-파일-쓰기)).
 
 ## 6. HTTP·시간 제한·종료 유예
 

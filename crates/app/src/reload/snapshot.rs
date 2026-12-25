@@ -58,8 +58,22 @@ impl<A> Cell<A> {
 
     /// Publishes a snapshot allocated during candidate preparation.
     pub(crate) fn publish(&self, next: Arc<ReloadSnapshot<A>>) {
+        self.publish_if(next, &|| true);
+    }
+
+    /// Publishes unless `still_wanted` says no once the write lock is held, so
+    /// a veto raised while waiting for readers still counts.
+    pub(crate) fn publish_if(
+        &self,
+        next: Arc<ReloadSnapshot<A>>,
+        still_wanted: &dyn Fn() -> bool,
+    ) -> bool {
         let mut guard = self.current.write().unwrap_or_else(PoisonError::into_inner);
-        *guard = next;
+        let wanted = still_wanted();
+        if wanted {
+            *guard = next;
+        }
+        wanted
     }
 }
 

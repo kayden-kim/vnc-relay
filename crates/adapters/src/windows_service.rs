@@ -39,6 +39,9 @@ const ERROR_SERVICE_DOES_NOT_EXIST: i32 = 1060;
 const ERROR_FAILED_SERVICE_CONTROLLER_CONNECT: i32 = 1063;
 const ERROR_SERVICE_EXISTS: i32 = 1073;
 
+/// The exit code of a runtime failure (cli-v1 §2.1).
+const RUNTIME_FAILURE: u8 = 1;
+
 /// Progress reports while the service starts or stops (cli-v1 §1.9 "상태 보고").
 const CHECKPOINT_INTERVAL: Duration = Duration::from_secs(1);
 /// How long the SCM waits for the next checkpoint. Five intervals leave room
@@ -274,10 +277,15 @@ extern "system" fn service_main(_argc: u32, _argv: *mut *mut u16) {
         }
     };
     let status = StatusReporter::start(handle);
-    let code = body(ServiceSession {
-        controls,
-        status: status.clone(),
-    });
+    let code = match status.spawn_ticker() {
+        Ok(()) => body(ServiceSession {
+            controls,
+            status: status.clone(),
+        }),
+        // Without checkpoints the start cannot be reported. A panic here could
+        // not unwind through this ABI, so the SCM would get no final status.
+        Err(_) => RUNTIME_FAILURE,
+    };
     status.stopped(code);
     *lock(&OUTCOME) = Some(Ok(code));
 }
@@ -299,8 +307,7 @@ struct Progress {
 }
 
 impl StatusReporter {
-    /// Reports the start and starts the checkpoint thread. The thread ends
-    /// when the state is stopped.
+    /// Reports the start.
     fn start(handle: ServiceStatusHandle) -> Self {
         let reporter = Arc::new(Reporter {
             handle,
@@ -311,9 +318,16 @@ impl StatusReporter {
             tick: Condvar::new(),
         });
         reporter.report(&lock(&reporter.state), ServiceExitCode::NO_ERROR);
-        let ticker = Arc::clone(&reporter);
-        std::thread::spawn(move || ticker.tick_until_stopped());
         Self(reporter)
+    }
+
+    /// Starts the checkpoint thread. It ends when the state is stopped.
+    fn spawn_ticker(&self) -> io::Result<()> {
+        let ticker = Arc::clone(&self.0);
+        std::thread::Builder::new()
+            .name("scm-checkpoint".into())
+            .spawn(move || ticker.tick_until_stopped())?;
+        Ok(())
     }
 
     /// The server is ready: it accepts stop and system shutdown controls.

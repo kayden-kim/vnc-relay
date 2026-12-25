@@ -21,6 +21,7 @@ use axum::response::{IntoResponse, Response};
 use axum::serve::IncomingStream;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
+use tokio::sync::Semaphore;
 use vnc_relay_application::management::AdminAuth;
 use vnc_relay_application::management::config::ConfigService;
 use vnc_relay_application::management::query::ManagementQueryService;
@@ -116,6 +117,9 @@ impl<L: Listener> ManagementListener<L> {
         let shared = Shared {
             secure,
             auth: self.services.auth,
+            password_checks: Arc::new(Semaphore::new(
+                std::thread::available_parallelism().map_or(1, std::num::NonZero::get),
+            )),
             query: self.services.query,
             terminate: self.services.terminate,
             config: self.services.config,
@@ -204,6 +208,8 @@ struct Shared {
     /// `true` when the connection runs over TLS.
     secure: bool,
     auth: Arc<AdminAuth>,
+    /// How many password checks may run at once: one per processor.
+    password_checks: Arc<Semaphore>,
     query: Arc<ManagementQueryService>,
     terminate: Arc<ManagementTerminateService>,
     config: Arc<dyn ConfigService>,

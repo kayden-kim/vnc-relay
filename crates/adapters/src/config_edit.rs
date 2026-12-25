@@ -1,7 +1,7 @@
 //! Byte-preserving config edits and same-directory atomic replacement.
 //! Design: docs/architectures/config-edit.md; config-v4 §1.10.
 
-use std::fs::{self, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -75,11 +75,7 @@ fn replace_file(
         NEXT_TEMP.fetch_add(1, Ordering::Relaxed)
     ));
     let temp_path = parent.join(temp_name);
-    let mut temp = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temp_path)
-        .map_err(fail)?;
+    let mut temp = create_owner_only(&temp_path).map_err(fail)?;
     let mut cleanup = TempFile {
         path: temp_path,
         active: true,
@@ -104,6 +100,23 @@ fn replace_file(
     cleanup.active = false;
     // Do not report a post-rename directory-sync failure as an unchanged file.
     Ok(())
+}
+
+/// The candidate is never readable by others while it is written; the original
+/// permission bits are applied afterwards.
+#[cfg(unix)]
+fn create_owner_only(path: &Path) -> io::Result<File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)
+}
+
+#[cfg(not(unix))]
+fn create_owner_only(path: &Path) -> io::Result<File> {
+    OpenOptions::new().write(true).create_new(true).open(path)
 }
 
 struct TempFile {
@@ -221,16 +234,37 @@ fn value_text(value: &ConfigValue) -> Option<String> {
     Some(match value {
         ConfigValue::Bool(value) => value.to_string(),
         ConfigValue::Integer(value) => value.to_string(),
-        ConfigValue::String(value) => Value::from(value.as_str()).to_string(),
+        ConfigValue::String(value) => string_text(value),
         ConfigValue::Strings(values) => {
-            let mut array = toml_edit::Array::new();
-            for value in values {
-                array.push(value.as_str());
-            }
-            Value::Array(array).to_string()
+            let items: Vec<_> = values.iter().map(|value| string_text(value)).collect();
+            format!("[{}]", items.join(", "))
         }
         ConfigValue::Null => return None,
     })
+}
+
+/// A TOML string that stays on one line. The serializer writes a value with a
+/// line break as a multi-line string with LF, which would add an LF line to a
+/// CRLF file.
+fn string_text(value: &str) -> String {
+    if !value.contains('\n') {
+        return Value::from(value).to_string();
+    }
+    let mut text = String::with_capacity(value.len() + 8);
+    text.push('"');
+    for ch in value.chars() {
+        match ch {
+            '"' => text.push_str("\\\""),
+            '\\' => text.push_str("\\\\"),
+            '\n' => text.push_str("\\n"),
+            '\r' => text.push_str("\\r"),
+            '\t' => text.push_str("\\t"),
+            ch if ch.is_control() => text.push_str(&format!("\\u{:04X}", u32::from(ch))),
+            ch => text.push(ch),
+        }
+    }
+    text.push('"');
+    text
 }
 
 type TextEdit = (Range<usize>, String);
@@ -385,7 +419,7 @@ fn edit_array(
             if old.as_str() == Some(values[index].as_str()) {
                 result.push_str(&source[old_span.clone()]);
             } else {
-                result.push_str(&Value::from(values[index].as_str()).to_string());
+                result.push_str(&string_text(&values[index]));
             }
         }
         if let Some(start) = gap.rfind('\n') {
@@ -414,7 +448,7 @@ fn edit_array(
             } else if index > 0 {
                 result.push(' ');
             }
-            result.push_str(&Value::from(value.as_str()).to_string());
+            result.push_str(&string_text(value));
         }
         if array.trailing_comma() {
             result.push(',');
@@ -572,6 +606,32 @@ mod tests {
     }
 
     /// spec: management.md:MGT-033 partial
+    #[cfg(unix)]
+    #[test]
+    fn replacement_temp_file_is_owner_only_before_the_candidate_is_written() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir =
+            std::env::temp_dir().join(format!("vnc-relay-config-edit-mode-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap_or_else(|error| panic!("create: {error}"));
+        let path = dir.join("relay.toml");
+        fs::write(&path, b"old").unwrap_or_else(|error| panic!("write: {error}"));
+        let mut mode = None;
+        let replaced = replace_file(
+            &path,
+            &FsConfigFileStore.revision(b"old"),
+            b"new",
+            |stage, temp| {
+                if stage == WriteStage::Created {
+                    mode = Some(fs::metadata(temp)?.permissions().mode() & 0o777);
+                }
+                Ok(())
+            },
+        );
+        fs::remove_dir_all(&dir).unwrap_or_else(|error| panic!("clean: {error}"));
+        assert_eq!(replaced, Ok(()));
+        assert_eq!(mode, Some(0o600));
+    }
+
     #[test]
     fn external_save_after_temp_sync_is_rechecked_and_temp_is_removed() {
         let fixture = Fixture::new();

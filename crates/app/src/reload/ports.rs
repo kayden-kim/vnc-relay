@@ -15,6 +15,13 @@ pub trait RuntimeSettingsSource: Send + Sync {
 pub trait ReloadFileStore: Send + Sync {
     /// Reads the whole file at `path`.
     fn read(&self, path: &Path) -> io::Result<Vec<u8>>;
+
+    /// Reads a file whose format has a size limit. A file over `limit` may be
+    /// cut to `limit + 1` bytes, enough for the parser to refuse it.
+    fn read_limited(&self, path: &Path, limit: u64) -> io::Result<Vec<u8>> {
+        let _ = limit;
+        self.read(path)
+    }
 }
 
 /// Builds a TLS acceptor from PEM bytes (config-v4 §1.9, file-watch-v1 §4 step 6).

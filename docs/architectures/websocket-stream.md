@@ -168,7 +168,7 @@ M 초과는 프레임 헤더만으로도 알 수 있다. 이때 해당 프레임
 | `StreamError(WsProtocolError)` | 1002, reason 없음 |
 | `StreamError(WsTextMessage)` | 1003, reason 없음 |
 | `StreamError(WsMessageTooLarge)` | 1009, reason 없음 |
-| `StreamError(IoError)` | 반대 TCP 오류이면 4007 `peer_closed`를 최선 노력으로 보냄. 자기 WS 전송이 이미 깨졌으면 Close 전달을 보장하지 않음 |
+| `StreamError(IoError)` | 반대쪽 연결의 오류이면 4007 `peer_closed`를 최선 노력으로 보냄. 반대쪽이 WS이고 잘못된 입력으로 끝난 경우도 같음. 자기 WS 전송이 이미 깨졌으면 Close 전달을 보장하지 않음 |
 | `StreamError(TlsFailed)` | 자기 WSS 전송 실패를 보존. 깨진 TLS 위에 Close를 새로 보낼 수 있다고 가정하지 않음 |
 | `DeadConnection` | 반대 TCP의 끊긴 연결이면 4006 `dead_connection`. 자기 WS의 Pong 기한 만료 상태이면 Close 없이 TCP를 닫음 |
 | `AdminTerminated` | 4005 `admin_terminated` |
@@ -177,7 +177,7 @@ M 초과는 프레임 헤더만으로도 알 수 있다. 이때 해당 프레임
 | `TicketRelayMismatch` | 4012 `ticket_relay_mismatch`. 기존 초기 요청 검사 뒤 ticket의 `rid` 대조 실패 |
 | `SessionExpired` | 4013 `session_expired`. 초기 교환·대기·활성 세션의 만료. 활성 세션의 TCP 상대는 소켓을 닫음 |
 
-Force의 action은 [세션 설계 5.2절](relay-session.md#52-정상-종료와-g)에서 보존한 원인으로 고른다. 클라이언트 Close가 먼저면 `PeerEof`로 같은 코드에 응답한다. TCP EOF가 먼저면 `WriteHalf`로 1000을 보낸다. 뒤늦은 클라이언트 Close가 이 선택을 바꾸지 않는다. 형식 있는 오류는 `StreamError(kind)`를 유지한다. 이미 전송한 Close는 다시 보내지 않는다. 수신 Close 전에 이미 시작한 데이터 프레임의 잔여만 같은 E 안에서 마친다.
+Force의 action은 [세션 설계 5.2절](relay-session.md#52-정상-종료와-g)에서 보존한 원인으로 고른다. 클라이언트 Close가 먼저면 `PeerEof`로 같은 코드에 응답한다. TCP EOF가 먼저면 `WriteHalf`로 1000을 보낸다. 뒤늦은 클라이언트 Close가 이 선택을 바꾸지 않는다. 형식 있는 오류는 `StreamError(kind)`를 유지한다. 이미 전송한 Close는 다시 보내지 않는다. Close 전에 이미 시작한 데이터 프레임의 잔여만 같은 E 안에서 마친다. 데이터 프레임을 쓰다 전송이 실패했으면 그 프레임을 끝낼 수 없으므로 Close 없이 소켓만 닫는다.
 
 ticket 만료의 기한·원인 선택은 app이 맡는다. `WsRelayStream`은 `SessionExpired` action의 Close 4013과 E 안의 응답 대기만 진행한다. 활성 세션은 `session_closed(close_cause=session_expired)`를 `info`로 기록하며 `side`는 없다. E가 지나도 원인은 바뀌지 않는다([접속 ticket 모듈 설계](relay-access-ticket.md#43-101-뒤)).
 
@@ -196,7 +196,7 @@ ticket 만료의 기한·원인 선택은 app이 맡는다. `WsRelayStream`은 `
 | 유효한 WS Close가 250바이트 전에 옴 | `AbortReason::PeerEof` | `ConnectionAborted`, `reason = peer_eof`. `handshake_incomplete`의 운영 대응. 받은 코드 응답, 없으면 1000 |
 | 절대 H 만료 | `AbortReason::HandshakeTimeout` | `ConnectionAborted`, `handshake_timeout`, 4009 |
 | 프레임 규칙 위반 | `WsProtocolError` → `ws_protocol_error` | `ConnectionAborted`, `connection_error`, 1002 |
-| 첫 text 프레임 | `WsTextMessage` → `ws_text_message` | `ConnectionAborted`, `connection_error`, 1003. 텍스트를 TCP에 전달하지 않음 |
+| 새 메시지로 온 text 프레임. 분할 메시지 중간의 text는 프레임 규칙 위반이다 | `WsTextMessage` → `ws_text_message` | `ConnectionAborted`, `connection_error`, 1003. 텍스트를 TCP에 전달하지 않음 |
 | 논리 M 초과 | `WsMessageTooLarge` → `ws_message_too_large` | `ConnectionAborted`, `connection_error`, 1009 |
 | Close 없는 소켓 EOF·읽기/쓰기 오류 | `IoError` → `io_error` | `ConnectionAborted`, `connection_error`. 정상 WS 읽기 EOF로 위장하지 않음 |
 | WS Pong 기한 만료 | `RelayStreamError::DeadConnection` → `AbortReason::DeadConnection` | `ConnectionAborted`, `dead_connection`. Close 없이 소켓 종료 |
@@ -217,7 +217,7 @@ ticket 만료의 기한·원인 선택은 app이 맡는다. `WsRelayStream`은 `
 | app이 페이로드 읽기·쓰기를 poll하지 않을 때 대기 제어 출력 진행 | `run_session_controlled`는 뷰어와 서버/Mode I 대상의 전송을 각각 검사한다. WS 끝점마다 `poll_maintenance(cx)`·`poll_flush(cx)`를 별도로 poll한다. B가 차도 출력·기한을 진행하며 추가 입력은 읽지 않는다. typed 오류는 실제 끝점의 side와 입력·출력 구분을 유지한다. |
 | 미완료 WS 출력 프레임의 경계 | `pending_write_len()`이 이미 헤더를 전송하기 시작한 프레임의 잔여 페이로드 길이를 알린다. app의 기존 미전달 범위로 같은 E 안에서 마친다. |
 | WS Close 뒤의 반대 방향 처리 | `first_eof()`로 먼저 종료한 쪽을 보존한다. drain·TCP 쓰기 종료·Close 응답·반대 방향 폐기를 구분한다. [세션 설계 4.4절](relay-session.md#44-ws를-나중에-연결하는-경계)이 흐름을 설명한다. |
-| 양쪽 WS의 종료 상태 | app의 `is_ws[2]`·`ws_close_sent[2]`가 양 끝점을 구분한다. 두 어댑터는 자기 Close 수신 코드·부분 출력 상태를 보존한다. 관리자 종료는 양쪽의 이미 시작한 프레임 잔여만 같은 E 안에서 마친다. `close_once`도 양쪽의 Close 시작을 각각 추적한다. |
+| 양쪽 WS의 종료 상태 | app의 `is_ws[2]`·`ws_close_sent[2]`가 양 끝점을 구분한다. 두 어댑터는 자기 Close 수신 코드·부분 출력 상태를 보존한다. 종료 원인과 관계없이 양쪽의 이미 시작한 프레임 잔여만 같은 E 안에서 마친다. `close_once`도 양쪽의 Close 시작을 각각 추적한다. |
 | Kw의 주기·기한과 새 제어 입력 | `RelayStream::poll_maintenance`가 입력을 소비하지 않고 Ping·Pong 출력과 기한을 진행한다. 할 일이 없으면 타이머 wake를 등록하고 `Pending`이다. TCP 기본 구현도 `Pending`이다. C·W·활성 소유 루프가 이 포트를 poll한다. H에서는 어댑터의 읽기·쓰기·flush가 같은 유지 처리를 진행한다. |
 | 대상 L 부족 action | `RelayCloseAction::TargetConnectionLimit`로 4011을 선택한다. |
 
@@ -228,8 +228,8 @@ ticket 만료의 기한·원인 선택은 app이 맡는다. `WsRelayStream`은 `
 다음 상태 분리는 구현 판단이다. 라이브러리의 자동 Close를 그대로 쓰면 app의 drain 순서를 보장할 수 없으므로 명시적으로 제어한다.
 
 - 읽기는 헤더, 데이터 페이로드, 제어 페이로드, Close 수신 상태를 구별한다. 제어 페이로드의 남은 길이는 매 읽기마다 현재 `DecodeState::ReadingControl`에서 다시 구한다. `drain_leftover_to_control` 뒤의 값도 반영한다. 남은 길이까지만 읽는다. 다음 프레임 바이트를 읽어 버리지 않는다.
-- text는 첫 text 프레임의 헤더에서 1003으로 거절한다. 잘못된 마스크·RSV·opcode·continuation·제어 길이·Close 본문은 1002다. 최소 길이 표현 위반과 64비트 길이의 최상위 비트 위반도 1002다. 유효하지 않은 제어를 데이터로 돌려주지 않는다.
-- Ping에는 같은 페이로드의 Pong을 보낸다. Close를 받은 뒤에는 새 Pong을 만들지 않는다. `decoder.pending_pong`은 아직 한 바이트도 보내지 않은 Pong이다. 새 Ping은 이 슬롯만 최신 값으로 바꿀 수 있다([RFC 6455 5.5.3절](https://www.rfc-editor.org/rfc/rfc6455#section-5.5.3)).
+- text는 첫 text 프레임의 헤더에서 1003으로 거절한다. 분할 메시지가 끝나기 전에 온 text는 순서 위반이므로 1002다. 잘못된 마스크·RSV·opcode·continuation·제어 길이·Close 본문은 1002다. 최소 길이 표현 위반과 64비트 길이의 최상위 비트 위반도 1002다. 유효하지 않은 제어를 데이터로 돌려주지 않는다.
+- Ping에는 같은 페이로드의 Pong을 보낸다. Close를 받으면 아직 보내기 시작하지 않은 Pong을 버리고 새 Pong을 만들지 않는다. `decoder.pending_pong`은 아직 한 바이트도 보내지 않은 Pong이다. 새 Ping은 이 슬롯만 최신 값으로 바꿀 수 있다([RFC 6455 5.5.3절](https://www.rfc-editor.org/rfc/rfc6455#section-5.5.3)).
 - `active_pong`은 전송을 시작한 Pong을 보존한다. `written > 0`이면 새 Ping으로 바꾸지 않는다. 그 Pong을 끝내기 전에는 다른 Pong, 데이터 프레임이나 Close를 시작하지 않는다. `pending_close`의 일부를 보냈을 때도 새 Pong을 끼워 넣지 않는다. 미송신 Pong은 Close를 앞두고 버릴 수 있다.
 - 제어 프레임은 데이터 **프레임 사이**에만 넣는다. `poll_read`, `poll_write`, `poll_flush`, `poll_close`가 같은 경계를 지킨다. 데이터 프레임의 헤더나 페이로드 중간에는 제어를 넣지 않는다. app이 이미 보유한 잔여 페이로드만 마친다.
 - Pong 쓰기나 하위 전송의 flush가 `Pending`이면 상태와 쓰기 wake 등록을 유지한다. 다음 읽기 poll에서도 안전한 경계에서 다시 진행한다. 쓰기 오류를 버리지 않는다. 소유 루프의 독립 `poll_flush`가 페이로드 방향의 backpressure 중에도 이미 대기한 Pong을 진행한다. 입력은 읽지 않는다.
@@ -240,7 +240,7 @@ ticket 만료의 기한·원인 선택은 app이 맡는다. `WsRelayStream`은 `
 - 1002·1003·1009로 거절한 입력은 프레임 해석을 신뢰할 수 없다. 이때는 Close를 flush하고 쓰기를 닫는다. 이어 원시 입력을 EOF까지 제한된 횟수로 버린다. 거절한 페이로드 안의 Close 같은 바이트를 응답으로 오인하지 않는다. 유효한 terminal 정리 중 프레임 검사에 실패해도 이 원시 폐기 경로로 전환한다.
 - 두 폐기 경로 모두 poll당 처리를 제한한다. E·G·Force의 절대 상한은 app이 유지한다. 별도 WS 유예 시간은 없다. 어댑터 drop 뒤 소켓을 가진 배경 작업도 남기지 않는다. 상태 슬롯, 재시도와 폐기 경로의 구현 배치는 구현 판단이다.
 
-Kw는 빈 Ping의 주기와 Pong 기한을 각각 가진다. 일반 데이터 수신은 Pong 응답이 아니다. 대기 중인 Ping이 없을 때 받은 Pong은 생존 판정을 갱신하지 않는다. Pong 기한 초과에는 Close 없이 TCP를 닫는다. 1006은 상대의 관찰 값이지 송신 코드가 아니다([계약 1.4~1.6절](../contracts/websocket-relay-v2.md#14-데이터-메시지와-제어-프레임)). 고정 Ping 주기를 유지하고 전송한 빈 Ping마다 기한을 FIFO에 보관한다. Pong을 받으면 가장 오래된 대기 기한을 지운다. 상한은 `ceil(pong_timeout / ping_interval) + 1`이다.
+Kw는 빈 Ping의 주기와 Pong 기한을 각각 가진다. 일반 데이터 수신은 Pong 응답이 아니다. 대기 중인 Ping이 없을 때 받은 Pong은 생존 판정을 갱신하지 않는다. Pong 기한 초과에는 Close 없이 TCP를 닫는다. 1006은 상대의 관찰 값이지 송신 코드가 아니다([계약 1.4~1.6절](../contracts/websocket-relay-v2.md#14-데이터-메시지와-제어-프레임)). 고정 Ping 주기를 유지하고 전송한 빈 Ping마다 기한을 FIFO에 보관한다. VNC Relay의 Ping은 비어 있으므로 빈 Pong을 받을 때만 가장 오래된 대기 기한을 지운다. 상한은 `ceil(pong_timeout / ping_interval) + 1`이다.
 
 B가 찬 데이터 프레임 뒤의 새 Ping·Pong·Close는 아직 읽을 수 없다. 같은 TCP 바이트열에서 그 뒤 제어만 골라 읽을 수는 없다. 유지보수 poll도 이 한계를 바꾸지 않는다. 이미 대기한 제어 출력 진행과 새 제어 입력의 수신을 구별한다. backpressure 중에도 Pong 기한을 멈추지 않는다. 가려진 Pong을 기한 안에 관찰하지 못하면 종료될 수 있다.
 
@@ -250,7 +250,7 @@ B가 찬 데이터 프레임 뒤의 새 Ping·Pong·Close는 아직 읽을 수 �
 
 `Keepalive`는 검증된 설정 범위의 최대 크기인 61칸 고정 배열을 쓴다. 실제 FIFO 인덱스는 해당 연결의 계산한 상한 안에서만 돈다. Ping마다 메모리를 할당하지 않는다. 스트림당 tokio `Sleep` 하나가 다음 Ping 또는 가장 오래된 Pong 기한의 wake를 등록한다. 일반 데이터나 Pong이 Ping 기준 시각을 옮기지 않는다. 타이머 poll에서 기한 만료와 다음 Ping이 겹치면 만료를 먼저 판정한다.
 
-미완료 데이터 프레임·Pong·Ping의 바이트 사이에 다른 제어 프레임을 끼워 넣지 않는다. VNC Relay Ping은 빈 프레임 두 바이트를 모두 쓰고 하부 전송을 flush한 시각부터 Pong 제한을 잰다. 출력이 막힌 동안에는 미완료 Ping 한 개만 보존한다. 지나간 주기의 Ping을 한꺼번에 쌓아 보내지 않고, 원래 고정 기준의 다음 시각으로 진행한다. 이 내부 저장·poll 방식은 구현 판단이다.
+미완료 데이터 프레임·Pong·Ping의 바이트 사이에 다른 제어 프레임을 끼워 넣지 않는다. VNC Relay Ping은 빈 프레임 두 바이트를 모두 쓰고 하부 전송을 flush한 시각부터 Pong 제한을 잰다. 출력이 막힌 동안에는 미완료 Ping 한 개만 보존한다. 지나간 주기의 Ping을 한꺼번에 쌓아 보내지 않고, 원래 고정 기준의 다음 시각으로 진행한다. 막혔던 Ping이 다음 주기 시각을 넘겨 나가면 그 주기의 Ping으로 친다. 그래서 주기마다 Ping은 하나를 넘지 않고 대기 기한 수는 위 상한 안에 머문다. 이 내부 저장·poll 방식은 구현 판단이다.
 
 자기 WS의 Pong 제한 초과는 `RelayStreamError::DeadConnection`으로 공통 소유자에게 전달한다. H·C에서는 `connection_aborted(reason=dead_connection)`, Mode II 대기에서는 `waiting_removed(reason=dead_connection)`, 활성 세션에서는 `session_closed(close_cause=dead_connection)`로 기록한다. 활성 세션의 `side`는 응답 없는 끝점을 가리킨다. 어댑터의 만료 상태는 Close 없이 자기 TCP를 닫게 한다. 반대 TCP가 끊긴 연결일 때 살아 있는 WS에 보내는 4006은 그대로 유지한다. [WebSocket 계약 1.6·2.2절](../contracts/websocket-relay-v2.md#16-종료-의미)을 따른다.
 

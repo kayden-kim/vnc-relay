@@ -1,12 +1,13 @@
 //! Config file loader (config-v4 §1 and §2.1).
 //! Design: docs/architectures/config-loading.md.
 
+mod alias;
 mod listen;
 mod reader;
 
 use std::io::ErrorKind;
 use std::net::SocketAddr;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
 use vnc_relay_application::reload::{ConfigCandidate, ConfigPresence};
@@ -32,13 +33,26 @@ use reader::{Diagnostics, Field, Section};
 /// file are resolved against the file's directory.
 pub fn load(path: &Path) -> Result<Settings, Vec<ConfigDiagnostic>> {
     let (text, absolute) = read_text(path)?;
-    parse(&text, base_dir(&absolute))
+    let settings = parse(&text, base_dir(&absolute))?;
+    check_log_output(&settings.log, [absolute.as_path()])?;
+    Ok(settings)
 }
 
 /// Reads settings and presence from the same file read at startup.
 pub fn load_candidate(path: &Path) -> Result<ConfigCandidate, Vec<ConfigDiagnostic>> {
     let (text, absolute) = read_text(path)?;
-    parse_candidate(text.as_bytes(), base_dir(&absolute))
+    parse_candidate_file(text.as_bytes(), &absolute)
+}
+
+/// `parse_candidate` for the bytes of the config file at the absolute path
+/// `config`, which the log output must not be either.
+pub fn parse_candidate_file(
+    bytes: &[u8],
+    config: &Path,
+) -> Result<ConfigCandidate, Vec<ConfigDiagnostic>> {
+    let candidate = parse_candidate(bytes, base_dir(config))?;
+    check_log_output(&candidate.settings.log, [config])?;
+    Ok(candidate)
 }
 
 /// Reads the config file for the `admin` commands: the whole TOML syntax and
@@ -107,9 +121,53 @@ fn settings_from_table(
     let settings = read_settings(&mut root, base_dir, &mut d);
     root.finish(&mut d);
     match settings {
-        Some(settings) if d.is_empty() => Ok(settings),
+        Some(settings) if d.is_empty() => {
+            check_log_output(&settings.log, input_files(&settings))?;
+            Ok(settings)
+        }
         _ => Err(d.into_vec()),
     }
+}
+
+/// Every file the settings tell VNC Relay to read.
+fn input_files(settings: &Settings) -> impl Iterator<Item = &Path> {
+    let tls = [&settings.relay.wss.tls, &settings.management.tls]
+        .into_iter()
+        .flatten()
+        .flat_map(|tls| [&tls.cert_file, &tls.key_file]);
+    let optional = [
+        &settings.relay.ticket.viewer.public_keys_file,
+        &settings.relay.ticket.server.public_keys_file,
+        &settings.ip_info.country_db,
+        &settings.ip_info.asn_db,
+    ];
+    std::iter::once(&settings.admin.accounts_file)
+        .chain(tls)
+        .chain(optional.into_iter().flatten())
+        .map(PathBuf::as_path)
+}
+
+/// The log output must not be a file VNC Relay reads: log lines would be
+/// appended to its own input. `load` and `parse_candidate_file` know the config
+/// file and check it too.
+fn check_log_output<'a>(
+    log: &LogSettings,
+    inputs: impl IntoIterator<Item = &'a Path>,
+) -> Result<(), Vec<ConfigDiagnostic>> {
+    let LogOutput::File(output) = &log.output else {
+        return Ok(());
+    };
+    if inputs
+        .into_iter()
+        .any(|input| alias::same_file(output, input))
+    {
+        return Err(vec![ConfigDiagnostic {
+            error: ConfigError::ValueOutOfRange,
+            key: "log.output".to_owned(),
+            message: "VNC Relay가 읽는 파일은 로그 출력으로 쓸 수 없다.".to_owned(),
+        }]);
+    }
+    Ok(())
 }
 
 /// Checks raw config bytes and records every explicitly written leaf key,
@@ -201,9 +259,7 @@ fn read_settings(root: &mut Section<'_>, base_dir: &Path, d: &mut Diagnostics) -
     let log = read_log(root, base_dir, d);
     let reload = read_reload(root, d);
 
-    if let (Some(relay), Some(management), Some(status)) = (&relay, &management, &status) {
-        check_listen_conflicts(relay, management, status, d);
-    }
+    check_listen_conflicts(d);
 
     Some(Settings {
         admin: admin?,
@@ -411,6 +467,11 @@ fn read_tcp_listener(
     let enabled = table.bool("enabled", d).or(false);
     let listen = read_listen(&mut table, "listen", listener.default_port(), d);
     let allow = read_allow_list(&mut table, "allow", d);
+    if enabled == Some(true)
+        && let Field::Value(address) = &listen
+    {
+        d.listeners.push((table.key_path("listen"), *address));
+    }
     // Disabled listeners still validate every supplied value.
     let (listen, allow) = if enabled == Some(true) {
         let condition = format!("relay.{}.enabled = true", listener.name());
@@ -451,6 +512,9 @@ fn read_websocket_listener(
     let (server_enabled, server) = read_websocket_role(&mut table, "server", d);
     let enabled = viewer_enabled || server_enabled;
     let condition = format!("relay.{} 역할이 하나 이상 enabled = true", listener.name());
+    if enabled && let Field::Value(address) = &listen {
+        d.listeners.push((table.key_path("listen"), *address));
+    }
     let listen = if enabled {
         required(&table, "listen", listen, &condition, d).map(Some)
     } else {
@@ -533,21 +597,11 @@ fn read_ip_items<'a>(
     key: &'static str,
     d: &mut Diagnostics,
 ) -> Field<Vec<(&'a str, IpItem)>> {
-    let path = table.key_path(key);
-    table.string_array(key, d).map(|texts| {
-        let mut items = Vec::with_capacity(texts.len());
-        let mut valid = true;
-        for (index, text) in texts.into_iter().enumerate() {
-            match IpItem::parse(text) {
-                Ok(item) => items.push((text, item)),
-                Err(error) => {
-                    let (code, message) = ip_item_problem(error);
-                    d.push(code, format!("{path}[{index}]"), message);
-                    valid = false;
-                }
-            }
-        }
-        valid.then_some(items)
+    table.item_array(key, d, |text| {
+        IpItem::parse(text).map_err(|error| {
+            let (code, message) = ip_item_problem(error);
+            (code, message.to_owned())
+        })
     })
 }
 
@@ -566,52 +620,37 @@ fn ip_item_problem(error: IpItemError) -> (ConfigError, &'static str) {
 }
 
 fn read_origins(table: &mut Section<'_>, d: &mut Diagnostics) -> Option<Vec<Origin>> {
-    let path = table.key_path("allowed_origins");
     table
-        .string_array("allowed_origins", d)
-        .map(|texts| {
-            let mut origins = Vec::with_capacity(texts.len());
-            let mut valid = true;
-            for (index, text) in texts.into_iter().enumerate() {
-                match Origin::parse(text) {
-                    Ok(origin) => origins.push(origin),
-                    Err(_) => {
-                        d.push(
-                            ConfigError::OriginInvalid,
-                            format!("{path}[{index}]"),
-                            "Origin 값 표기가 잘못되었다. `scheme://host[:port]` 형식만 쓸 수 있다.",
-                        );
-                        valid = false;
-                    }
-                }
-            }
-            valid.then_some(origins)
+        .item_array("allowed_origins", d, |text| {
+            Origin::parse(text).map_err(|_| {
+                (
+                    ConfigError::OriginInvalid,
+                    "Origin 값 표기가 잘못되었다. `scheme://host[:port]` 형식만 쓸 수 있다."
+                        .to_owned(),
+                )
+            })
         })
+        .map(|origins| Some(origins.into_iter().map(|(_, origin)| origin).collect()))
         .or(Vec::new())
 }
 
 fn read_mode1(root: &mut Section<'_>, d: &mut Diagnostics) -> Option<Mode1Settings> {
     let mut mode1 = root.section("mode1", d);
     let enabled = mode1.bool("enabled", d).or(false);
-    let path = mode1.key_path("allow_targets");
-    let allow_targets = mode1.string_array("allow_targets", d).map(|texts| {
-        let mut items = Vec::with_capacity(texts.len());
-        let mut valid = true;
-        for (index, text) in texts.into_iter().enumerate() {
-            match TargetItem::parse(text) {
-                Ok(item) => items.push(item),
-                Err(error) => {
-                    d.push(
-                        ConfigError::TargetItemInvalid,
-                        format!("{path}[{index}]"),
-                        format!("Mode I 대상 항목이 잘못되었다: {}", target_problem(error)),
-                    );
-                    valid = false;
-                }
-            }
-        }
-        valid.then(|| TargetPolicy::new(items))
-    });
+    let allow_targets = mode1
+        .item_array("allow_targets", d, |text| {
+            TargetItem::parse(text).map_err(|error| {
+                (
+                    ConfigError::TargetItemInvalid,
+                    format!("Mode I 대상 항목이 잘못되었다: {}", target_problem(error)),
+                )
+            })
+        })
+        .map(|items| {
+            Some(TargetPolicy::new(
+                items.into_iter().map(|(_, item)| item).collect(),
+            ))
+        });
     let allow_targets = if enabled == Some(true) {
         required(
             &mode1,
@@ -728,6 +767,9 @@ fn read_management(
 ) -> Option<ManagementSettings> {
     let mut management = root.section("management", d);
     let listen = read_listen(&mut management, "listen", None, d);
+    if let Field::Value(address) = &listen {
+        d.listeners.push((management.key_path("listen"), *address));
+    }
     let listen = required(&management, "listen", listen, "", d);
     let config_edit = management.bool("config_edit", d).or(false);
     let cert_file = read_path(&mut management, "cert_file", base_dir, d);
@@ -840,6 +882,9 @@ fn read_recent_logs(root: &mut Section<'_>, d: &mut Diagnostics) -> Option<Recen
 fn read_status(root: &mut Section<'_>, d: &mut Diagnostics) -> Option<StatusSettings> {
     let mut status = root.section("status", d);
     let listen = read_listen(&mut status, "listen", None, d);
+    if let Field::Value(address) = &listen {
+        d.listeners.push((status.key_path("listen"), *address));
+    }
     let listen = required(&status, "listen", listen, "", d);
     status.finish(d);
     Some(StatusSettings { listen: listen? })
@@ -873,11 +918,9 @@ fn read_log(root: &mut Section<'_>, base_dir: &Path, d: &mut Diagnostics) -> Opt
         Field::Absent => Some(LogOutput::Stdout),
         Field::Invalid => None,
         Field::Value("stdout") => Some(LogOutput::Stdout),
-        Field::Value("") => {
-            empty_path(d, log.key_path("output"));
-            None
+        Field::Value(path) => {
+            path_value(base_dir, path, log.key_path("output"), d).map(LogOutput::File)
         }
-        Field::Value(path) => Some(LogOutput::File(base_dir.join(path))),
     };
     log.finish(d);
     Some(LogSettings { output: output? })
@@ -896,23 +939,8 @@ fn read_reload(root: &mut Section<'_>, d: &mut Diagnostics) -> Option<ReloadSett
 
 /// Enabled relay listeners, the management listener, and the status listener
 /// must not share an `IP:port`. A conflict is reported at the later key.
-fn check_listen_conflicts(
-    relay: &RelaySettings,
-    management: &ManagementSettings,
-    status: &StatusSettings,
-    d: &mut Diagnostics,
-) {
-    let mut listeners: Vec<(String, SocketAddr)> = ListenerKind::ALL
-        .into_iter()
-        .filter_map(|listener| {
-            let listen = relay
-                .listen(listener)
-                .filter(|_| relay.listener_enabled(listener))?;
-            Some((format!("relay.{}.listen", listener.name()), listen))
-        })
-        .collect();
-    listeners.push(("management.listen".to_owned(), management.listen));
-    listeners.push(("status.listen".to_owned(), status.listen));
+fn check_listen_conflicts(d: &mut Diagnostics) {
+    let listeners = std::mem::take(&mut d.listeners);
     for (index, (key, address)) in listeners.iter().enumerate() {
         if let Some((earlier, _)) = listeners[..index]
             .iter()
@@ -955,18 +983,28 @@ fn read_path(
     d: &mut Diagnostics,
 ) -> Field<PathBuf> {
     let path = section.key_path(key);
-    section.string(key, d).map(|text| {
-        if text.is_empty() {
-            empty_path(d, path);
-            None
-        } else {
-            Some(base_dir.join(text))
-        }
-    })
+    section
+        .string(key, d)
+        .map(|text| path_value(base_dir, text, path, d))
 }
 
-fn empty_path(d: &mut Diagnostics, key: String) {
-    d.push(ConfigError::ValueOutOfRange, key, "빈 경로는 쓸 수 없다.");
+/// A path value resolved against the config directory (config-v4 §1.1). A
+/// Windows drive-relative value (`C:keys`) is refused: it would resolve against
+/// the current directory of that drive instead. A rooted value (`\keys`) takes
+/// the drive of the config directory.
+fn path_value(base_dir: &Path, text: &str, key: String, d: &mut Diagnostics) -> Option<PathBuf> {
+    let path = Path::new(text);
+    let drive_relative =
+        !path.has_root() && matches!(path.components().next(), Some(Component::Prefix(_)));
+    let message = if text.is_empty() {
+        "빈 경로는 쓸 수 없다."
+    } else if drive_relative {
+        "드라이브만 지정한 상대 경로는 쓸 수 없다. 상대 경로나 전체 경로를 쓴다."
+    } else {
+        return Some(base_dir.join(path));
+    };
+    d.push(ConfigError::ValueOutOfRange, key, message);
+    None
 }
 
 /// Reports `config_missing_key` for an absent required key. `condition` is
@@ -978,7 +1016,7 @@ fn required<T>(
     condition: &str,
     d: &mut Diagnostics,
 ) -> Option<T> {
-    if field.is_absent() {
+    if field.is_absent() && !section.is_mistyped() {
         let message = if condition.is_empty() {
             "필수 키가 없다.".to_owned()
         } else {

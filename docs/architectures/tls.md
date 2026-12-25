@@ -40,8 +40,8 @@ flowchart LR
 | 요소(파일·심볼) | 역할 | 만들어지는 시점과 소유자 | 의존 대상 |
 | --- | --- | --- | --- |
 | `crates/adapters/src/tls.rs` `load_acceptor`, `acceptor_from_pem`, `build_acceptor` | 파일 경로 또는 재로드 후보 PEM 바이트를 같은 파서와 서버 설정 생성기에 넘긴다. aws-lc-rs, TLS 1.2·1.3, 클라이언트 인증 없음으로 `TlsAcceptor`를 만든다. | 시작·후보 준비 때 호출한다. 반환값은 snapshot이 소유한다. | `read_file`, `parse_chain`, `parse_key`, `classify_config`, `tokio_rustls::TlsAcceptor` |
-| `crates/adapters/src/tls.rs` `read_file`, `parse_chain` | 파일 읽기와 PEM 체인 해석을 나눈다. 인증서 항목이 없으면 실패한다. | 호출 중에만 존재한다. | `fs::read`, `CertificateDer::pem_slice_iter` |
-| `crates/adapters/src/tls.rs` `parse_key` | PEM 바이트에서 첫 개인키를 읽는다. | 호출 중에만 존재한다. | `PrivateKeyDer::from_pem_slice` |
+| `crates/adapters/src/tls.rs` `read_file`, `parse_chain` | 파일 읽기와 PEM 체인 해석을 나눈다. 인증서 항목이 없으면 실패한다. | 호출 중에만 존재한다. | `fs::read`, `CertificateDer::pem_slice_iter`, `rustls::server::ParsedCertificate` |
+| `crates/adapters/src/tls.rs` `parse_key` | PEM 바이트에서 개인키를 읽는다. 개인키가 정확히 하나가 아니면 실패한다. | 호출 중에만 존재한다. | `PrivateKeyDer::from_pem_slice` |
 | `crates/adapters/src/tls.rs` `classify_config` | rustls가 `ServerConfig`를 만들지 못한 오류를 `TlsError`로 나눈다. 인증서와 개인키가 맞는지 rustls가 확인한다. | 호출 중에만 존재한다. | `rustls::Error` |
 | `crates/adapters/src/tls.rs` `TlsError` | 실패 원인을 `code()`와 한국어 `Display`로 알린다. 파일 내용과 키 바이트를 담지 않는다. | 값으로 반환된다. | `tls::File` |
 
@@ -62,8 +62,8 @@ flowchart LR
 | 순서 | 코드 위치(파일·심볼) | 조건·계산 | 바뀌는 상태 | 결과를 쓰는 곳 |
 | --- | --- | --- | --- | --- |
 | 1 | `src/serve.rs` `listen_until_shutdown` | 종료 신호 처리기를 만든 뒤, 어떤 리스너도 바인드하기 전에 실행한다. WSS는 `relay.wss.enabled()`가 참이고 `tls`가 있을 때만, 관리 리스너는 `management.tls`가 있을 때만 검사한다. | 없음 | 실패는 모아 두고, 성공한 acceptor는 초기 snapshot에 넣는다. |
-| 2 | `crates/adapters/src/tls.rs` `read_file`, `parse_chain` | 인증서 파일 전체를 읽고 PEM 항목을 모두 해석한다. I/O 오류는 `Unreadable`, PEM 오류나 항목 0개는 `Malformed`다. | 없음 | 인증서 체인 |
-| 3 | `crates/adapters/src/tls.rs` `read_file`, `parse_key` | 개인키 파일 전체를 읽고 첫 PEM 개인키를 해석한다. I/O 오류는 `Unreadable`, 키가 없거나 형식이 틀리면 `Malformed`다. | 없음 | 개인키 |
+| 2 | `crates/adapters/src/tls.rs` `read_file`, `parse_chain` | 인증서 파일 전체를 읽고 PEM 항목을 모두 해석한다. I/O 오류는 `Unreadable`, PEM 오류·항목 0개·X.509로 해석되지 않는 항목은 `Malformed`다. 해석기가 지원하지 않는 확장이나 버전의 인증서는 통과시킨다. | 없음 | 인증서 체인 |
+| 3 | `crates/adapters/src/tls.rs` `read_file`, `parse_key` | 개인키 파일 전체를 읽고 PEM 개인키를 해석한다. I/O 오류는 `Unreadable`, 키가 없거나 둘 이상이거나 형식이 틀리면 `Malformed`다. | 없음 | 개인키 |
 | 4 | `crates/adapters/src/tls.rs` `load_acceptor` | 암호 모듈 aws-lc-rs, 프로토콜 TLS 1.2·1.3, 클라이언트 인증 없음으로 설정한 뒤 인증서와 개인키를 넣는다. 실패하면 `classify_config`가 나눈다. 지원하지 않는 키 종류는 `KeyUnsupported`, 쌍이 맞지 않으면 `KeyMismatch`, 인증서 형식 오류는 `Malformed { file: Cert }`, 그 밖의 설정 오류는 `Config`다. | 없음 | `rustls::ServerConfig` |
 | 5 | `crates/adapters/src/tls.rs` `load_acceptor` | 설정을 `Arc`로 감싸 `TlsAcceptor`로 바꾼다. | `TlsAcceptor` 생성 | 호출한 쪽 |
 | 6 | `src/serve.rs` `run` | TLS 검사 뒤 켠 역할의 ticket 공개 키 파일을 검사한다. TLS·ticket 오류를 모아 진단마다 stderr 줄과 `startup_failed`를 남긴다. 오류가 하나라도 있으면 종료 코드 3(`EXIT_CONFIG`)으로 끝낸다. 모두 성공하면 snapshot·감시 준비 뒤 바인드한다. | 준비 완료 아님 또는 초기 snapshot 준비 | 종료 코드·후속 시작 단계 |
@@ -81,9 +81,9 @@ ticket 공개 키의 JWKS 해석은 TLS 모듈이 맡지 않는다. `reload::tic
 | 실패 지점 | 처리 방법 | 남는 상태 | 관련 스펙 시나리오 |
 | --- | --- | --- | --- |
 | `read_file` 인증서 읽기 | `Unreadable { file: Cert }` 반환 | 바인드 전이므로 리스너 없음 | OPS-002 |
-| `parse_chain` PEM 형식 오류·항목 없음 | `Malformed { file: Cert }` 반환 | 같음 | OPS-002 |
+| `parse_chain` PEM 형식 오류·항목 없음·X.509가 아닌 항목 | `Malformed { file: Cert }` 반환 | 같음 | OPS-002 |
 | `read_file` 개인키 읽기 | `Unreadable { file: Key }` 반환 | 같음 | OPS-002 |
-| `parse_key` 개인키 없음·형식 오류 | `Malformed { file: Key }` 반환 | 같음 | OPS-002 |
+| `parse_key` 개인키 없음·둘 이상·형식 오류 | `Malformed { file: Key }` 반환 | 같음 | OPS-002 |
 | `classify_config` 지원하지 않는 키 종류 | `KeyUnsupported` 반환 | 같음 | OPS-002 |
 | `classify_config` 인증서와 개인키 불일치 | `KeyMismatch` 반환 | 같음 | OPS-002, OPS-026(재로드 후보) |
 | `serve.rs` 실패 집계 | 모든 진단을 stderr 줄과 `startup_failed`(`reason=tls_file_invalid`)로 쓰고 종료 코드 3 | 준비 완료 아님, 리스너 없음 | OPS-002 |

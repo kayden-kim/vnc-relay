@@ -33,11 +33,9 @@ pub(super) async fn answer(
     if parts.method != Method::GET {
         return super::method_not_allowed("GET", "이 경로는 GET 요청만 받는다.");
     }
-    match session_api::poll_flag(&parts.headers) {
-        None => return super::json_error(StatusCode::BAD_REQUEST, "invalid_request", POLL_MESSAGE),
-        Some(false) => shared.auth.touch(admin),
-        Some(true) => {}
-    }
+    let Some(poll) = session_api::poll_flag(&parts.headers) else {
+        return super::json_error(StatusCode::BAD_REQUEST, "invalid_request", POLL_MESSAGE);
+    };
     if !session_api::media_type_allows(body, &parts.headers).await {
         return super::json_error(
             StatusCode::UNSUPPORTED_MEDIA_TYPE,
@@ -51,6 +49,10 @@ pub(super) async fn answer(
             return super::json_error(StatusCode::BAD_REQUEST, "invalid_request", message);
         }
     };
+    // Only an accepted user action extends the idle deadline (§1.4.2).
+    if !poll {
+        shared.auth.touch(admin);
+    }
     // Counting up to 100,000 events takes a few milliseconds; it runs on a
     // blocking thread so the management runtime keeps answering.
     let sources = std::sync::Arc::clone(&shared.sources);
@@ -73,12 +75,10 @@ fn window_query(query: Option<&str>) -> Result<SourceWindow, &'static str> {
         if pair.is_empty() {
             continue;
         }
-        let (raw_key, raw_value) = pair.split_once('=').unwrap_or((pair, ""));
-        let key = logs_api::percent_decode(raw_key).ok_or(ENCODING_MESSAGE)?;
+        let (key, value) = logs_api::decode_pair(pair).ok_or(ENCODING_MESSAGE)?;
         if key != "window" {
             continue;
         }
-        let value = logs_api::percent_decode(raw_value).ok_or(ENCODING_MESSAGE)?;
         if window.is_some() {
             return Err("window 매개변수가 중복되었습니다.");
         }

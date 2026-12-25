@@ -3,9 +3,11 @@
 
 use std::io;
 use std::net::SocketAddr;
+use std::sync::Arc;
 
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::watch;
+use vnc_relay_application::lifecycle::LifecycleService;
 
 /// A cancellation-safe accept source. Implementations return actual socket errors.
 pub trait Listener: Send + 'static {
@@ -46,6 +48,7 @@ pub struct SupervisedListener<L> {
     inner: L,
     name: &'static str,
     failures: watch::Sender<Option<ListenerError>>,
+    lifecycle: Option<Arc<LifecycleService>>,
 }
 
 impl<L: Listener> SupervisedListener<L> {
@@ -58,7 +61,16 @@ impl<L: Listener> SupervisedListener<L> {
             inner,
             name,
             failures,
+            lifecycle: None,
         }
+    }
+
+    /// Ends readiness at the moment a fatal error is known, before the
+    /// supervisor reads the report.
+    #[must_use]
+    pub fn revoking(mut self, lifecycle: Arc<LifecycleService>) -> Self {
+        self.lifecycle = Some(lifecycle);
+        self
     }
 }
 
@@ -72,6 +84,11 @@ impl<L: Listener> Listener for SupervisedListener<L> {
             self.failures.send_if_modified(|first| {
                 if first.is_some() {
                     return false;
+                }
+                // Under the channel's lock: whoever sees the revoked state
+                // also sees this report.
+                if let Some(lifecycle) = &self.lifecycle {
+                    lifecycle.listener_failed();
                 }
                 *first = Some(ListenerError {
                     listener: self.name,
@@ -107,6 +124,7 @@ pub fn is_fatal_accept_error(error: &io::Error) -> bool {
 mod tests {
     use super::*;
     use socket2::{Domain, Protocol, Socket, Type};
+    use vnc_relay_application::lifecycle::Readiness;
 
     #[test]
     fn classifies_only_lost_listener_state_and_retries_resources_and_network_errors() {
@@ -175,6 +193,32 @@ mod tests {
                 .map(|failure| failure.os_error),
             error.raw_os_error()
         );
+    }
+
+    /// Fails every accept with a fatal socket error.
+    struct LostListener;
+
+    impl Listener for LostListener {
+        async fn accept(&mut self) -> io::Result<(TcpStream, SocketAddr)> {
+            let code = if cfg!(windows) { 10038 } else { 22 };
+            Err(io::Error::from_raw_os_error(code))
+        }
+
+        fn local_addr(&self) -> io::Result<SocketAddr> {
+            Ok(SocketAddr::from(([127, 0, 0, 1], 0)))
+        }
+    }
+
+    #[cfg(any(windows, target_os = "linux"))]
+    #[tokio::test]
+    async fn a_fatal_accept_error_ends_readiness_before_the_supervisor_reads_it() {
+        let lifecycle = Arc::new(LifecycleService::new());
+        assert!(lifecycle.mark_ready());
+        let (sender, _failed) = watch::channel(None);
+        let mut listener = SupervisedListener::new(LostListener, "status", sender)
+            .revoking(Arc::clone(&lifecycle));
+        assert!(listener.accept().await.is_err());
+        assert_eq!(lifecycle.readiness(), Readiness::ListenerFailed);
     }
 
     #[cfg(target_os = "linux")]

@@ -27,9 +27,9 @@ impl AdminAuth {
         let token = cookie
             .and_then(|text| Token::parse(text).ok())
             .ok_or(AuthError::Unauthenticated)?;
+        let mut state = self.lock();
         let mono = self.clock.monotonic();
         let wall = self.clock.wall();
-        let mut state = self.lock();
         state.sessions.prune(mono);
         let session = state
             .sessions
@@ -60,17 +60,36 @@ impl AdminAuth {
     /// Moves the idle deadline to `now + Si`, never past the absolute
     /// deadline. The adapter calls this only for user actions (MGT-R16).
     pub fn touch(&self, admin: &mut AuthorizedAdmin) {
+        // A session that ended meanwhile stays ended.
+        let _ = self.accept(admin, || Some(()));
+    }
+
+    /// Runs `command` only while the session of `admin` is live, and extends
+    /// the idle deadline when `command` accepts (returns `Some`). A logout or
+    /// an expiry is ordered either before the command, which then does not run,
+    /// or after its acceptance.
+    ///
+    /// `command` runs under the state lock: it must not call back into
+    /// `AdminAuth`.
+    pub fn accept<T>(
+        &self,
+        admin: &mut AuthorizedAdmin,
+        command: impl FnOnce() -> Option<T>,
+    ) -> Result<Option<T>, AuthError> {
+        let mut state = self.lock();
         let mono = self.clock.monotonic();
         let wall = self.clock.wall();
-        let mut state = self.lock();
-        let Some(session) = state.sessions.get_mut(&admin.token) else {
-            return;
-        };
-        if !session.is_live(mono) {
-            return;
+        let session = state
+            .sessions
+            .get_mut(&admin.token)
+            .filter(|session| session.is_live(mono))
+            .ok_or(AuthError::Unauthenticated)?;
+        let accepted = command();
+        if accepted.is_some() {
+            session.extend_idle(mono, wall, self.session_policy);
+            admin.session = super::session_view(session, wall);
         }
-        session.extend_idle(mono, wall, self.session_policy);
-        admin.session = super::session_view(session, wall);
+        Ok(accepted)
     }
 
     /// Ends the session of `admin`. Relay sessions are not touched (MGT-020).
@@ -83,8 +102,8 @@ impl AdminSessionSource for AdminAuth {
     /// A session past its deadline is not counted even before a request
     /// prunes it.
     fn live_sessions(&self) -> usize {
-        let now = self.clock.monotonic();
-        self.lock().sessions.live_count(now)
+        let state = self.lock();
+        state.sessions.live_count(self.clock.monotonic())
     }
 }
 
@@ -155,6 +174,32 @@ mod tests {
             h.auth.authorize(Some(login.token.as_str())).err(),
             Some(AuthError::Unauthenticated)
         );
+    }
+
+    /// spec: management.md:MGT-025 partial
+    #[test]
+    fn an_older_touch_does_not_move_the_idle_deadline_back() {
+        let h = test_support::harness();
+        let login = login(&h);
+        let admin = || {
+            h.auth
+                .authorize(Some(login.token.as_str()))
+                .unwrap_or_else(|error| panic!("{error:?}"))
+        };
+        let mut older = admin();
+        let mut newer = admin();
+        h.clock.set(test_support::secs(100));
+        let (auth, clock) = (h.auth.clone(), h.clock.clone());
+        test_support::overlap(
+            &h,
+            || h.auth.touch(&mut older),
+            move || {
+                clock.set(test_support::secs(200));
+                auth.touch(&mut newer);
+            },
+        );
+        h.clock.set(test_support::secs(400));
+        assert!(h.auth.authorize(Some(login.token.as_str())).is_ok());
     }
 
     /// spec: management.md:MGT-020 partial

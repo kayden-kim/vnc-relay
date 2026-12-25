@@ -8,6 +8,7 @@ use axum::http::{Method, StatusCode};
 use axum::response::Response;
 use serde_json::{Map, Value, json};
 use vnc_relay_application::management::session::AuthorizedAdmin;
+use vnc_relay_application::metrics::MetricsService;
 use vnc_relay_application::metrics::history::{HISTORY_KEYS, HistoryView, Point, Window};
 use vnc_relay_application::metrics::snapshot::{
     MetricFamily, MetricKind, MetricPoint, MetricsSnapshot, Number, PointValue,
@@ -35,11 +36,9 @@ pub(super) async fn answer(
     if parts.method != Method::GET {
         return super::method_not_allowed("GET", "이 경로는 GET 요청만 받는다.");
     }
-    match session_api::poll_flag(&parts.headers) {
-        None => return super::json_error(StatusCode::BAD_REQUEST, "invalid_request", POLL_MESSAGE),
-        Some(false) => shared.auth.touch(admin),
-        Some(true) => {}
-    }
+    let Some(poll) = session_api::poll_flag(&parts.headers) else {
+        return super::json_error(StatusCode::BAD_REQUEST, "invalid_request", POLL_MESSAGE);
+    };
     if !session_api::media_type_allows(body, &parts.headers).await {
         return super::json_error(
             StatusCode::UNSUPPORTED_MEDIA_TYPE,
@@ -53,9 +52,23 @@ pub(super) async fn answer(
             return super::json_error(StatusCode::BAD_REQUEST, "invalid_request", message);
         }
     };
-    let snapshot = shared.metrics.snapshot();
-    let history = shared.metrics.history_after(window, after);
+    // Only an accepted user action extends the idle deadline (§1.4.2).
+    if !poll {
+        shared.auth.touch(admin);
+    }
+    let (snapshot, history) = observe(&shared.metrics, window, after);
     super::json_response(StatusCode::OK, &metrics_json(&snapshot, window, &history))
+}
+
+/// The history is copied before the snapshot takes `as_of`, so no point of the
+/// response is later than it.
+fn observe(
+    metrics: &MetricsService,
+    window: Window,
+    after: Option<u64>,
+) -> (MetricsSnapshot, HistoryView) {
+    let history = metrics.history_after(window, after);
+    (metrics.snapshot(), history)
 }
 
 /// `history_window` and `history_after` of management-api-v1 §1.16, each at
@@ -69,9 +82,7 @@ fn history_query(query: Option<&str>) -> Result<(Window, Option<u64>), &'static 
         if pair.is_empty() {
             continue;
         }
-        let (raw_key, raw_value) = pair.split_once('=').unwrap_or((pair, ""));
-        let key = logs_api::percent_decode(raw_key).ok_or(ENCODING_MESSAGE)?;
-        let value = logs_api::percent_decode(raw_value).ok_or(ENCODING_MESSAGE)?;
+        let (key, value) = logs_api::decode_pair(pair).ok_or(ENCODING_MESSAGE)?;
         match key.as_str() {
             "history_window" => {
                 if window.is_some() {
@@ -210,6 +221,63 @@ mod tests {
 
     /// Wall time the test sets; monotonic time stays at zero.
     struct FakeClock(Mutex<SystemTime>);
+
+    /// Every wall-clock read is one second after the one before it, and the
+    /// armed hook runs after the next read.
+    struct SteppingClock {
+        wall: Mutex<SystemTime>,
+        after_read: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    }
+
+    impl Clock for SteppingClock {
+        fn monotonic(&self) -> Duration {
+            Duration::ZERO
+        }
+
+        fn wall(&self) -> SystemTime {
+            let now = {
+                let mut wall = self.wall.lock().expect("clock lock");
+                *wall += Duration::from_secs(1);
+                *wall
+            };
+            let hook = self.after_read.lock().expect("hook lock").take();
+            if let Some(hook) = hook {
+                hook();
+            }
+            now
+        }
+    }
+
+    /// A point sampled while the response is being made is not shown with an
+    /// earlier `as_of`.
+    /// spec: management.md:MGT-059 partial
+    #[test]
+    fn no_history_point_is_later_than_as_of() {
+        let clock = Arc::new(SteppingClock {
+            wall: Mutex::new(SystemTime::UNIX_EPOCH),
+            after_read: Mutex::new(None),
+        });
+        let service = Arc::new(crate::test_support::metrics_service_with_clock(
+            Arc::new(Metrics::new(&SystemClock::new())),
+            ProcessStats {
+                cpu: None,
+                memory_usage: None,
+                memory_virtual: None,
+                threads: None,
+                open: OpenCount::NotSupported,
+            },
+            Arc::clone(&clock) as Arc<dyn Clock>,
+        ));
+        let sampler = Arc::clone(&service);
+        *clock.after_read.lock().expect("hook lock") =
+            Some(Box::new(move || sampler.sample_history()));
+
+        let (snapshot, history) = observe(&service, Window::Hour, None);
+
+        for point in &history.points {
+            assert!(point.at <= snapshot.as_of, "{point:?}");
+        }
+    }
 
     impl Clock for FakeClock {
         fn monotonic(&self) -> Duration {

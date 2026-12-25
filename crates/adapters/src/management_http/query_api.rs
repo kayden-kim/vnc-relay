@@ -11,8 +11,8 @@ use axum::http::{Method, StatusCode};
 use axum::response::Response;
 use serde_json::json;
 use vnc_relay_application::management::query::{
-    ActiveSessionItemView, ClosedSessionsView, SessionDetailView, SessionListView,
-    SessionQueryError, SummaryView, WaitingListView,
+    ActiveSessionItemView, ClosedSessionsView, ManagementQueryService, SessionDetailView,
+    SessionListView, SessionQueryError, SummaryView, WaitingListView,
 };
 use vnc_relay_application::management::session::AuthorizedAdmin;
 
@@ -66,12 +66,18 @@ pub(super) async fn answer(
         return super::method_not_allowed("GET", "이 경로는 GET 요청만 받는다.");
     }
 
-    match session_api::poll_flag(&parts.headers) {
-        None => return super::json_error(StatusCode::BAD_REQUEST, "invalid_request", POLL_MESSAGE),
-        Some(false) => {
-            shared.auth.touch(admin);
-        }
-        Some(true) => {}
+    let Some(poll) = session_api::poll_flag(&parts.headers) else {
+        return super::json_error(StatusCode::BAD_REQUEST, "invalid_request", POLL_MESSAGE);
+    };
+
+    // management-api-v1 §1.3 judges the session ID before the body.
+    let detail_id = path.strip_prefix(SESSIONS_PREFIX);
+    if detail_id.is_some_and(|id| !ManagementQueryService::is_valid_session_id(id)) {
+        return super::json_error(
+            StatusCode::BAD_REQUEST,
+            "invalid_request",
+            INVALID_SESSION_ID_MESSAGE,
+        );
     }
 
     if !session_api::media_type_allows(body, &parts.headers).await {
@@ -82,38 +88,31 @@ pub(super) async fn answer(
         );
     }
 
-    if path == SUMMARY_PATH {
-        return summary_response(&shared.query.summary());
-    }
-    if path == WAITING_PATH {
-        return waiting_response(&shared.query.waiting());
-    }
-    if path == SESSIONS_PATH {
-        return sessions_response(&shared.query.sessions());
-    }
-    if path == CLOSED_SESSIONS_PATH {
-        return closed_sessions_response(&shared.query.closed_sessions());
-    }
-    if let Some(rest) = path.strip_prefix(SESSIONS_PREFIX) {
-        if rest.contains('/') {
-            return super::not_found();
-        }
-        return match shared.query.session_detail(rest) {
-            Ok(detail) => session_detail_response(&detail),
-            Err(SessionQueryError::InvalidId) => super::json_error(
+    let response = match path {
+        SUMMARY_PATH => summary_response(&shared.query.summary()),
+        WAITING_PATH => waiting_response(&shared.query.waiting()),
+        SESSIONS_PATH => sessions_response(&shared.query.sessions()),
+        CLOSED_SESSIONS_PATH => closed_sessions_response(&shared.query.closed_sessions()),
+        _ => match detail_id.map(|id| shared.query.session_detail(id)) {
+            Some(Ok(detail)) => session_detail_response(&detail),
+            Some(Err(SessionQueryError::InvalidId)) => super::json_error(
                 StatusCode::BAD_REQUEST,
                 "invalid_request",
                 INVALID_SESSION_ID_MESSAGE,
             ),
-            Err(SessionQueryError::NotFound) => super::json_error(
+            Some(Err(SessionQueryError::NotFound)) => super::json_error(
                 StatusCode::NOT_FOUND,
                 "not_found",
                 NOT_FOUND_SESSION_MESSAGE,
             ),
-        };
+            None => super::not_found(),
+        },
+    };
+    // Only an accepted user action extends the idle deadline (§1.4.2).
+    if !poll && response.status().is_success() {
+        shared.auth.touch(admin);
     }
-
-    super::not_found()
+    response
 }
 
 fn summary_response(view: &SummaryView) -> Response {

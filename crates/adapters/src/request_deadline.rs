@@ -12,9 +12,6 @@ use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::time::{self, Instant, Sleep};
 
-/// The bytes `\r\n\r\n` as a big-endian word. It ends an HTTP/1.1 request head.
-const HEAD_END: u32 = u32::from_be_bytes(*b"\r\n\r\n");
-
 /// Adds the U deadline captured by admission, without rereading runtime settings.
 pub(crate) struct DeadlineListener<L> {
     inner: L,
@@ -62,10 +59,13 @@ pub(crate) struct Deadlined<IO> {
     io: IO,
     limit: Duration,
     timer: Pin<Box<Sleep>>,
-    /// True once `\r\n\r\n` has been read.
+    /// True once the empty line after the request line and headers was read.
     head_done: bool,
-    /// The last four bytes read while the head is still open.
-    window: u32,
+    /// Whether a line with content was read. Empty lines before the request
+    /// line do not end a head (RFC 9112 §2.2).
+    head_started: bool,
+    /// Whether the line being read has content.
+    line_has_content: bool,
     idle: IdleTimerHandle,
 }
 
@@ -81,7 +81,8 @@ impl<IO> Deadlined<IO> {
             limit,
             timer: Box::pin(time::sleep_until(at + limit)),
             head_done: false,
-            window: 0,
+            head_started: false,
+            line_has_content: false,
             idle: IdleTimerHandle(Arc::new(AtomicBool::new(false))),
         }
     }
@@ -101,17 +102,27 @@ impl<IO> Deadlined<IO> {
     }
 
     /// Scans bytes that the client sent. Only the first request head matters.
+    /// Lines end where the HTTP parser of the server ends them: at LF, with or
+    /// without a CR before it.
     fn note_read(&mut self, bytes: &[u8]) {
         if self.head_done {
             self.restart();
             return;
         }
         for &byte in bytes {
-            self.window = (self.window << 8) | u32::from(byte);
-            if self.window == HEAD_END {
-                self.head_done = true;
-                self.restart();
-                return;
+            match byte {
+                b'\r' => {}
+                b'\n' if self.line_has_content => {
+                    self.head_started = true;
+                    self.line_has_content = false;
+                }
+                b'\n' if self.head_started => {
+                    self.head_done = true;
+                    self.restart();
+                    return;
+                }
+                b'\n' => {}
+                _ => self.line_has_content = true,
             }
         }
     }
@@ -235,6 +246,35 @@ mod tests {
         assert!(!waiting.expired(&mut cx));
         time::advance(Duration::from_millis(1)).await;
         assert!(waiting.expired(&mut cx));
+    }
+
+    /// spec: operations.md:OPS-006 partial
+    #[tokio::test(start_paused = true)]
+    async fn only_a_whole_request_head_ends_the_absolute_u() {
+        let limit = Duration::from_secs(1);
+        let almost = limit - Duration::from_millis(1);
+        for (chunks, complete) in [
+            (vec![b"\r\n\r\n".as_slice()], false),
+            (vec![b"\n\n\n"], false),
+            (vec![b"\r\n\r\nGET / HTTP/1.1\r\n"], false),
+            (vec![b"\r\nGET / HTTP/1.1\r\nHost: a\r\n\r\n"], true),
+            (
+                vec![b"GET / HTTP/1.1\r\n", b"Host: a\r", b"\n\r", b"\n"],
+                true,
+            ),
+            // The HTTP parser also accepts bare LF line ends.
+            (vec![b"GET / HTTP/1.1\nHost: a\n\n"], true),
+        ] {
+            let mut io = Deadlined::new(tokio::io::sink(), limit);
+            time::advance(almost).await;
+            for chunk in &chunks {
+                io.note_read(chunk);
+            }
+            let mut cx = Context::from_waker(Waker::noop());
+            assert!(!io.expired(&mut cx));
+            time::advance(almost).await;
+            assert_eq!(io.expired(&mut cx), !complete, "{chunks:?}");
+        }
     }
 
     #[tokio::test(start_paused = true)]

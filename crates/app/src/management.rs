@@ -2,8 +2,10 @@
 //!
 //! `AdminAuth` keeps the admin sessions and the login limit in memory.
 //! The adapter calls it for `POST /api/v1/session` and for every other
-//! `/api/v1/` request. The state lock covers only table and limiter
-//! access. The password check and the event writes run outside the lock.
+//! `/api/v1/` request. The state lock covers table and limiter access, the
+//! clock reads that decide it, and the synchronous acceptance of a command
+//! (`AdminAuth::accept`). The password check and the login events run outside
+//! the lock.
 
 pub mod config;
 pub mod login;
@@ -204,6 +206,7 @@ mod test_support {
     pub struct FakeClock {
         now: Mutex<Duration>,
         wall: Mutex<SystemTime>,
+        on_wall: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     }
 
     impl Default for FakeClock {
@@ -211,6 +214,7 @@ mod test_support {
             Self {
                 now: Mutex::new(Duration::ZERO),
                 wall: Mutex::new(base_wall()),
+                on_wall: Mutex::new(None),
             }
         }
     }
@@ -224,6 +228,12 @@ mod test_support {
         pub fn set_wall(&self, wall: SystemTime) {
             *self.wall.lock().unwrap_or_else(PoisonError::into_inner) = wall;
         }
+
+        /// Runs `hook` once, during the next wall-clock read and after the
+        /// value of that read is taken.
+        pub fn on_next_wall(&self, hook: impl FnOnce() + Send + 'static) {
+            *self.on_wall.lock().unwrap_or_else(PoisonError::into_inner) = Some(Box::new(hook));
+        }
     }
 
     impl Clock for FakeClock {
@@ -232,8 +242,46 @@ mod test_support {
         }
 
         fn wall(&self) -> SystemTime {
-            *self.wall.lock().unwrap_or_else(PoisonError::into_inner)
+            let wall = *self.wall.lock().unwrap_or_else(PoisonError::into_inner);
+            let hook = self
+                .on_wall
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .take();
+            if let Some(hook) = hook {
+                hook();
+            }
+            wall
         }
+    }
+
+    /// Runs `first`, and `second` between a clock read of `first` and the state
+    /// change that uses it. When the state lock does not let `second` in there,
+    /// it runs right after `first`, as a waiting thread would.
+    pub fn overlap<T>(
+        h: &Harness,
+        first: impl FnOnce() -> T,
+        second: impl FnOnce() + Send + 'static,
+    ) -> T {
+        let second = Arc::new(Mutex::new(Some(second)));
+        let run = |second: &Mutex<Option<_>>| {
+            let second: Option<_> = second.lock().unwrap_or_else(PoisonError::into_inner).take();
+            second
+        };
+        let auth = Arc::clone(&h.auth);
+        let during = Arc::clone(&second);
+        h.clock.on_next_wall(move || {
+            if auth.state.try_lock().is_ok()
+                && let Some(second) = during.lock().unwrap_or_else(PoisonError::into_inner).take()
+            {
+                second();
+            }
+        });
+        let result = first();
+        if let Some(second) = run(&second) {
+            second();
+        }
+        result
     }
 
     /// Maps a hash string to its password and counts the checks.
@@ -300,7 +348,7 @@ mod test_support {
     }
 
     pub struct Harness {
-        pub auth: AdminAuth,
+        pub auth: Arc<AdminAuth>,
         pub clock: Arc<FakeClock>,
         pub verifier: Arc<FakeVerifier>,
         pub events: Arc<FakeEvents>,
@@ -329,7 +377,7 @@ mod test_support {
         };
         let accounts = vec![account("alice", 'A'), account("bob", 'E')];
         let dummy = PasswordHash::parse(&hash_text('I')).unwrap_or_else(|error| panic!("{error}"));
-        let auth = AdminAuth::new(accounts, dummy, ports, session, limit);
+        let auth = Arc::new(AdminAuth::new(accounts, dummy, ports, session, limit));
         Harness {
             auth,
             clock,

@@ -68,9 +68,11 @@ impl AdminAuth {
             _ => None,
         };
 
+        // The decision time is read under the lock. The limiter then sees times
+        // in the order in which it changes.
+        let mut state = self.lock();
         let mono = self.clock.monotonic();
         let wall = self.clock.wall();
-        let mut state = self.lock();
         state.sessions.prune(mono);
         state.limiter.prune(mono);
 
@@ -295,6 +297,38 @@ mod tests {
                 .login("alice", PASSWORD, test_support::peer(1), None)
                 .is_ok()
         );
+    }
+
+    /// An attempt that is still between its password check and the limiter
+    /// does not move the lockout back in time.
+    /// spec: management.md:MGT-022 partial
+    #[test]
+    fn lockout_starts_at_the_latest_failure_when_attempts_overlap() {
+        let h = test_support::harness_with(
+            test_support::session_policy(),
+            Policy::new(1, 100, test_support::secs(60), test_support::secs(60)),
+        );
+        let fail = |auth: &super::AdminAuth| {
+            let refused = auth
+                .login("alice", "wrong-password-1", test_support::peer(1), None)
+                .err();
+            assert_eq!(refused, Some(AuthError::LoginFailed));
+        };
+        let (auth, clock) = (h.auth.clone(), h.clock.clone());
+        test_support::overlap(
+            &h,
+            || fail(&h.auth),
+            move || {
+                clock.set(test_support::secs(59));
+                fail(&auth);
+            },
+        );
+
+        let correct = || h.auth.login("alice", PASSWORD, test_support::peer(1), None);
+        h.clock.set(test_support::secs(60));
+        assert_eq!(correct().err(), Some(AuthError::LoginFailed));
+        h.clock.set(test_support::secs(119));
+        assert!(correct().is_ok());
     }
 
     // The source lock counts failures for all accounts. A limited source

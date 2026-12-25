@@ -2,7 +2,6 @@
 //! Only accept results are injected at the Listener port; payloads use OS TCP.
 
 use super::*;
-use std::net::SocketAddr;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Instant, SystemTime};
 
@@ -252,7 +251,7 @@ enabled = true
             tokio::spawn(async move { service.drive_shutdown(&runtime).await })
         };
         abort.push(driver.abort_handle());
-        lifecycle.mark_ready();
+        assert!(lifecycle.mark_ready());
         log.record(&Event::ServerReady {
             listeners: vec![
                 ("status", status_addr),
@@ -277,6 +276,7 @@ enabled = true
                 .await;
                 let exit = begin_process_shutdown(
                     first,
+                    &failed,
                     &lifecycle,
                     &service,
                     &runtime,
@@ -520,7 +520,7 @@ async fn listener_failures_retry_then_drive_fatal_grace_cleanup_and_preserve_req
         .detail()
     );
     running.lifecycle.begin_shutdown();
-    running.lifecycle.mark_ready();
+    assert!(!running.lifecycle.mark_ready());
     assert_eq!(running.lifecycle.readiness(), Readiness::ListenerFailed);
     let forced_at = Instant::now();
     running
@@ -604,4 +604,29 @@ async fn listener_failures_retry_then_drive_fatal_grace_cleanup_and_preserve_req
     let request = wait_for_shutdown(async { ShutdownRequest::Requested }, &mut failed).await;
     assert!(matches!(request, ShutdownRequest::Requested));
     drop(sender);
+}
+
+/// spec: operations.md:OPS-046 partial
+#[tokio::test]
+async fn a_request_handled_after_a_listener_failed_keeps_the_fatal_cause() {
+    let running = Running::start().await;
+    let lifecycle = LifecycleService::new();
+    lifecycle.listener_failed();
+    let (_sender, failed) = watch::channel(Some(ListenerError {
+        listener: "status",
+        os_error: fatal_code(),
+    }));
+    let exit = begin_process_shutdown(
+        ShutdownRequest::Requested,
+        &failed,
+        &lifecycle,
+        &running.service,
+        &running.runtime,
+        Duration::from_secs(2),
+    );
+    assert_eq!(exit, EXIT_RUNTIME);
+    assert_eq!(
+        running.events.event("shutdown_started").await["trigger"],
+        "fatal_error"
+    );
 }

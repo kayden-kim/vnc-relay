@@ -152,9 +152,16 @@ impl IpLookup {
             .and_then(|db| db.as_name(ip))
     }
 
-    pub(crate) fn set(&self, key: IpDbKey, db: Arc<dyn IpDbLookupGateway>) {
+    /// Replaces several slots at once, so a lookup never pairs the new
+    /// country of a file with its previous ASN.
+    pub(crate) fn set_all(&self, swaps: Vec<(IpDbKey, Arc<dyn IpDbLookupGateway>)>) {
+        if swaps.is_empty() {
+            return;
+        }
         let mut slots = self.slots.write().unwrap_or_else(PoisonError::into_inner);
-        slots[key.index()] = Some(db);
+        for (key, db) in swaps {
+            slots[key.index()] = Some(db);
+        }
     }
 }
 
@@ -259,17 +266,19 @@ impl IpInfoService {
     }
 
     /// The first read of every configured key (config-v4 §1.12 rule 1).
-    pub fn load_startup(&self) {
-        self.read_keys(|_| true, Phase::Startup);
+    /// Returns what each path held when it was read.
+    pub fn load_startup(&self) -> Vec<(PathBuf, Fingerprint)> {
+        self.read_keys(|_| true, Phase::Startup)
     }
 
     /// Reads again the keys whose file content changed (rule 2, 3). The
-    /// watcher passes the paths whose content hash differs.
-    pub fn refresh(&self, changed: &[PathBuf]) {
+    /// watcher passes the paths whose content hash differs, and keeps the
+    /// returned fingerprints: the content these outcomes belong to.
+    pub fn refresh(&self, changed: &[PathBuf]) -> Vec<(PathBuf, Fingerprint)> {
         self.read_keys(
             |path| changed.iter().any(|item| item == path),
             Phase::Reload,
-        );
+        )
     }
 
     /// Both keys' status, country first.
@@ -295,7 +304,11 @@ impl IpInfoService {
 
     /// Reads each wanted path once, outside the state lock, then settles
     /// every key that uses it. Events are written after the lock is let go.
-    fn read_keys(&self, wanted: impl Fn(&Path) -> bool, phase: Phase) {
+    fn read_keys(
+        &self,
+        wanted: impl Fn(&Path) -> bool,
+        phase: Phase,
+    ) -> Vec<(PathBuf, Fingerprint)> {
         let mut reads: Vec<(&Path, IpDbRead)> = Vec::new();
         for path in self.paths.iter().flatten() {
             if wanted(path) && !reads.iter().any(|(read, _)| *read == path.as_path()) {
@@ -303,11 +316,12 @@ impl IpInfoService {
             }
         }
         if reads.is_empty() {
-            return;
+            return Vec::new();
         }
         let mut events = Vec::new();
         {
             let mut states = lock(&self.states);
+            let mut swaps = Vec::new();
             for key in IpDbKey::ALL {
                 let Some(path) = &self.paths[key.index()] else {
                     continue;
@@ -315,14 +329,21 @@ impl IpInfoService {
                 let Some((_, read)) = reads.iter().find(|(read, _)| *read == path.as_path()) else {
                     continue;
                 };
-                if let Some(event) = self.settle(&mut states[key.index()], key, read, phase) {
+                if let Some(event) =
+                    self.settle(&mut states[key.index()], key, read, phase, &mut swaps)
+                {
                     events.push(event);
                 }
             }
+            self.lookup.set_all(swaps);
         }
         for event in &events {
             self.log.record(event);
         }
+        reads
+            .into_iter()
+            .map(|(path, read)| (path.to_path_buf(), read.fingerprint))
+            .collect()
     }
 
     /// The outcome of one read for one key (source-stats.md §4.4 step 3).
@@ -332,6 +353,7 @@ impl IpInfoService {
         key: IpDbKey,
         read: &IpDbRead,
         phase: Phase,
+        swaps: &mut Vec<(IpDbKey, Arc<dyn IpDbLookupGateway>)>,
     ) -> Option<Event> {
         let error = match &read.result {
             Ok(db) if db.supports(key) => {
@@ -342,7 +364,7 @@ impl IpInfoService {
                 if unchanged && state.failure.is_none() {
                     return None;
                 }
-                self.lookup.set(key, Arc::clone(db));
+                swaps.push((key, Arc::clone(db)));
                 let metadata = db.metadata().clone();
                 let event = Event::IpDbLoaded {
                     key,

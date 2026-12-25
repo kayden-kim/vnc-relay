@@ -161,17 +161,25 @@ impl ManagementQueryService {
     }
 
     /// Captures a single snapshot of relay runtime state under one brief lock.
-    fn capture_snapshot(&self) -> (RelaySnapshot, SystemTime, Duration) {
+    /// Returns the snapshot with the wall-clock time at which it was taken.
+    /// The clocks are read after the capture, so the time that has passed since
+    /// `observed_at` is taken off the wall-clock reading. The monotonic clock
+    /// is read first: the result is then never earlier than the capture.
+    fn capture_snapshot(&self) -> (RelaySnapshot, SystemTime) {
         let snapshot = self.relay_source.snapshot(self.clock.as_ref());
-        let as_of = self.clock.wall();
-        let now_mono = self.clock.monotonic();
-        (snapshot, as_of, now_mono)
+        let since = self.clock.monotonic().saturating_sub(snapshot.observed_at);
+        let wall = self.clock.wall();
+        let as_of = wall.checked_sub(since).unwrap_or(wall);
+        (snapshot, as_of)
     }
 
     /// `GET /api/v1/summary`
     pub fn summary(&self) -> SummaryView {
-        let (snapshot, as_of, now_mono) = self.capture_snapshot();
-        let uptime_ms = now_mono.saturating_sub(self.start_mono).as_millis() as u64;
+        let (snapshot, as_of) = self.capture_snapshot();
+        let uptime_ms = snapshot
+            .observed_at
+            .saturating_sub(self.start_mono)
+            .as_millis() as u64;
         let mut limits = (0, 0);
         self.settings.with_current(&mut |settings| {
             limits = (
@@ -212,7 +220,7 @@ impl ManagementQueryService {
 
     /// `GET /api/v1/waiting`
     pub fn waiting(&self) -> WaitingListView {
-        let (snapshot, as_of, _now_mono) = self.capture_snapshot();
+        let (snapshot, as_of) = self.capture_snapshot();
         let items = snapshot
             .waiting
             .into_iter()
@@ -232,7 +240,7 @@ impl ManagementQueryService {
 
     /// `GET /api/v1/sessions`
     pub fn sessions(&self) -> SessionListView {
-        let (snapshot, as_of, _now_mono) = self.capture_snapshot();
+        let (snapshot, as_of) = self.capture_snapshot();
         let items = snapshot
             .active
             .into_iter()
@@ -248,7 +256,7 @@ impl ManagementQueryService {
             return Err(SessionQueryError::InvalidId);
         }
 
-        let (snapshot, as_of, _now_mono) = self.capture_snapshot();
+        let (snapshot, as_of) = self.capture_snapshot();
         let session = snapshot
             .active
             .into_iter()
@@ -261,7 +269,7 @@ impl ManagementQueryService {
 
     /// `GET /api/v1/closed-sessions`
     pub fn closed_sessions(&self) -> ClosedSessionsView {
-        let (snapshot, as_of, _now_mono) = self.capture_snapshot();
+        let (snapshot, as_of) = self.capture_snapshot();
         let items = snapshot
             .recent_closed
             .into_iter()
@@ -487,13 +495,52 @@ mod tests {
         assert_eq!(service.summary().usage.relay_connections.limit, 3);
     }
 
+    /// Time passes between the capture and the answer. The answer still carries
+    /// the time of the capture.
+    /// spec: management.md:MGT-016 partial
+    #[test]
+    fn as_of_and_uptime_are_those_of_the_captured_snapshot() {
+        /// Captures at the current time, then lets five seconds pass.
+        struct SlowSource(Arc<FakeClock>);
+        impl RelayStateSource for SlowSource {
+            fn snapshot(&self, clock: &dyn Clock) -> RelaySnapshot {
+                let mut snapshot = sample_snapshot();
+                snapshot.observed_at = clock.monotonic();
+                self.0.mono.fetch_add(5_000, Ordering::Release);
+                self.0.wall_offset_sec.fetch_add(5, Ordering::Release);
+                snapshot
+            }
+
+            fn counts(&self) -> Counts {
+                Counts::of(&sample_snapshot())
+            }
+        }
+
+        let clock = Arc::new(FakeClock::new());
+        let service = ManagementQueryService::new(
+            Arc::new(SlowSource(Arc::clone(&clock))),
+            ConnectionBudget::new(),
+            ConnectionBudget::new(),
+            Arc::clone(&clock) as Arc<dyn Clock>,
+            FakeRuntimeSettingsSource::new(),
+        );
+
+        assert_eq!(service.waiting().as_of, clock.base_wall);
+        let summary = service.summary();
+        assert_eq!(summary.as_of, clock.base_wall + Duration::from_secs(5));
+        assert_eq!(summary.server.uptime_ms, 5_000);
+    }
+
     /// spec: management.md:MGT-007 partial
     #[test]
     fn elapsed_and_uptime_never_negative_on_backward_wall_clock_step() {
         let clock = Arc::new(FakeClock::new());
         let relay_budget = ConnectionBudget::new();
         let admin_budget = ConnectionBudget::new();
-        let relay_source = Arc::new(StubRelayStateSource::new(sample_snapshot()));
+        // Captured 5,000 ms after the service starts.
+        let mut snapshot = sample_snapshot();
+        snapshot.observed_at = Duration::from_millis(15_000);
+        let relay_source = Arc::new(StubRelayStateSource::new(snapshot));
 
         let service = ManagementQueryService::new(
             relay_source,

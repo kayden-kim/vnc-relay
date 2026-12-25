@@ -207,7 +207,16 @@ pub(crate) fn check(
         return Err(Refusal::Invalid);
     };
     // Syntax comes first, so a malformed line is refused before its path is judged.
-    if has_control(request_line) {
+    let mut parts = request_line.split(' ');
+    let (Some(method), Some(target), Some(version), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return Err(Refusal::Invalid);
+    };
+    let Some(version) = http_version(version) else {
+        return Err(Refusal::Invalid);
+    };
+    if !is_token(method) || target.is_empty() || target.contains('\t') || has_control(target) {
         return Err(Refusal::Invalid);
     }
     let mut headers: Vec<(String, &str)> = Vec::new();
@@ -224,12 +233,6 @@ pub(crate) fn check(
         headers.push((name.to_ascii_lowercase(), value.trim_matches([' ', '\t'])));
     }
 
-    let mut parts = request_line.split(' ');
-    let (Some(method), Some(target), Some(version), None) =
-        (parts.next(), parts.next(), parts.next(), parts.next())
-    else {
-        return Err(Refusal::Invalid);
-    };
     let path = target.split_once('?').map_or(target, |(path, _)| path);
     let (role, settings) = match path {
         VIEWER_PATH if listener.viewer.enabled => (Role::Viewer, &listener.viewer),
@@ -240,7 +243,7 @@ pub(crate) fn check(
     if method != "GET" {
         return Err(Refusal::MethodNotAllowed);
     }
-    if !is_http_1_1_or_later(version) {
+    if version < (1, 1) {
         return Err(Refusal::Invalid);
     }
 
@@ -343,15 +346,20 @@ fn has_token(value: &str, token: &str) -> bool {
         .any(|item| item.trim().eq_ignore_ascii_case(token))
 }
 
-/// Whether an HTTP version is 1.1 or later.
-fn is_http_1_1_or_later(version: &str) -> bool {
-    let Some(numbers) = version.strip_prefix("HTTP/") else {
-        return false;
-    };
-    let (major, minor) = numbers.split_once('.').unwrap_or((numbers, "0"));
-    match (major.parse::<u32>(), minor.parse::<u32>()) {
-        (Ok(major), Ok(minor)) => (major, minor) >= (1, 1),
-        _ => false,
+/// The major and minor digit of `HTTP/<digit>.<digit>` (RFC 9112 §2.3).
+fn http_version(text: &str) -> Option<(u8, u8)> {
+    match text.as_bytes() {
+        [
+            b'H',
+            b'T',
+            b'T',
+            b'P',
+            b'/',
+            major @ b'0'..=b'9',
+            b'.',
+            minor @ b'0'..=b'9',
+        ] => Some((major - b'0', minor - b'0')),
+        _ => None,
     }
 }
 
@@ -501,6 +509,36 @@ mod tests {
     fn malformed_request_line_is_invalid() {
         let head = head(&["GET /relay/viewer", "Host: relay.example"]);
         assert_eq!(check(&head, &[]), Err(Refusal::Invalid));
+    }
+
+    /// spec: websocket.md:WS-012 partial
+    #[test]
+    fn request_line_syntax_is_refused_before_path_method_and_version() {
+        for line in [
+            "GET /relay/viewer HTTP/+1.1",
+            "GET /relay/viewer HTTP/1.+1",
+            "GET /relay/viewer HTTP/2",
+            "GET /relay/viewer HTTP/11.1",
+            "GET /relay/viewer HTTP/x.1",
+            "GET /relay/viewer HTTP/2.x",
+            "GET /relay/viewer http/1.1",
+            "GE\tT /relay/viewer HTTP/1.1",
+            "GE\tT /other HTTP/1.1",
+            "GE(T /other HTTP/1.1",
+            "GET /oth\ter HTTP/1.1",
+            "GET /other HTTP/x",
+            "GET  HTTP/1.1",
+        ] {
+            let head = request(Some(("GET ", line)), &[]);
+            assert_eq!(check(&head, &[]), Err(Refusal::Invalid), "{line:?}");
+        }
+        for (line, refusal) in [
+            ("BREW /other HTTP/1.0", Refusal::NotFound),
+            ("BREW /relay/viewer HTTP/1.0", Refusal::MethodNotAllowed),
+        ] {
+            let head = request(Some(("GET ", line)), &[]);
+            assert_eq!(check(&head, &[]), Err(refusal), "{line:?}");
+        }
     }
 
     #[test]
