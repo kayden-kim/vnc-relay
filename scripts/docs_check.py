@@ -13,7 +13,7 @@ from functools import cache
 from html.parser import HTMLParser
 from pathlib import Path
 from unicodedata import category
-from urllib.parse import unquote
+from urllib.parse import unquote, urlsplit
 
 from markdown_it import MarkdownIt
 from markdown_it.tree import SyntaxTreeNode
@@ -166,7 +166,83 @@ def rows(path, *, text=None):
                 yield Row(path, row.map[0] + 1, dict(zip(keys, cells)), table.map[0] + 1)
 
 
+def design_modes(root, design, *, text=None, tables=None):
+    """Resolve comparison by spec folder, independently of the tool that authored the design."""
+    specs = root / "docs/specs"
+    modes = {}
+    products = set()
+    if tables is None:
+        tables = rows(design, text=text) if text is not None or design.is_file() else ()
+    for row in tables:
+        if row.text("항목") == "원본 대조":
+            folder, mode = specs, row.text("값")
+        elif "원본 대조" in row.cells or {"제품", "스펙 경로", "시안 방식"} <= row.cells.keys():
+            product = row.text("제품")
+            if any(row.text(key) in ("", "없음", "-") or "{{" in row.text(key)
+                   for key in ("제품", "스펙 경로", "시안 방식")):
+                raise ValueError(f"DESIGN.md:{row.line}: 제품·스펙 경로·시안 방식을 지정하세요.")
+            if product in products:
+                raise ValueError(f"DESIGN.md:{row.line}: 중복 제품: {product}")
+            products.add(product)
+            path = row.text("스펙 경로").removesuffix("/")
+            if re.search(r'[\\:*?<>|"#]', path) or any(
+                    part in ("", ".", "..") for part in path.split("/")) or path.endswith(".md"):
+                raise ValueError(f"DESIGN.md:{row.line}: docs/specs 기준 하위 폴더가 필요합니다: {path}")
+            folder, mode = specs / path, row.text("원본 대조")
+            if any(other != specs and (folder.is_relative_to(other) or other.is_relative_to(folder))
+                   for other in modes):
+                raise ValueError(f"DESIGN.md:{row.line}: 제품별 스펙 경로가 겹칩니다: {path}")
+            if row.text("시각 카탈로그") != "기본" and len(row.urls("시각 카탈로그")) != 1:
+                raise ValueError(f"DESIGN.md:{row.line}: 시각 카탈로그에 기본 또는 링크 하나가 필요합니다.")
+        else:
+            continue
+        if folder in modes or mode not in ("직접", "HTML"):
+            raise ValueError("DESIGN.md의 '원본 대조'에 직접 또는 HTML 중 하나만 지정하세요.")
+        modes[folder] = mode == "직접"
+    modes.setdefault(specs, False)
+    return modes
+
+
+def direct_spec(modes, spec):
+    return next((modes[folder] for folder in spec.parents if folder in modes), False)
+
+
+def design_url(root, source, url):
+    """Normalize design references without fetching private documents."""
+    if EXTERNAL.match(url):
+        try:
+            link = urlsplit(url)
+            if link.scheme == "https" and link.hostname and not link.username and not link.password:
+                return url
+        except ValueError:
+            return None
+        return None
+    link = urlsplit(url)
+    if not link.path:
+        return None
+    target = local_target(root, source, url)
+    if target:
+        path, fragment = target
+        if path.is_relative_to(root) and path.is_file():
+            query = "?" + link.query if link.query else ""
+            return path.as_uri() + query + ("#" + fragment if fragment else "")
+    return None
+
+
+def design_source(root, row, key):
+    urls = row.urls(key)
+    return design_url(root, row.source, urls[0]) if len(urls) == 1 else None
+
+
 def index_entries(root, index, error):
+    modes = {}
+    if index == root / "docs/design/README.md":
+        design = index.with_name("DESIGN.md")
+        try:
+            modes = design_modes(root, design)
+        except ValueError as exc:
+            error(design, 1, str(exc))
+            return
     for row in rows(index):
         key = next(iter(row.cells))
         if key not in INDEX_HEADERS:
@@ -174,6 +250,11 @@ def index_entries(root, index, error):
         if not row.urls(key) and row.text(key).startswith("{{"):
             continue
         target = row.link(root, key)
+        spec = row.link(root, "대상 화면 스펙") if modes and key == "문서" else None
+        if spec and direct_spec(modes, spec) and target != index.with_name("DESIGN.md"):
+            if not design_source(root, row, key):
+                error(index, row.line, "직접 대조할 디자인 원본 링크 하나가 필요합니다.")
+            continue  # The source is not a project document. design-check validates its scope.
         if target is None:
             error(index, row.line, "문서 목록의 첫 칸에 로컬 문서 링크 하나가 필요합니다.")
         else:

@@ -230,6 +230,26 @@ uv run --script .agents/skills/check.py
 
 각 스킬의 대상 표와 한계를 먼저 확인한다. 모델은 다음 입력·시간·재시도·비동기 완료에 따라 판단이 달라지는 상태를 다룬다. 독립 시나리오의 조합, 외부 라이브러리 내부와 모든 입력 크기를 보장하지 않는다. 통과해도 제품 시험을 대신하지 않는다. 변경된 파일과 새 상태 소유자를 직접 대조한 뒤에만 동기화 커밋을 옮긴다.
 
+### 형식 검증 커버리지
+
+저장소 루트에서 `just formal-coverage`를 실행한다. [규칙 목록](../../formal-coverage.json)만 읽고 `.work/reports/formal-coverage/summary.json`에 규칙과 경계조건의 대응률을 따로 쓴다. 이 명령은 TLC를 실행하지 않고 이전 결과도 읽지 않는다. 결과를 지정하지 않으면 연결된 검사는 `not_run`이다. [시나리오 테스트](../conventions/testing.md#7-테스트와-스펙-시나리오-연결)나 [라인 커버리지](measure-coverage.md)와는 별개다.
+
+**목록 관리.** `revision`은 코드와 검증 설정을 대조한 범위의 식별자다. 커밋 전에는 기준 커밋과 변경분을 구분해 새 값을 부여한다. 각 `rules` 항목에 고정 `id`, `basis`(스펙 경로와 시나리오), `source`(파일과 판단 위치), `description`(조건과 결과)을 적는다. `boundaries`는 규칙 안에서 고유한 `id`와 `description`을 쓴다. 기존 ID는 순서가 바뀌어도 다시 매기지 않는다. 목록 밖의 시나리오는 분모에 없으므로 전체 제품에 대한 비율로 해석하지 않는다.
+
+- [대응 판정](../AGENTS.md#형식-검증-커버리지)에 따라 규칙·경계조건별로 `coverage`를 `direct`, `partial`, `none`, `unclassified` 중에서 고른다. 직접 이외에는 `note`에 이유를 적는다. 직접·부분에는 `checks`에 `영역/설정명/속성`을 넣는다. 예: `relay-stream/Arrival/WaitDeadlineOrder`. 설정명이 다르면 같은 속성이라도 별도 검사다. 기본 검사에서 제외한 `Full.cfg`는 현재 분모에 추가하지 않는다.
+- 담당 스킬과 모델을 고칠 때 [도입과 유지 절차](../how-to/AGENTS.md#형식-검증-도입과-유지)에 따라 목록도 갱신한다. `uv run --script scripts/formal_coverage.py --baseline <이전-목록.json>`의 `comparison`에서 추가·삭제·변경된 ID와 필드를 대조한다. 속성이 규칙을 실제로 검사하는지는 사람이 검토한다.
+
+**실행 결과 연결.** 아래 명령을 각각 실행한다. 첫 명령이 반례로 끝나도 이번 결과 파일이 생성됐다면 두 번째 명령으로 실패한 규칙을 확인할 수 있다. 집계 성공이 검사 실패를 취소하지 않는다.
+
+```shell
+uv run --script .agents/skills/check.py --coverage-results
+uv run --script scripts/formal_coverage.py --results .work/reports/formal-coverage/results.json
+```
+
+첫 명령은 목록의 검사 ID를 실제 설정과 대조하고 이번 정상 모델의 `status`와 `evidence`(TLC 로그 경로)를 저장한다. 고장·소스 변형은 제외한다. 영역을 지정하면 그 영역만 저장하고 다른 영역은 집계 시 `missing_results`에 남는다. 같은 파일에 이전 결과를 합치지 않는다. 실행 뒤 모델·코드·목록이 바뀌었거나 동기화가 필요하면 결과를 재사용하지 않는다.
+
+속성 위반은 `failed`, 중단된 탐색에서 판정하지 못한 나머지 속성은 `not_run`이다. 규칙에 연결된 검사 중 실패가 하나라도 있으면 실패, 모두 `passed`여야 통과다. 연결 자체가 없으면 `unmapped`다. 두 번째 명령에 `--strict`를 붙이면 연결된 검사가 0건이거나 실패·미실행이 있을 때 종료 코드 1이다. 입력 오류·버전 불일치는 2다. 집계는 `just verify`에 포함되지 않는다.
+
 ### 3.3 변경 범위별 검증
 
 5. 바꾼 범위에 맞는 명령을 실행한다. 여러 범위에 걸치면 해당 행을 모두 실행한다.
@@ -243,6 +263,7 @@ uv run --script .agents/skills/check.py
    | `docs/help/`, 도움말 도구(`xtask/src/help_site.rs`·`help_site/`·`help_serve.rs`·`static_server.rs`), `.github/workflows/help.yml` | `cargo xtask help-site`, `cargo test --test help_site`. `just verify`를 실행하면 그 안에서 사이트를 빌드하고 시험하므로 따로 실행하지 않는다. 워크플로를 바꾸면 push 뒤 `help` 실행 결과를 확인한다([도움말 게시 how-to](publish-help.md)) | `help-site: 통과`, 시험 17개 통과, 워크플로 변경 시 `help` 결론 `success` |
    | 배포 묶음(`xtask/src/package.rs`), GitHub Actions 워크플로(`.github/workflows/`), 작업 공간 버전 | `cargo xtask package`, `cargo test --package xtask`. 워크플로를 바꾸면 push 뒤 `ci` 실행 결과를 확인한다([릴리스 how-to](release.md)) | 종료 코드 0, `package:`·`sha256:` 줄, `ci` 결론 `success` |
    | [서브시스템별 상태 전이](#상태-전이-검사)와 잠금 경계 | `uv run --script .agents/skills/check.py` 뒤에 해당 이름을 붙인다. Java 11 이상이 필요하다 | 종료 코드 0. 1은 검사 실패, 2는 모델과 코드의 대조가 필요하다는 뜻이다 |
+   | [형식 검증 규칙 목록과 집계 도구](#형식-검증-커버리지) | `just formal-coverage`. 도구를 바꾸면 `uv run --script scripts/test_formal_coverage.py`도 실행한다. | 종료 코드 0. 규칙·경계조건을 분리하며 이전 실행을 통과로 세지 않는다. |
    | 라인 커버리지 도구(`xtask/src/coverage.rs`), `scenarios` 시험 실행(`xtask/src/scenarios/test_run.rs`) | `cargo test --package xtask`, 이어 [라인 커버리지 측정 how-to](measure-coverage.md) 3절 3단계의 `cargo xtask coverage` | 종료 코드 0, `라인 커버리지:` 줄과 `coverage: 통과` |
    | 시험용 접속 ticket 도구(`xtask/src/ticket.rs`) | `cargo test --package xtask`. 실제 VNC Relay로 확인할 때는 [수동 운영 안내 3.10.1절](operate-relay.md#3101-시험용-키와-ticket으로-확인하기)을 따른다 | 종료 코드 0, 3.10.1절의 기대 결과 |
    | 문서 링크·목록, PRD 요구사항과 스펙 수용 테스트의 연결, 문서 검사 도구 | `just docs-check`([문서 검사](#331-문서-검사)) | 종료 코드 0, `오류 0개` |
@@ -274,7 +295,9 @@ Windows에서는 `just 1.59.0`, `uv 0.12.2`로 확인했다.
 | 색상·간격과 공통 스타일 | `just design-check`의 마지막 단계인 `just design-implementation`은 [설정](../../design-check.toml)의 대시보드·로그인 CSS와 도움말 책·사이트 루트 CSS를 읽는다. 색상 리터럴, `margin`·`padding`·`gap` 계열의 0이 아닌 길이·백분율, `!important`, 공통 클래스 규칙과 토큰 재정의가 새로 생기면 실패한다. 설정·대상 파일·기준 커밋을 읽지 못해도 실패한다. |
 | 토큰·생성 복사본 | `gate`의 `cargo xtask tokens --check`가 [토큰·글꼴·공통 원본과 생성물](../conventions/frontend.md#2-토큰-적용과-재사용)을 대조하고 두 제품의 CSS를 검사한다. 이 명령은 CI의 `check`에서도 실행한다. |
 | 공통 요소 | `gate`의 `cargo xtask scenarios`가 Chromium으로 [대시보드](verify-dashboard-frontend.md#33-브라우저-테스트와-보고서)와 [도움말](publish-help.md#33-브라우저-시험)을 연다. 필수 요소가 없거나 공통 클래스가 빠졌거나 해당 요소에 인라인 스타일이 있으면 실패한다. |
-| 화면 차이 | [대시보드](verify-dashboard-frontend.md#34-폭별-스크린샷과-시안-대조-수동)와 [도움말](publish-help.md#41-시안-대조)의 화면을 같은 OS·브라우저·글꼴·폭·언어·상태·데이터에서 수동 대조한다. 새 화면의 기준은 채택 시안, 기존 화면의 기준은 변경 전 구현이다. 변경 전 화면이 없으면 이전 버전에서 재현한다. 재현도 못 하면 대체 근거를 채택받기 전까지 판정을 보류한다. |
+| 화면 차이 | [대시보드](verify-dashboard-frontend.md#34-폭별-스크린샷과-시안-대조-수동)와 [도움말](publish-help.md#41-시안-대조)의 화면을 같은 OS·브라우저·글꼴·폭·언어·상태·데이터에서 수동 대조한다. 새 화면과 구성이 바뀐 부분은 채택 당시 시안과 대조한다. 기존 화면의 회귀 여부는 변경 전 구현과 비교한다. 변경 전 화면이 없으면 이전 버전에서 재현한다. 재현도 못 하면 대체 근거를 채택받기 전까지 판정을 보류한다. |
+
+[디자인 목록](../design/README.md)에서 스펙 경로·화면 ID·상태·영역이 맞는 `Accepted` 행을 찾는다. `시안 버전`의 HTML과 글꼴을 같은 커밋에서 꺼내 상대 경로를 유지한다. 예를 들어 빈 `.work/tmp/design-review/`에서 검토하려면 저장소 루트에서 `git archive 907ee84b6b86 docs/design/mockups web/dashboard/fonts | tar -x -C .work/tmp/design-review`를 실행한다. 검토 후 임시 파일을 지운다. 채택본을 읽을 수 없으면 최신 시안이나 구현으로 대신하지 않고 해당 대조만 보류한다.
 
 `only = "css"`는 기본 검사기에서 CSS만 쓴다는 뜻이다. 공통 스타일 원본과 생성 복사본은 기존 토큰 검사에서 확인한다. `css_base`는 검사 도입 전 커밋의 전체 해시다. 로컬 Git에 그 커밋이 있어야 한다. 같은 파일·선택자·선언이 기준에 있던 횟수만큼은 `기존 선언`으로 따로 센다. 값·범위를 바꾸거나 같은 선언을 더 복제하면 새 선언이다. 기준을 현재 작업본으로 덮거나 기존 선언을 승인 예외로 간주하지 않는다.
 

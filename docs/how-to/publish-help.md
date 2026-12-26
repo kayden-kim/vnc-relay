@@ -224,7 +224,7 @@ cargo test --test help_site
 | HELP 시나리오 | 3.3절 기대 결과 | `cargo test --test help_site`, `cargo xtask scenarios` | `.work/reports/scenario-report.md`, CI |
 | 화면 캡처 | 3.4절 2·3단계 기대 결과 | 3.4절. 열두 장을 모두 연다 | 작업 보고 |
 | 게시 | 3.5절 3·4단계 기대 결과 | `gh run list`, `curl`, 브라우저 | GitHub Actions 실행 기록 |
-| 시안 대조 | 차이를 기준에 맞게 고치거나 기록한다 | 같은 상태·폭으로 구현과 [채택 시안](../design/mockups/help-site.html)을 캡처해 나란히 본다 | 작업 보고. 2026-11-12 기록은 [4.1절](#41-시안-대조) |
+| 시안 대조 | 차이를 기준에 맞게 고치거나 기록한다 | 같은 상태·폭으로 구현과 [채택 버전](set-up-and-verify.md#332-화면-구현-검사)의 `docs/design/mockups/help-site.html`을 캡처해 나란히 본다 | 작업 보고. 2026-11-12 기록은 [4.1절](#41-시안-대조) |
 | 롤백 | 6절 3단계 기대 결과 | 6절 | 미실행 |
 
 아래 표는 이 문서의 `Verified` 상태와 게시 판단의 근거로 보존하는 당시 기록이다. 각 행의 통과는 그 대상과 범위에만 적용한다. 현재 빌드·시험 결과는 위 표의 위치에서 확인한다. 원본 기록은 기록 보존본 [b09f196의 4절](https://github.com/kayden-kim/vnc-relay/blob/b09f196d17e33a5a825503ad7ccf5b04845c6954/docs/how-to/publish-help.md#4-검증)에 있다. 이 커밋은 기록을 보관한 버전이며 검증 대상 버전이 아니다.

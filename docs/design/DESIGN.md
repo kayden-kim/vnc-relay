@@ -359,6 +359,7 @@ components:
 | 토큰 원본 | [카탈로그용 토큰](examples/tokens.json) |
 | 추가 테마 | 없음 |
 | 공통 표현 스타일 | [시각 예시 CSS](examples/expressions.css) |
+| 원본 대조 | HTML |
 | 시각 카탈로그 | [카탈로그](catalog/index.html) |
 | 컴포넌트 미리보기 | `web/dashboard/preview/`. `cargo xtask dashboard-serve`로 띄운다. 로컬 전용이며 실행 파일에 넣지 않는다. 명세의 컴포넌트를 상태별로 보여 준다 |
 | 명세·도구 버전 | [DESIGN.md 명세](https://github.com/google-labs-code/design.md/blob/main/docs/spec.md) `version: alpha`. 카탈로그 생성기는 [저장소 스크립트](../../scripts/design_catalog.py)를 사용한다 |

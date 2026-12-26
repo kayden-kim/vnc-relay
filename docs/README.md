@@ -61,6 +61,7 @@
 | 화면이나 문구 바꾸기 | [공통 원칙](../AGENTS.md#공통-원칙)으로 문구와 화면 작업을 구분한다. 화면은 [디자인 목록](design/README.md)에서 [기존 디자인 선택](design/AGENTS.md#기존-디자인-선택)과 [시안 채택 범위](design/AGENTS.md#시안-채택-범위)를 확인한다. |
 | 환경 준비·빌드·실행 | [개발 환경과 검증](how-to/set-up-and-verify.md). Cargo 대상 디렉터리, WSL의 `CARGO_TARGET_DIR`, 의존성 캐시와 정리는 [생성 파일과 정리](how-to/set-up-and-verify.md#9-생성-파일과-정리)를 따른다. |
 | 변경 검증 | [변경 범위별 검사](how-to/set-up-and-verify.md#33-변경-범위별-검증)와 [전체 완료 검증](how-to/set-up-and-verify.md#34-전체-완료-검증)에서 필요한 명령을 고른다. [시나리오 보고서](conventions/testing.md#7-테스트와-스펙-시나리오-연결)와 [수동 확인 범위](how-to/set-up-and-verify.md#42-수동-근거-위치와-판정-범위)를 구분한다. |
+| 형식 검증 | [서브시스템별 상태 전이 검사](how-to/set-up-and-verify.md#상태-전이-검사) · [규칙·경계조건 커버리지](how-to/set-up-and-verify.md#형식-검증-커버리지) |
 | 문서·디자인 검사 | [문서 검사](how-to/set-up-and-verify.md#331-문서-검사)와 [화면 구현 검사](how-to/set-up-and-verify.md#332-화면-구현-검사). 명령을 추가하거나 바꾸면 [공통 just 타깃](conventions/AGENTS.md#공통-just-타깃)을 확인한다. |
 | 배포·운영 | [실행파일 묶음과 수동 운영](how-to/operate-relay.md) · [Windows 서비스 시험](how-to/set-up-and-verify.md#windows-서비스-시험) · [의존성 라이선스](how-to/check-dependency-licenses.md) · [라인 커버리지](how-to/measure-coverage.md) · [릴리스](how-to/release.md) |
 | 운영자 도움말 | [도움말 목록](help/README.md) · [작성 규칙](help/AGENTS.md) · [화면 스펙](specs/help-site.md) · [빌드와 게시](how-to/publish-help.md) · [공개 사이트](https://kayden-kim.github.io/vnc-relay/) |
@@ -74,7 +75,7 @@
 | 변경 상황 | 우선 확인하고 필요한 경우 갱신할 문서 |
 | --- | --- |
 | 기능·비기능 요구사항 추가·변경 | PRD와 스펙의 [부분 채택](AGENTS.md#prd와-스펙의-부분-채택)과 [양방향 연결](AGENTS.md#요구사항과-시나리오-연결). 화면은 [스펙 분리 기준](specs/AGENTS.md)과 [시안 채택 범위](design/AGENTS.md#시안-채택-범위)에 따라 영향받은 시안도 갱신한다. |
-| 디자인 시스템·토큰 사용 규칙 변경 | 디자인 시스템과 프런트엔드 컨벤션. [시각 카탈로그](design/AGENTS.md#시각-카탈로그)와 영향받는 HTML 시안을 같은 원본에서 갱신한다. 코드 적용은 [컨벤션 규칙](conventions/AGENTS.md)을 따른다. |
+| 디자인 시스템·토큰 사용 규칙 변경 | 디자인 시스템과 프런트엔드 컨벤션. [시각 카탈로그](design/AGENTS.md#시각-카탈로그)와 영향받는 시안을 같은 원본에서 갱신한다. 코드 적용은 [컨벤션 규칙](conventions/AGENTS.md)을 따른다. |
 | 기존 요구사항과 다른 동작을 고치는 버그 수정 | 기존 스펙과 해당 시나리오의 테스트. 증거는 [검증 기록](AGENTS.md#검증-기록)에 따른 커버리지·결과 보고서를 확인한다. 요구사항 자체가 달라지지 않으면 새로 만들지 않는다. |
 | 개발 검토에서 누락된 조건이나 시스템 간 동작 발견 | [개발 검토와 스펙 보강](specs/AGENTS.md#개발-검토와-스펙-보강)으로 제품 동작·기술 동작·구현 방법을 나누고 [결정 담당](AGENTS.md#결정-담당과-채택-근거)을 확인한다. |
 | API·메시지·파일의 교환 형식이나 호환성 변경 | 계약과 관련 스펙 |

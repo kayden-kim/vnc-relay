@@ -48,6 +48,27 @@ class LinkTests(Project):
 
 
 class SceneTests(Project):
+    def test_direct_approval_requires_evidence_and_does_not_extend_to_another_product(self):
+        design = self.write("docs/design/DESIGN.md",
+                            "| 제품 | 스펙 경로 | 시안 방식 | 원본 대조 | 시각 카탈로그 |\n"
+                            "| --- | --- | --- | --- | --- |\n"
+                            "| 앱 | app/ | Penpot | 직접 | 기본 |\n")
+        spec = self.write("docs/specs/app/view.md", "# View\n")
+        modes = docs_check.design_modes(self.root, design)
+        self.assertTrue(docs_check.direct_spec(modes, spec))
+        self.assertFalse(docs_check.direct_spec(modes, self.root / "docs/specs/app-web/view.md"))
+        source = "https://design.example.org/view"
+        index = self.write("docs/design/README.md",
+                           "| 문서 | 대상 화면 스펙 | 화면·상태 바로가기 | 상태 | 결정일 | 시안 버전 | 범위 대조 근거 | 화면 ID | 화면 상태 | 영역 |\n"
+                           "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n"
+                           f"| [v]({source}) | [s](../specs/app/view.md) | [n]({source}#n) | Accepted | "
+                           "2026-12-15 | [v1](https://design.example.org/v1) | 없음 | S | n | 전체 |\n")
+        row, = docs_check.rows(index)
+        design_check.check_source_scope(self.root, row, ("S", "n", "전체"),
+                                        {spec: (source, {("S", "n")})}, {}, self.error, self.error)
+        self.assertEqual(len(self.errors), 1, self.errors)
+        self.assertIn("결정 ID나 링크", self.errors[0])
+
     def style_digest(self, head):
         scenes = design_check.Scenes("page.html", self.error)
         scenes.snapshot(f'<html><head>{head}</head><body><div id="a" data-screen="S" data-state="n"></div></body></html>')
@@ -78,7 +99,7 @@ class SceneTests(Project):
                        "| [d](DESIGN.md) | 없음 | 없음 | 없음 | 없음 | Draft | |\n" + rows)
             docs_check.parse.cache_clear()
             design_check.check_index(self.root, design, "Draft", None, {mockup: spec}, {mockup: parser},
-                                     None, self.error, self.error)
+                                     {}, None, self.error, self.error)
             return self.errors
 
         self.assertEqual(index("left"), ["목록에 없는 시안 장면: mockups/a.html S / n / right"])
