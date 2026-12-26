@@ -57,20 +57,24 @@ fn session_deadline(entry: &WaitingConnection) -> Option<std::time::Duration> {
         .and_then(|binding| binding.session_deadline)
 }
 
-/// Why the entry must leave the waiting table now, if it must: a deny list
-/// change first, then the ticket `sx` or the waiting deadline.
+/// The first deadline determines the reason even if both have passed. W wins ties.
+fn waiting_expiry(entry: &WaitingConnection) -> (std::time::Duration, RemovedReason) {
+    if let Some(end) = session_deadline(entry).filter(|end| *end < entry.metadata.deadline) {
+        (
+            end,
+            RemovedReason::Removed(WaitingRemovalReason::SessionExpired),
+        )
+    } else {
+        (entry.metadata.deadline, RemovedReason::Expired)
+    }
+}
+
 fn removal_reason(entry: &WaitingConnection, now: std::time::Duration) -> Option<RemovedReason> {
     if entry.denied {
         return Some(RemovedReason::Removed(WaitingRemovalReason::IpDenied));
     }
-    if let Some(end) = session_deadline(entry).filter(|end| *end < entry.metadata.deadline) {
-        if now >= end {
-            return Some(RemovedReason::Removed(WaitingRemovalReason::SessionExpired));
-        }
-    } else if now >= entry.metadata.deadline {
-        return Some(RemovedReason::Expired);
-    }
-    None
+    let (deadline, reason) = waiting_expiry(entry);
+    (now >= deadline).then_some(reason)
 }
 
 #[expect(
@@ -209,10 +213,9 @@ pub(super) async fn dispatch<C: TargetGateway>(
                             if let Some(mut entry) = state.waiting.remove(&id) {
                                 debug_assert_eq!(old.conn_id, entry.metadata.conn_id);
                                 drop(entry.waiting_permit.take());
-                                expired = Some(Removed {
-                                    entry,
-                                    reason: RemovedReason::Expired,
-                                });
+                                // arrive observes W at a later instant but does not know sx.
+                                let (_, reason) = waiting_expiry(&entry);
+                                expired = Some(Removed { entry, reason });
                             }
                         }
                         ArrivalOutcome::Waiting(metadata) => {
@@ -438,8 +441,7 @@ async fn wait<C: TargetGateway>(
         .lock()
         .waiting
         .get(id)
-        .and_then(session_deadline)
-        .map_or(metadata.deadline, |end| end.min(metadata.deadline));
+        .map_or(metadata.deadline, |entry| waiting_expiry(entry).0);
     let mut timer = pin!(tokio::time::sleep(
         deadline.saturating_sub(service.clock.monotonic())
     ));

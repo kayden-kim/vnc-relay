@@ -2629,6 +2629,73 @@ mod tests {
     }
 
     /// spec: relay.md:RLY-031 partial
+    #[tokio::test(start_paused = true)]
+    async fn arrival_crossing_both_deadlines_preserves_earlier_ticket_expiry() {
+        struct ArrivalClock(Arc<FakeClock>);
+        impl Clock for ArrivalClock {
+            fn monotonic(&self) -> Duration {
+                // The first observation sees a live waiter. The next sees W.
+                let now = self.0.monotonic();
+                self.0.offset.store(2_000, Ordering::Relaxed);
+                now
+            }
+
+            fn wall(&self) -> SystemTime {
+                self.0.wall()
+            }
+        }
+
+        let harness = Harness::new(3, 1, 8, &[]);
+        harness
+            .settings
+            .change(|settings| settings.timeouts.wait = Duration::from_secs(2));
+        let (mut viewer, _viewer_peer, actions) =
+            harness.prepare(Role::Viewer, "ID:123", b"").await;
+        let old = viewer.context().conn_id;
+        bind_ticket(&mut viewer, "123", Some(Duration::from_secs(1)));
+        let waiter = harness.start(viewer);
+        settle().await;
+        let (server, _server_peer, _) = harness.prepare(Role::Server, "ID:123", b"").await;
+        let new = server.context().conn_id;
+        let arrival = RelayService::new(
+            Policy {
+                mode1_enabled: true,
+                mode2_enabled: true,
+            },
+            harness.settings.clone(),
+            Arc::new(ArrivalClock(harness.clock.clone())),
+            harness.events.clone(),
+            harness.service.metrics().clone(),
+        );
+        let mut incoming = pin!(arrival.dispatch(server, &harness.runtime));
+        future::poll_fn(|cx| {
+            assert!(incoming.as_mut().poll(cx).is_pending());
+            Poll::Ready(())
+        })
+        .await;
+        waiter.await.expect("old waiter").expect("handoff");
+        assert_eq!(
+            *actions.lock().expect("actions"),
+            [RelayCloseAction::SessionExpired]
+        );
+        assert!(harness.events().iter().any(|event| matches!(
+            event,
+            Event::WaitingRemoved {
+                conn_id,
+                reason: crate::events::WaitingRemovalReason::SessionExpired,
+                ..
+            } if *conn_id == old
+        )));
+        let snapshot = harness.snapshot();
+        assert_eq!(snapshot.waiting.len(), 1);
+        assert_eq!(snapshot.waiting[0].context.conn_id, new);
+        assert!(snapshot.active.is_empty());
+        harness.stop();
+        incoming.await.expect("new waiter removed");
+        assert_eq!(harness.waiting.current(), 0);
+    }
+
+    /// spec: relay.md:RLY-031 partial
     /// spec: management.md:MGT-052 partial
     #[tokio::test(start_paused = true)]
     async fn ticket_active_session_uses_earliest_endpoint_and_records_recent_close() {
