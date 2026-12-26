@@ -5,5 +5,16 @@
   "fault": "match_trusts_flag",
   "cargo": ["-p", "vnc-relay-application", "--lib", "an_arrival_never_matches_a_waiter_that_the_current_deny_list_covers"],
   "fails": "relay::tests::an_arrival_never_matches_a_waiter_that_the_current_deny_list_covers",
-  "message": "the viewer must keep waiting instead of being paired with a denied server"
+  "message": "the viewer must keep waiting instead of being paired with a denied server",
+  "additional": [
+    {
+      "file": "crates/app/src/management/terminate.rs",
+      "before": "            result: if ticket.initiated {\n                AdminTerminateOutcome::Terminated\n            } else {\n                AdminTerminateOutcome::AlreadyClosed\n            },",
+      "after": "            result: AdminTerminateOutcome::Terminated,",
+      "fault": "join_reports_terminated",
+      "cargo": ["-p", "vnc-relay-application", "--lib", "join_waits_then_audits_already_closed_with_the_same_summary"],
+      "fails": "management::terminate::tests::join_waits_then_audits_already_closed_with_the_same_summary",
+      "message": "right: AlreadyClosed"
+    }
+  ]
 }

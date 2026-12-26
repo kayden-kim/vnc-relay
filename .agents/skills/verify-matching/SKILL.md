@@ -1,6 +1,6 @@
 ---
 name: verify-matching
-description: 중계 등록부(`RelayRuntime`)의 매칭·세션 활성화·차단 목록 적용·관리자 종료·프로세스 종료가 여러 스레드에서 겹치는 순서를 TLA+ 모델로 검사한다. `crates/app/src/relay.rs`, `relay/matching.rs`, `relay/target.rs`, `crates/domain/src/matching.rs`, `reload/service.rs`의 `commit_if`나 `reload/snapshot.rs`를 바꾼 뒤, "차단한 주소의 세션이 남는다", "같은 중계 ID로 두 세션이 열린다", "종료 요청이 응답하지 않는다"를 조사할 때, 이 모델이 아직 코드와 맞는지 확인할 때 쓴다.
+description: 중계 등록부(`RelayRuntime`)의 매칭·세션 활성화·차단 목록 적용·관리자 종료·프로세스 종료가 겹치는 순서를 TLA+ 모델로 검사한다. `relay.rs`, `relay/matching.rs`, `relay/target.rs`, `domain/src/matching.rs`, `reload/service.rs`의 `commit_if`, `reload/snapshot.rs`, `management/terminate.rs`나 `websocket_stream.rs`의 차단 코드를 바꾼 뒤, "차단하지 않은 세션도 끊긴다", "같은 중계 ID로 두 세션이 열린다", "종료 요청이 새 세션에 적용된다", "두 관리자 모두 종료를 시작했다고 나온다"를 조사할 때 쓴다.
 ---
 
 # 중계 등록부의 동시성 검사
@@ -20,8 +20,8 @@ uv run --script .agents/skills/check.py matching
 이 명령은 세 가지를 확인한다.
 
 1. 아래 [대상 표](#대상-코드와-모델)의 함수가 있는 파일을 동기화 커밋과 비교한다.
-2. 두 범위(`Matching.cfg`, `Sessions.cfg`)에서 도달할 수 있는 상태를 모두 검사한다.
-3. 일부러 넣은 고장 9가지가 각각 기대한 속성을 깨는지 확인한다.
+2. `Matching.cfg`, `Sessions.cfg`, `Isolation.cfg`, `Addresses.cfg`의 도달 가능한 상태를 검사한다.
+3. 일부러 넣은 고장 18가지가 각각 기대한 속성을 깨는지 확인한다.
 
 | 종료 코드 | 뜻 | 할 일 |
 | ---: | --- | --- |
@@ -41,16 +41,27 @@ uv run --script .agents/skills/check.py matching
 | `OneOccupant` | 중계 ID 하나의 소유자는 하나이고 대기표·점유표·세션 목록이 같은 소유자를 가리킨다 | 한 ID에 두 세션이 열리거나 매칭한 쌍을 잃는다 |
 | `NoLateSession` | 종료를 시작한 뒤에는 세션이 시작되지 않는다 | 종료 중에 새 원격 제어가 열린다 |
 | `TerminationAnswered` | 받아들인 관리자 종료 요청은 세션이 끝나면 결과를 받는다 | 관리 화면의 종료 요청이 끝나지 않는다 |
+| `OnlySelected` | 수락한 요청은 지정한 세션에만 닫기를 지시한다. 다른 활성 세션의 등록·상대·닫기 상태를 유지한다 | 다른 사용자의 중계가 끊긴다 |
+| `NoRetarget` | 사라진 세션은 최초 조회와 제어 잠금 후 재확인 모두 `not_found`다. 같은 중계 ID의 후속 세션을 대신 쓰지 않는다 | 옛 화면에서 보낸 요청으로 새 원격 제어가 끊긴다 |
+| `TerminationOutcomes` | 수락 시 닫기를 시작하면 `primary`, 이미 닫는 중이면 `join`이다. 정리 성공 시 각각 `terminated`, `already_closed`이고 소유자 취소는 모두 `failed`다 | 합류자가 자신이 종료를 시작했다고 오인한다 |
+| `OnlyDeniedClients` | 차단 목록에 든 클라이언트의 대기자와 세션만 수집하고, 활성화 직후와 수집 후 해당 세션만 닫는다 | 프록시나 Mode I 대상 주소 때문에 무관한 세션이 끊기거나 차단한 쪽이 남는다 |
+| `DeniedRegistration` | 차단 뒤 등록하는 Mode II 연결은 등록부를 바꾸지 않고 `Denied`가 된다. WS 닫기 동작은 4014 `ip_denied`다 | 차단한 연결이 대기자로 남거나 잘못된 종료 코드를 받는다 |
+
+기준: [관리 스펙 MGT-R06·07, MGT-009~011](../../../docs/specs/management.md#7-수용-테스트), [관리 계약 1.9](../../../docs/contracts/management-api-v1.md), [WS-R24·WS-048](../../../docs/specs/websocket.md#7-수용-테스트), [WS 계약 1.6](../../../docs/contracts/websocket-relay-v2.md).
 
 ## 대상 코드와 모델
 
-동기화 커밋: `0bf36bc6690fe98990b5b790ddd092fdd546f582`
+동기화 커밋: `cfe8c8b1bb9cf1f7deaebb2954b91c88782c1b9b`
 
 모델은 이 커밋의 아래 코드를 설명한다. `check.py`가 이 표를 읽어 코드를 비교하므로 첫 두 열의 형식을 유지한다.
 
 | 파일 | 함수 | 모델 동작 | 한 단계인 근거 |
 | --- | --- | --- | --- |
 | `crates/app/src/relay/matching.rs` | `fn dispatch` | `Arrive`, `Stale`, `DropGuards` | 설정 읽기 잠금과 등록부 잠금을 한 번 잡고 등록·매칭·거절까지 끝낸다 |
+| `crates/app/src/relay/matching.rs` | `fn register` | `RejectDenied` | 등록부 잠금 밖에서 `Registration::Denied`를 `IpDenied` 동작으로 넘긴다 |
+| `crates/app/src/relay.rs` | `fn reject_connection` | `RejectDenied` | 닫기 동작은 고정한 채 스트림에 전달한다. 비동기 쓰기는 제외한다 |
+| `crates/adapters/src/websocket_stream.rs` | `fn poll_close` | `RejectDenied` | 첫 Close 선택 시 동작을 코드와 사유로 바꾸는 분기만 본다 |
+| `crates/app/src/relay.rs` | `fn client_ip` | `Addr`, `DeniedClient` | 연결에 고정된 전달 주소를 우선하고 없으면 소켓 상대 주소를 쓴다 |
 | `crates/app/src/relay/matching.rs` | `fn wait` | `Poll`, `WaitingSocketEnds`, `WaitPasses` | poll 한 번이 등록부 잠금 하나 안에서 판단·제거·waker 저장을 한다 |
 | `crates/app/src/relay/matching.rs` | `fn removal_reason` | `Stale`, `Poll` | 부르는 쪽의 등록부 잠금 안에서 읽는다 |
 | `crates/app/src/relay/matching.rs` | `fn deny` | `FlagDenied` | 부르는 쪽의 등록부 잠금 안에서 표시하고 깨운다 |
@@ -62,7 +73,9 @@ uv run --script .agents/skills/check.py matching
 | `crates/app/src/relay.rs` | `fn start_close_locked` | `StartClose` | 부르는 쪽이 세션 제어 잠금과 등록부 잠금을 모두 잡고 있다 |
 | `crates/app/src/relay.rs` | `fn close_if_denied` | `CheckAfterActivation`, `CloseCollected` | 세션 제어 → 설정 읽기 → 등록부 잠금을 한꺼번에 잡는다 |
 | `crates/app/src/relay.rs` | `fn close_denied` | `FlagDenied`, `CloseCollected` | 표시·수집은 한 단계이고, 세션 닫기는 세션마다 한 단계다 |
-| `crates/app/src/relay.rs` | `fn request_terminate` | `FindSession`, `Terminate` | 제어 조회 뒤 등록부 잠금을 풀고 제어 잠금을 잡는다 |
+| `crates/app/src/relay.rs` | `fn request_terminate` | `FindSession`, `Terminate`; `Isolation`의 `Lookup`, `Accept` | 세션 ID로 제어를 복제한 뒤 등록부 잠금을 푼다. 제어 잠금 안에서 완료를 재확인하고, 설정·등록부 잠금 안에서 시작 여부를 고정한다. 구독까지 제어 잠금은 유지한다 |
+| `crates/app/src/management/terminate.rs` | `fn request_terminate` | `Lookup`, `Accept` | 정규 세션 ID만 가정한다. 제어를 못 찾거나 이미 완료했으면 `None`을 `not_found`로 해석한다 |
+| `crates/app/src/management/terminate.rs` | `fn complete` | `Complete` | 요청마다 보존된 완료 값과 수락 때 고정한 `initiated`로 응답을 결정한다. 등록부 잠금을 다시 잡지 않는다 |
 | `crates/app/src/relay.rs` | `fn begin_shutdown` | `Shutdown` | 등록부 잠금 하나 |
 | `crates/app/src/relay.rs` | `fn force_if_due` | `Shutdown` | 등록부 잠금 하나 |
 | `crates/app/src/relay.rs` | `fn force_locked` | `Shutdown` | 부르는 쪽의 등록부 잠금 안에서 바꾼다 |
@@ -83,9 +96,14 @@ uv run --script .agents/skills/check.py matching
 | --- | --- | ---: | --- |
 | `Matching.cfg` | 같은 중계 ID의 서버 2, 뷰어 2 | 2번 | 종료 절차 |
 | `Sessions.cfg` | 서버 1, 뷰어 1, Mode I 뷰어 1 | 2번 | 종료 절차, 관리자 종료 1번 |
+| `Isolation.cfg` | Mode II 1쌍과 Mode I 1개 활성, 후속 Mode II 1쌍 | 없음 | 같은 세션에 관리자 요청 2건, 자연 종료·취소·중계 ID 재사용 |
+| `Addresses.cfg` | 같은 프록시 경유 서버·뷰어 각 1, 직접 연결 Mode I 뷰어 1 | 1번 | 세 클라이언트·프록시·Mode I 대상 중 하나 차단, 등록 거절과 세션별 명령 |
 | `Full.cfg` | 서버 2, 뷰어 2, Mode I 뷰어 1 | 2번 | 종료 절차, 관리자 종료 1번 |
 
-연결의 주소는 두 가지다. 통과는 이 범위 안에 반례가 없다는 뜻이며 연결 수에 제한이 없는 증명은 아니다.
+`Matching`·`Sessions`·`Full`은 주소 두 가지와 기존 요청 수를 유지한다. 새 두 범위를 이 설정들과 곱하지 않는다. 통과는 유한 범위 안에 반례가 없다는 뜻이다.
+
+- `IsolationSpec`은 이미 활성인 두 세션 중 어느 쪽도 선택할 수 있다. 다른 소유자의 독립 종료는 멈춘다. 선택한 Mode II 세션이 빠진 뒤에만 새 연결 두 개가 같은 중계 ID로 `Arrive`와 `Activate`를 거친다. 연결 작업을 세션 식별자로 쓰며, 세션 ID를 재발급하지 않는다고 가정한다. 두 요청의 조회·수락·응답 순서는 서로 독립이다. `Release`는 제어와 등록부 잠금을 잡은 채 제거와 완료 통지를 함께 한다.
+- `Addresses`에서는 각 연결 이름이 실제 클라이언트 주소다. `Addr`가 전달 주소와 소켓 상대 중 하나를 고르고 속성은 이를 거치지 않고 연결 이름과 차단 목록을 대조한다. WS·WSS의 101과 초기 교환 성공은 `new`에 포함한다. `Arrive` 뒤 `RejectDenied` 전에도 다른 작업이 실행될 수 있다.
 
 ### 다루지 않는 것
 
@@ -93,11 +111,24 @@ uv run --script .agents/skills/check.py matching
 - 중계 엔진이 닫기 지시를 받은 뒤 E 안에 끝내는지, 데이터 순서와 소켓 닫기 순서. `crates/adapters/tests/relay_state_space.rs`가 실제 엔진으로 탐색한다.
 - L·Lw 자리 수, 접속 ticket의 `sx`, 이벤트 기록의 순서와 내용.
 - 초기 교환 중이거나 Mode I 대상에 연결 중인 연결의 즉시 차단. 코드는 이 연결을 등록·활성화할 때 확인한다.
+- `Isolation`은 등록부와 명령의 격리만 검사한다. 데이터 전송 지속, ID 생성·파싱, HTTP 상태 직렬화, 감사 로그, 계정·E 보존, 응답 도착 시한, 프로세스 강제 종료와 두 요청의 동시 경합은 제외한다.
+- `Addresses`는 전달 주소의 신뢰 판정, CIDR 계산, 101 전 검사, WS Close 쓰기·수신, 대기자·활성 세션의 실제 종료 코드를 검사하지 않는다. 4014 선택은 등록 거절 경로에 한한다.
 - 스레드가 패닉한 뒤의 상태.
 
 ## 실패를 읽는 법
 
 `.work/tmp/verification/matching/<이름>/`에 실행한 모델과 `tlc.log`가 남는다. 로그의 `State 1`부터가 속성을 깨는 가장 짧은 순서다. 성공과 실패 모두 `statechart` 스킬로 각 결과 폴더의 모델과 설정을 읽는다. 옵션은 그 스킬의 설명을 따른다.
+
+`statechart`에는 결과 폴더의 `RelayRegistry.tla`와 `RelayRegistry.cfg`를 함께 준다. `IsolationSpec`에서는 `target`, `table.who`, `active`, `closing`, 요청별 `admin`, `result`를, `Addresses`에서는 `deny`, `entry`, `todo`, `pc`, `closing`을 남긴다. 다음 고장별로 첫 위반까지의 경로를 확인한다.
+
+| 고장 | 깨지는 경로 |
+| --- | --- |
+| `close_all` | 두 활성 세션 → 한쪽 조회·수락 → 다른 쪽도 닫기 시작 |
+| `retry_relay_id` | 옛 세션 제거 → 같은 중계 ID로 재매칭·활성화 → 옛 ID 조회가 성공 |
+| `trust_completed_handle` | 조회 → 소유자 제거 → 복제해 둔 제어로 요청 수락 |
+| `join_initiates`, `join_reports_terminated` | 자연 종료 또는 첫 수락 → 합류도 시작자로 수락하거나, 정리 성공 뒤 합류자에게 `terminated` 반환 |
+| `proxy_instead_of_client`, `deny_mode1_target` | 전달 주소 대신 프록시 주소를 검사하거나 Mode I 대상을 검사 → 수집 또는 활성화 재확인에서 잘못된 세션 선택 |
+| `register_denied`, `reject_as_duplicate` | 목록 게시 → 차단된 연결 등록 → 대기 등록 또는 4014 대신 4004 선택 |
 
 그다음 반례의 단계를 대상 표를 따라 코드와 하나씩 맞춘다.
 
@@ -116,3 +147,5 @@ uv run --script .agents/skills/check.py matching
 ## 검출력 확인
 
 `uv run --script .agents/skills/check.py matching --scratch`는 격리된 사본에서 `relay/matching.rs`의 `dispatch`가 대기 연결의 주소를 현재 차단 목록과 대조하는 부분을 지운다. 목록을 게시했지만 대기표에 아직 표시하지 않은 사이에 뷰어가 도착하면 차단된 서버와 매칭된다. `an_arrival_never_matches_a_waiter_that_the_current_deny_list_covers`가 실패하고 복원한 뒤에는 통과해야 한다. 별도로 모델의 `match_trusts_flag`에서 같은 순서로 `DeniedNeverMatches`가 깨져야 한다.
+
+또 다른 사본 변형은 `management/terminate.rs`의 `complete`가 성공한 합류자에게도 `terminated`를 반환하게 한다. `join_waits_then_audits_already_closed_with_the_same_summary`가 `AlreadyClosed` 비교에서 실패하고 복원 뒤 통과해야 한다. 이 시험은 이미 정해진 합류 표지를 사용한다. 모델은 `join_reports_terminated`와 별개로 `join_initiates`를 넣어 수락 시점의 표지 결정도 검사한다.

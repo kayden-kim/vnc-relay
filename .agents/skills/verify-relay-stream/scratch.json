@@ -4,5 +4,32 @@
   "after": "    pub fn begin_session_expiry(&mut self, now: Duration) -> Result<bool, SessionError> {\n        self.ensure_unfinished()?;\n",
   "fault": "expiry_after_eof",
   "cargo": ["-p", "vnc-relay-domain", "--lib", "session_expiry_never_replaces_an_existing_close_transition"],
-  "fails": "session::tests::session_expiry_never_replaces_an_existing_close_transition"
+  "fails": "session::tests::session_expiry_never_replaces_an_existing_close_transition",
+  "additional": [
+    {
+      "file": "crates/app/src/relay/matching.rs",
+      "before": "let (_, reason) = waiting_expiry(&entry);",
+      "after": "let reason = RemovedReason::Expired;",
+      "fault": "arrival_w_only",
+      "cargo": ["-p", "vnc-relay-application", "--lib", "arrival_crossing_both_deadlines_preserves_earlier_ticket_expiry"],
+      "fails": "relay::tests::arrival_crossing_both_deadlines_preserves_earlier_ticket_expiry",
+      "message": "left: [WaitingExpired]"
+    },
+    {
+      "file": "crates/app/src/relay.rs",
+      "before": "deadline.filter(|end| *end < claim.waiter.deadline)",
+      "after": "deadline.filter(|_| false)",
+      "fault": "skip_claim_sx",
+      "cargo": ["-p", "vnc-relay-application", "--lib", "ticket_sx_crossed_during_claim_never_activates_even_after_w"],
+      "fails": "relay::tests::ticket_sx_crossed_during_claim_never_activates_even_after_w"
+    },
+    {
+      "file": "crates/app/src/relay/matching.rs",
+      "before": "session_deadline(entry).filter(|end| *end < entry.metadata.deadline)",
+      "after": "session_deadline(entry).filter(|end| *end <= entry.metadata.deadline)",
+      "fault": "sx_wins_tie",
+      "cargo": ["-p", "vnc-relay-application", "--lib", "ticket_waiting_uses_earlier_sx_or_w_and_w_wins_ties"],
+      "fails": "relay::tests::ticket_waiting_uses_earlier_sx_or_w_and_w_wins_ties"
+    }
+  ]
 }

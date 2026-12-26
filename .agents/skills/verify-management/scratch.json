@@ -4,5 +4,47 @@
   "after": "",
   "fault": "expired_accept",
   "cargo": ["-p", "vnc-relay-application", "--lib", "expiry_after_authorization_prevents_command_execution"],
-  "fails": "management::session::tests::expiry_after_authorization_prevents_command_execution"
+  "fails": "management::session::tests::expiry_after_authorization_prevents_command_execution",
+  "additional": [
+    {
+      "file": "crates/app/src/management/session.rs",
+      "before": "let given = header.ok_or(AuthError::CsrfInvalid)?;",
+      "after": "let given = header.unwrap_or(admin.session.csrf.as_str());",
+      "fault": "no_csrf",
+      "cargo": ["-p", "vnc-relay-application", "--lib", "csrf_missing_or_wrong_is_refused_and_keeps_the_session"],
+      "fails": "management::session::tests::csrf_missing_or_wrong_is_refused_and_keeps_the_session"
+    },
+    {
+      "file": "crates/app/src/management/session.rs",
+      "before": "self.lock().sessions.remove(&admin.token);",
+      "after": "self.lock().sessions = Default::default();",
+      "fault": "clear_all",
+      "cargo": ["-p", "vnc-relay-application", "--lib", "logout_ends_only_its_own_session"],
+      "fails": "management::session::tests::logout_ends_only_its_own_session"
+    },
+    {
+      "file": "crates/app/src/management/login.rs",
+      "before": "state.sessions.remove(&prior);",
+      "after": "let _ = prior;",
+      "fault": "keep_prior",
+      "cargo": ["-p", "vnc-relay-application", "--lib", "a_new_login_ends_the_prior_session"],
+      "fails": "management::login::tests::a_new_login_ends_the_prior_session"
+    },
+    {
+      "file": "crates/domain/src/login_limit.rs",
+      "before": "if now.saturating_sub(at) < window {",
+      "after": "if now.saturating_sub(at) <= window {",
+      "fault": "keep_boundary",
+      "cargo": ["-p", "vnc-relay-domain", "--lib", "failures_older_than_the_window_do_not_count"],
+      "fails": "login_limit::tests::failures_older_than_the_window_do_not_count"
+    },
+    {
+      "file": "crates/domain/src/login_limit.rs",
+      "before": "return Some(LimitScope::Source);",
+      "after": "return None;",
+      "fault": "ignore_source",
+      "cargo": ["-p", "vnc-relay-domain", "--lib", "same_source_is_locked_for_other_accounts_too"],
+      "fails": "login_limit::tests::same_source_is_locked_for_other_accounts_too"
+    }
+  ]
 }

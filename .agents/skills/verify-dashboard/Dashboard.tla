@@ -45,6 +45,16 @@
 \* fault: deny_no_busy_guard SingleDenyChange
 \* fault: drop_pending_requery RequeryNotLost
 \* fault: settle_older_deny FindingDenyFocusAfterOwnRows Focus
+\* fault: skip_result_focus MissingCallerGetsResultFocus
+\* fault: allow_mixed_range EligibleDenyAction DenyEdit
+\* fault: ignore_row_permission EligibleDenyAction DenyEdit
+\* fault: patch_pending_deny DenyConfigGate DenyEdit
+\* fault: reject_other_pending DenyConfigGate DenyEdit
+\* fault: nothing_as_done NoOpDenyRefresh DenyEdit
+\* fault: nothing_no_refresh NoOpDenyRefresh DenyEdit
+\* fault: unknown_as_success DenyPatchOutcome DenyEdit
+\* fault: unknown_no_refresh DenyPatchOutcome DenyEdit
+\* fault: retry_unknown OnePatchPerConfirm DenyEdit
 \* fault: login_double_submit SingleLoginRequest
 \* fault: login_sends_empty NoEmptyCredentials
 \* fault: login_keeps_password WrongPasswordCleared
@@ -665,7 +675,7 @@ DenyInit ==
   [run |-> {}, file |-> {}, rev |-> 0, stage |-> "idle", action |-> "block",
    next |-> {}, read |-> 0, src |-> NoSrc, pending |-> FALSE,
    requery |-> FALSE, owed |-> FALSE, ver |-> 0, focus |-> 0,
-   lost |-> FALSE, double |-> FALSE, earlyFocus |-> FALSE]
+   lost |-> FALSE, double |-> FALSE, earlyFocus |-> FALSE, missedResult |-> FALSE]
 
 Src(x, deny) == [x EXCEPT !.src = [v |-> x.ver, deny |-> deny, on |-> TRUE]]
 
@@ -705,6 +715,15 @@ Finish(x) ==
      THEN [y EXCEPT !.pending = ~Is("drop_pending_requery")]
      ELSE Src(y, TRUE)
 
+\* Even a stale row whose single entry has disappeared needs fresh rows.
+NeedsRows(result) ==
+  \/ result \in {"done", "disabled"}
+  \/ result = "nothing" /\ ~Is("nothing_no_refresh")
+  \/ result = "unknown" /\ ~Is("unknown_no_refresh")
+
+NoChange(action) ==
+  IF action = "block" \/ Is("nothing_as_done") THEN "done" ELSE "nothing"
+
 \* The config read. `items` holds the running list; config_keys names the
 \* key when the file differs.
 DenyGet ==
@@ -715,7 +734,7 @@ DenyGet ==
               next == IF m.action = "block" THEN m.run \cup {row}
                       ELSE m.run \ {row}
           IN IF next = m.run
-             THEN m' = IF m.action = "block"
+             THEN m' = IF NeedsRows(NoChange(m.action))
                        THEN Finish(m) ELSE [m EXCEPT !.stage = "idle"]
              ELSE m' = [m EXCEPT !.stage = "patch", !.next = next, !.read = m.rev]
 
@@ -728,20 +747,26 @@ DenyPatch ==
                         !.rev = @ + 1, !.ver = @ + 1,
                         !.lost = @ \/ ("y" \in m.file /\ "y" \notin m.next)])
 
-\* Success and failure release the same focus target. Only success paints
-\* rows and moves DOM focus (checked by DASH-089). `finally` drains pending.
+\* `finally` drains a pending refresh even if the prior read failed.
+Drain(x) ==
+  IF x.pending THEN Src([x EXCEPT !.pending = FALSE], x.requery) ELSE x
+
+\* Only a successful read paints rows. At the second save no further
+\* dialog can clear the result; sample both presence and loss of its caller.
 DenySrcEnds ==
   /\ m.src.on
-  /\ LET r == m.src
-         settle == r.deny /\ (~m.pending \/ Is("settle_older_deny"))
-         x == [m EXCEPT !.src = NoSrc,
-                 !.requery = IF settle THEN FALSE ELSE @,
-                 !.owed = IF r.v = m.ver THEN FALSE ELSE @,
-                 !.earlyFocus = @ \/ (settle /\ r.v < m.focus),
-                 !.focus = IF settle THEN 0 ELSE @]
-     IN IF x.pending
-        THEN m' = Src([x EXCEPT !.pending = FALSE], x.requery)
-        ELSE m' = x
+  /\ \E rows \in {"failed", "caller", "gone"} :
+       LET r == m.src
+           settle == r.deny /\ (~m.pending \/ Is("settle_older_deny"))
+           focusResult == settle /\ m.focus = r.v /\ rows = "gone" /\ ~Is("skip_result_focus")
+           x == [m EXCEPT !.src = NoSrc,
+                   !.requery = IF settle THEN FALSE ELSE @,
+                   !.owed = IF r.deny /\ ~m.pending /\ r.v = m.ver THEN FALSE ELSE @,
+                   !.earlyFocus = @ \/ (settle /\ r.v < m.focus),
+                   !.missedResult = @ \/ (r.deny /\ r.v = 2 /\ ~m.pending /\
+                                          rows = "gone" /\ ~focusResult),
+                   !.focus = IF settle THEN 0 ELSE @]
+       IN m' = Drain(x)
 
 DenyNext ==
   \/ DenyOtherEdit \/ DenyReload \/ DenyPoll
@@ -752,9 +777,124 @@ DenyNext ==
 
 NoLostDenyEntry == sc = "deny" => ~m.lost
 SingleDenyChange == sc = "deny" => ~m.double
-RequeryNotLost == sc = "deny" /\ m.owed => m.src.on \/ m.pending
+RequeryNotLost == sc = "deny" /\ m.owed =>
+  m.src.on /\ (m.pending \/ (m.src.deny /\ m.src.v = m.ver))
+MissingCallerGetsResultFocus == sc = "deny" => ~m.missedResult
 \* Focus.cfg checks the stale response separately from the other rules.
 FindingDenyFocusAfterOwnRows == sc = "deny" => ~m.earlyFocus
+
+(***************************************************************************)
+(* DenyEdit.cfg: one displayed row, one confirmation. Keep this independent *)
+(* of the two-save race. The row is a snapshot, not the current GET value. *)
+(***************************************************************************)
+EditInit ==
+  /\ sc = "denyEdit"
+  /\ \E editable, local \in BOOLEAN, entries \in SUBSET {"x", "cidr", "dash"} :
+       m = [editable |-> editable, local |-> local, entries |-> entries,
+            action |-> "none", stage |-> "row", gate |-> "none", current |-> {},
+            patches |-> 0, reply |-> "none", notice |-> "none",
+            src |-> NoSrc, ver |-> 0, focus |-> 0, requery |-> FALSE,
+            owed |-> FALSE, pending |-> FALSE, refreshed |-> FALSE]
+
+EditCell ==
+  IF (~m.editable /\ ~Is("ignore_row_permission")) \/ m.local THEN "none"
+  ELSE IF m.entries = {} THEN "block"
+  ELSE IF m.entries \cap {"cidr", "dash"} # {} /\
+          ~("x" \in m.entries /\ Is("allow_mixed_range")) THEN "none"
+  ELSE "unblock"
+
+EditOpen ==
+  /\ m.stage = "row" /\ EditCell # "none"
+  /\ m' = [m EXCEPT !.stage = "dialog", !.action = EditCell]
+
+EditConfirm ==
+  /\ m.stage = "dialog"
+  /\ m' = [m EXCEPT !.stage = "get"]
+
+\* Each gate is a class of GET replies. "other" names only a different
+\* pending key. A CIDR can replace x between display and confirmation.
+EditGet ==
+  /\ m.stage = "get"
+  /\ \E gate \in {"failed", "disabled", "invalid", "readonly", "pending", "other", "ok"},
+        current \in SUBSET {"x", "cidr"} :
+       LET x == [m EXCEPT !.gate = gate, !.current = current, !.stage = "reply"]
+           next == IF m.action = "block" THEN current \cup {"x"} ELSE current \ m.entries
+       IN m' = CASE gate \in {"failed", "disabled"} -> [x EXCEPT !.reply = gate]
+                 [] gate \in {"invalid", "readonly"} \/
+                    (gate = "pending" /\ ~Is("patch_pending_deny")) \/
+                    (gate = "other" /\ Is("reject_other_pending")) ->
+                      [x EXCEPT !.reply = "file"]
+                 [] OTHER ->
+                      IF next = current THEN [x EXCEPT !.reply = NoChange(m.action)]
+                      ELSE [x EXCEPT !.stage = "patch", !.patches = 1]
+
+\* A lost response is indistinguishable from a timeout or a malformed
+\* success. Do not infer whether the relay applied it from the next read.
+EditPatch ==
+  /\ m.stage = "patch"
+  /\ \E reply \in {"applied", "conflict", "disabled", "unknown"} :
+       m' = [m EXCEPT !.reply = reply, !.stage = "reply"]
+
+\* The continuation of confirmDeny runs after changeDenyList resolves.
+EditFinish ==
+  /\ m.stage = "reply"
+  /\ LET result == IF m.reply = "applied" \/ (m.reply = "unknown" /\ Is("unknown_as_success"))
+                   THEN "done" ELSE m.reply
+         x == [m EXCEPT !.notice = result, !.stage = "idle"]
+     IN m' = IF NeedsRows(result) THEN Finish(x) ELSE x
+
+EditRetry ==
+  /\ Is("retry_unknown") /\ m.reply = "unknown" /\ m.stage = "idle"
+  /\ m' = [m EXCEPT !.stage = "patch", !.patches = @ + 1]
+
+EditReadEnds ==
+  /\ m.src.on
+  /\ m' = Drain([m EXCEPT !.src = NoSrc, !.refreshed = m.src.deny,
+                          !.requery = IF m.src.deny THEN FALSE ELSE @,
+                          !.owed = IF m.src.deny THEN FALSE ELSE @])
+
+EditNext ==
+  /\ UNCHANGED sc
+  /\ \/ EditOpen \/ EditConfirm \/ EditGet \/ EditPatch \/ EditFinish \/ EditRetry
+     \/ m.stage # "idle" /\ ~m.src.on /\ m' = Src(m, FALSE)
+     \/ EditReadEnds
+     \/ (m.stage = "idle" \/ (m.stage = "row" /\ EditCell = "none")) /\ UNCHANGED m
+
+EligibleDenyAction ==
+  (IF m.editable /\ ~m.local /\ m.entries \subseteq {"x"}
+   THEN IF m.entries = {} THEN "block" ELSE "unblock"
+   ELSE "none") = EditCell
+  /\ (m.action # "none" => m.action = EditCell)
+
+AllowedGet == m.gate \in {"ok", "other"}
+ChangesList == (m.action = "unblock") = ("x" \in m.current)
+
+DenyConfigGate ==
+  /\ (m.stage \in {"patch", "reply", "idle"} /\ ChangesList =>
+       (m.patches > 0) = AllowedGet)
+  /\ (AllowedGet => m.reply # "file")
+  /\ (m.gate \in {"invalid", "readonly", "pending"} =>
+       m.patches = 0 /\ m.reply = "file")
+  /\ (m.gate = "failed" => m.patches = 0 /\ m.reply = "failed")
+  /\ (m.gate = "disabled" => m.patches = 0 /\ m.reply = "disabled")
+
+\* A poll started before finish cannot satisfy the obligation. A manual
+\* query must have started, completed, or be queued behind that poll.
+RefreshAccounted ==
+  m.refreshed \/ (m.src.on /\ (m.src.deny \/ m.pending))
+
+NoOpDenyRefresh ==
+  AllowedGet /\ ~ChangesList =>
+    /\ m.patches = 0
+    /\ (m.stage = "idle" =>
+         m.notice = (IF m.action = "block" THEN "done" ELSE "nothing") /\ RefreshAccounted)
+
+DenyPatchOutcome ==
+  m.stage = "idle" =>
+    /\ m.notice = (IF m.reply = "applied" THEN "done" ELSE m.reply)
+    /\ RefreshAccounted = (m.reply \in {"unknown", "disabled", "applied", "nothing", "done"})
+
+OnePatchPerConfirm == m.patches <= 1
 
 ----------------------------------------------------------------------------
 (* "login": web/dashboard/login/login.js. `query` is ?notice= in the URL.  *)

@@ -5,5 +5,16 @@
   "fault": "settle_older_deny",
   "cargo": ["--test", "dashboard_browser", "sources_block_dialog_sends_one_patch_and_queries_again_in_browser"],
   "fails": "sources_block_dialog_sends_one_patch_and_queries_again_in_browser",
-  "message": "089 successive blocks after first query success: focus moves to the second result"
+  "message": "089 successive blocks after first query success: focus moves to the second result",
+  "additional": [
+    {
+      "file": "web/dashboard/app/sources-deny.js",
+      "before": " || config.file.config_keys.includes(DENY_KEY)",
+      "after": "",
+      "fault": "patch_pending_deny",
+      "cargo": ["--test", "dashboard_browser", "sources_unblock_range_local_edit_off_and_error_states_in_browser"],
+      "fails": "sources_unblock_range_local_edit_off_and_error_states_in_browser",
+      "message": "090 block with relay.deny.sources pending: 0 PATCH"
+    }
+  ]
 }

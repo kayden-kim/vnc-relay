@@ -6,6 +6,7 @@
 \*   keepalive fixed Ping cadence and oldest-first Pong deadlines
 \*   upgrade   websocket.rs accept -> 101 / refusal / abort under U
 \*   deadline  request_deadline.rs management request timer
+\*   Admission.cfg: accept and upgrade policy, registration and deny reload
 \*
 \* fault: skip_fragment_accumulation MessageWithinM
 \* fault: accept_binary_inside_fragment NoBoundaryLoss
@@ -456,4 +457,283 @@ AbortAfterRelease == s.scn = "upgrade" => ~s.unreleased
 HeadDeadlineAbsolute == s.scn = "deadline" => ~s.late
 PausedNeverTimesOut == s.scn = "deadline" => ~s.pausedout
 ResumeGetsFreshWindow == s.scn = "deadline" => ~s.stale
+
+-----------------------------------------------------------------------------
+\* fault: proxy_is_direct AcceptBeforeHttp Admission
+\* fault: disabled_role_accepts AcceptBeforeHttp Admission
+\* fault: legacy_viewer_path EnabledPath Admission
+\* fault: query_in_path EnabledPath Admission
+\* fault: first_field_first RightmostClient Admission
+\* fault: trust_every_peer RightmostClient Admission
+\* fault: use_proxy_as_client NoProxyFallback Admission
+\* fault: merge_origins RoleOrigin Admission
+\* fault: deny_before_ticket FirstRefusal Admission
+\* fault: allow_before_deny FirstRefusal Admission
+\* fault: record_before_deny RecordOnlyAfterAccess Admission
+\* fault: reuse_accept_allow CurrentRoleAllow Admission
+\* fault: disconnect_on_allow_edit CurrentRoleAllow Admission
+\* fault: skip_registration_check RegistrationBarrier Admission
+\* fault: wrong_denied_code DeniedClose Admission
+\* fault: close_by_socket SessionClientsOnly Admission
+\* fault: close_by_target SessionClientsOnly Admission
+\* fault: skip_control_recheck SessionClientsOnly Admission
+
+\* Each request carries two snapshots: socket admission, then the synchronous
+\* check_upgrade callback. IPs are canonical classes, not raw header strings.
+Roles == {"viewer", "server"}
+Proxy == "proxy"
+Trusted == {Proxy, "hop"}
+Viewer == "/relay/viewer"
+Server == "/relay/server"
+Origins == [r \in Roles |-> IF r = "viewer" THEN "viewer:443" ELSE "server:443"]
+
+Request ==
+  [scn |-> "access", suite |-> "accept", pc |-> "socket",
+   peer |-> "direct", trusted |-> FALSE, blocked |-> FALSE,
+   enabled |-> Roles, grants |-> Roles, room |-> TRUE,
+   path |-> Viewer, query |-> FALSE, origin |-> "absent",
+   fields |-> <<<<"spoof">>, <<>>>>, expected |-> "none",
+   proxies |-> Trusted, deny |-> {}, allow |-> [r \in Roles |-> {"direct"}],
+   protocolOK |-> TRUE, ticketOK |-> TRUE,
+   admission |-> "pending", role |-> "none", forwarded |-> "none",
+   result |-> "none", recordCall |-> FALSE, retry |-> FALSE,
+   waiting |-> FALSE, reason |-> "none", code |-> 0]
+
+ViaProxy ==
+  [Request EXCEPT !.peer = Proxy, !.trusted = TRUE, !.grants = {},
+    !.fields = <<<<"spoof", "client">>, <<"hop">>>>, !.expected = "client",
+    !.allow = [r \in Roles |-> {"client"}]]
+
+\* Two received XFF fields (empty sequence = absent), expected selection.
+Chains ==
+  {<< <<>>, <<>>, "invalid">>,
+   << <<Proxy>>, <<>>, "invalid">>,
+   << <<Proxy>>, <<"hop", Proxy>>, "invalid">>,
+   << <<"client">>, <<"bad", "hop">>, "invalid">>,
+   << <<"bad", "client">>, <<"hop", Proxy>>, "client">>,
+   << <<"spoof">>, <<"bad", "client", "hop">>, "client">>,
+   << <<"spoof", "client">>, <<"other", "hop">>, "other">>}
+
+AccessInit ==
+  \/ \E t, b, l \in BOOLEAN, e \in SUBSET Roles, g \in SUBSET Roles :
+       /\ e # {}
+       /\ s = [Request EXCEPT !.peer = IF t THEN Proxy ELSE "direct",
+                !.trusted = t, !.blocked = b, !.enabled = e, !.grants = g, !.room = l]
+  \/ \E e \in SUBSET Roles, q \in BOOLEAN,
+        p \in {Viewer, Server, "/relay", "/relay/viewer/", "/relay/server/", "/admin"} :
+       /\ e # {}
+       /\ s = [Request EXCEPT !.suite = "route", !.enabled = e, !.query = q, !.path = p]
+  \/ \E c \in Chains, t, current \in BOOLEAN :
+       s = [ViaProxy EXCEPT !.suite = "xff", !.trusted = t, !.grants = Roles,
+            !.proxies = IF current THEN Trusted ELSE {},
+            !.fields = <<c[1], c[2]>>, !.expected = IF current THEN c[3] ELSE "none",
+            !.allow = [r \in Roles |-> {Proxy, "client"}]]
+  \/ \E p \in {Viewer, Server}, o \in {"absent", "viewer:443", "server:443", "server:444"} :
+       s = [Request EXCEPT !.suite = "origin", !.path = p, !.origin = o]
+  \/ \E o, b, t, d, a \in BOOLEAN, base \in {Request, ViaProxy} :
+       s = [base EXCEPT !.suite = "order", !.blocked = base.trusted,
+            !.origin = IF o THEN "absent" ELSE "server:443",
+            !.protocolOK = b, !.ticketOK = t,
+            !.deny = IF d THEN {Proxy, "client", "direct"} ELSE {Proxy},
+            !.allow = [r \in Roles |-> IF a THEN {"client", "direct"} ELSE {Proxy}]]
+  \/ \E p \in {Viewer, Server}, old, current \in SUBSET Roles :
+       /\ old # {}
+       /\ s = [Request EXCEPT !.suite = "reload", !.path = p, !.grants = old,
+                !.allow = [r \in Roles |-> IF r \in current THEN {"direct"} ELSE {}]]
+  \/ \E base \in {Request, ViaProxy}, p \in {Viewer, Server} :
+       s = [base EXCEPT !.suite = "register", !.path = p]
+
+Admit ==
+  LET denied == s.blocked /\ (~s.trusted \/ Break = "proxy_is_direct")
+      allowed == s.trusted \/ \E r \in Roles :
+                   (r \in s.enabled \/ Break = "disabled_role_accepts") /\ r \in s.grants
+      a == IF denied THEN "denied" ELSE IF ~allowed THEN "notAllowed"
+           ELSE IF ~s.room THEN "limit" ELSE "accepted"
+  IN s' = [s EXCEPT !.admission = a,
+            !.pc = IF a = "accepted" THEN "http" ELSE "done"]
+
+AcceptBeforeHttp ==
+  s.scn = "access" /\ s.admission # "pending" =>
+    /\ s.admission = (IF ~s.trusted /\ s.blocked THEN "denied"
+                      ELSE IF ~s.trusted /\ s.enabled \cap s.grants = {} THEN "notAllowed"
+                      ELSE IF s.room THEN "accepted" ELSE "limit")
+    /\ (s.admission # "accepted" => s.pc = "done" /\ s.result = "none")
+
+\* Query is separated from path by split_once('?') before the exact match.
+Route ==
+  IF s.query /\ Break = "query_in_path" THEN "none"
+  ELSE IF (s.path = Viewer \/ (Break = "legacy_viewer_path" /\ s.path = "/relay"))
+     /\ "viewer" \in s.enabled THEN "viewer"
+  ELSE IF s.path = Server /\ "server" \in s.enabled THEN "server" ELSE "none"
+
+\* The first non-trusted element in reverse order stops the scan, even if bad.
+Scan(field) ==
+  LET candidates == {i \in DOMAIN field : field[i] \notin s.proxies}
+  IN IF candidates = {} THEN "skip"
+     ELSE field[CHOOSE i \in candidates : \A j \in candidates : i >= j]
+
+Forward ==
+  IF s.peer \notin s.proxies /\ Break # "trust_every_peer" THEN "none"
+  ELSE LET first == IF Break = "first_field_first" THEN 1 ELSE 2
+           right == Scan(s.fields[first])
+           ip == IF right = "skip" THEN Scan(s.fields[3 - first]) ELSE right
+       IN IF ip = "skip" /\ Break = "use_proxy_as_client" THEN "none"
+          ELSE IF ip \in {"skip", "bad"} THEN "invalid" ELSE ip
+
+\* Result labels distinguish the three 403s. Ticket verification is an input;
+\* recordCall marks the boundary to try_record, not its implementation.
+CheckUpgrade ==
+  LET r == Route
+      f == IF r = "none" THEN "none" ELSE Forward
+      client == IF f = "none" THEN s.peer ELSE f
+      blocked == client \in s.deny
+      permitted == IF Break = "reuse_accept_allow" THEN s.grants # {} ELSE client \in s.allow[r]
+      result ==
+        IF r = "none" THEN "404"
+        ELSE IF f = "invalid" THEN "400xff"
+        ELSE IF s.origin # "absent" /\ s.origin # Origins[r] /\
+                ~(Break = "merge_origins" /\ s.origin \in {Origins[x] : x \in Roles})
+             THEN "403origin"
+        ELSE IF ~s.protocolOK THEN "400protocol"
+        ELSE IF blocked /\ Break = "deny_before_ticket" THEN "403deny"
+        ELSE IF ~s.ticketOK THEN "401"
+        ELSE IF blocked /\ (Break # "allow_before_deny" \/ permitted) THEN "403deny"
+        ELSE IF ~permitted THEN "403allow"
+        ELSE "101"
+  IN s' = [s EXCEPT !.role = r, !.forwarded = IF f = "invalid" THEN "none" ELSE f,
+            !.result = result,
+            !.recordCall = result = "101" \/ (Break = "record_before_deny" /\ result = "403deny"),
+            !.pc = IF result = "403deny" /\ s.suite = "order" /\ "client" \in s.allow["viewer"]
+                   THEN "unblock"
+                   ELSE IF result = "101" /\ s.suite \in {"reload", "register"}
+                        THEN "flush" ELSE "done"]
+
+\* One new connection, same valid offer, only the client deny entry removed.
+Unblock ==
+  s' = [s EXCEPT !.pc = "socket", !.admission = "pending", !.retry = TRUE,
+         !.deny = {Proxy}, !.result = "none", !.role = "none", !.forwarded = "none"]
+
+Checked(suite) == s.scn = "access" /\ s.suite = suite /\ s.result # "none"
+EnabledPath ==
+  Checked("route") =>
+    LET r == CASE s.path = Viewer -> "viewer" [] s.path = Server -> "server" [] OTHER -> "none"
+    IN IF r \in s.enabled THEN s.role = r /\ s.result = "101"
+       ELSE s.role = "none" /\ s.result = "404"
+
+RightmostClient ==
+  s.scn = "access" /\ s.result # "none" =>
+    s.forwarded = (IF s.expected = "invalid" THEN "none" ELSE s.expected)
+NoProxyFallback ==
+  Checked("xff") /\ s.expected = "invalid" =>
+    s.result = "400xff" /\ s.forwarded = "none" /\ ~s.waiting /\ ~s.recordCall
+RoleOrigin ==
+  Checked("origin") =>
+    s.result = (IF s.origin = "absent" \/ (s.path = Server /\ s.origin = "server:443")
+                 \/ (s.path = Viewer /\ s.origin = "viewer:443") THEN "101" ELSE "403origin")
+
+FirstRefusal ==
+  Checked("order") =>
+    LET failures == <<s.origin = "server:443", ~s.protocolOK, ~s.ticketOK,
+                      "client" \in s.deny, "client" \notin s.allow["viewer"], TRUE>>
+        labels == <<"403origin", "400protocol", "401", "403deny", "403allow", "101">>
+    IN \E i \in DOMAIN labels : failures[i] /\ labels[i] = s.result /\
+                               \A j \in 1..(i - 1) : ~failures[j]
+RecordOnlyAfterAccess ==
+  s.scn = "access" =>
+    /\ s.recordCall = (s.result = "101")
+    /\ (s.retry /\ s.pc = "done" => s.result = "101" /\ s.recordCall)
+
+\* Successful 101 write/flush, then policy change during initial exchange.
+Publish ==
+  \/ s.suite = "reload" /\
+     s' = [s EXCEPT !.pc = "done", !.allow = [r \in Roles |-> {}],
+            !.reason = IF Break = "disconnect_on_allow_edit" THEN "notAllowed" ELSE "none"]
+  \/ s.suite = "register" /\ \E ip \in {"direct", Proxy, "client", "other"} :
+       s' = [s EXCEPT !.pc = "dispatch", !.deny = {ip}]
+
+CurrentRoleAllow ==
+  /\ (Checked("reload") =>
+       IF s.pc = "done" /\ s.result = "101" THEN s.reason = "none"
+       ELSE s.result = (IF "direct" \in s.allow[s.role] THEN "101" ELSE "403allow"))
+  /\ (Checked("xff") /\ s.expected # "invalid" =>
+       s.result = (IF s.expected = "other" THEN "403allow" ELSE "101"))
+  /\ (Checked("order") /\ s.origin = "absent" /\ s.protocolOK /\ s.ticketOK /\
+      "client" \notin s.deny =>
+       s.result = (IF "client" \in s.allow["viewer"] THEN "101" ELSE "403allow"))
+
+Client(peer, forwarded) ==
+  IF forwarded = "none" \/ Break = "close_by_socket" THEN peer ELSE forwarded
+DeniedCode == IF Break = "wrong_denied_code" THEN 4005 ELSE 4014
+
+Dispatch ==
+  IF Client(s.peer, s.forwarded) \in s.deny /\ Break # "skip_registration_check"
+  THEN s' = [s EXCEPT !.pc = "reject", !.reason = "ip_denied"]
+  ELSE s' = [s EXCEPT !.pc = "done", !.waiting = TRUE]
+
+RegistrationBarrier ==
+  Checked("register") /\ s.pc \in {"reject", "done"} =>
+    IF (IF s.trusted THEN "client" ELSE "direct") \in s.deny
+    THEN ~s.waiting /\ s.reason = "ip_denied"
+    ELSE s.waiting /\ s.reason = "none" /\ s.pc = "done"
+
+AccessNext ==
+  CASE s.pc = "socket" -> Admit
+    [] s.pc = "http" -> IF s.suite = "accept" THEN UNCHANGED s ELSE CheckUpgrade
+    [] s.pc = "unblock" -> Unblock
+    [] s.pc = "flush" -> s' = [s EXCEPT !.pc = "exchange"]
+    [] s.pc = "exchange" -> Publish
+    [] s.pc = "dispatch" -> Dispatch
+    [] s.pc = "reject" -> s' = [s EXCEPT !.pc = "done", !.code = DeniedCode]
+    [] s.pc = "done" -> UNCHANGED s
+
+-----------------------------------------------------------------------------
+\* A registry row projected from a reload scan. "target" has no client
+\* context (Mode I). A TCP server has a client address but no WS close code.
+Endpoint(ip, kind) ==
+  [peer |-> IF kind = "proxy" THEN Proxy ELSE ip,
+   forwarded |-> IF kind = "proxy" THEN ip ELSE "none", kind |-> kind]
+LiveInit ==
+  \E v \in {"ws", "proxy"}, p \in {"ws", "proxy", "tcp", "target", "waiting"},
+      ip \in {"v", "p", Proxy, "other"} :
+    s = [scn |-> "live", pc |-> "scan", viewer |-> Endpoint("v", v),
+         peer |-> Endpoint("p", p), deny |-> {ip}, removed |-> FALSE,
+         reason |-> "none", code |-> 0, peerCode |-> 0]
+
+Hit(ep) == Client(ep.peer, ep.forwarded) \in s.deny
+SessionHit ==
+  Hit(s.viewer) \/ (s.peer.kind # "waiting" /\
+    (s.peer.kind # "target" \/ Break = "close_by_target") /\ Hit(s.peer))
+
+LiveNext ==
+  CASE s.pc = "scan" ->
+         s' = [s EXCEPT !.pc = IF ~SessionHit THEN "done"
+                      ELSE IF s.peer.kind = "waiting" THEN "flagged" ELSE "selected"]
+    [] s.pc = "selected" ->
+         \/ s' = [s EXCEPT !.pc = "control"]
+         \/ s' = [s EXCEPT !.pc = "control", !.deny = {}]
+    [] s.pc = "control" ->
+         IF SessionHit \/ Break = "skip_control_recheck"
+         THEN s' = [s EXCEPT !.pc = "closing", !.reason = "ip_denied"]
+         ELSE s' = [s EXCEPT !.pc = "done"]
+    [] s.pc = "flagged" ->
+         s' = [s EXCEPT !.pc = "closing", !.removed = TRUE, !.reason = "ip_denied"]
+    [] s.pc = "closing" ->
+         s' = [s EXCEPT !.pc = "done", !.code = DeniedCode,
+               !.peerCode = IF s.peer.kind \in {"ws", "proxy"} THEN DeniedCode ELSE 0]
+    [] s.pc = "done" -> UNCHANGED s
+
+SessionClientsOnly ==
+  s.scn = "live" /\ s.pc = "done" =>
+    LET blocked == "v" \in s.deny \/ ("p" \in s.deny /\ s.peer.kind \in {"ws", "proxy", "tcp"})
+    IN /\ s.reason = (IF blocked THEN "ip_denied" ELSE "none")
+       /\ s.removed = (blocked /\ s.peer.kind = "waiting")
+       /\ (~blocked => s.code = 0 /\ s.peerCode = 0)
+
+DeniedClose ==
+  s.pc = "done" /\ s.reason = "ip_denied" =>
+    /\ s.code = 4014
+    /\ (s.scn = "live" => s.peerCode = (IF s.peer.kind \in {"ws", "proxy"} THEN 4014 ELSE 0))
+
+AdmissionInit == AccessInit \/ LiveInit
+AdmissionNext == (s.scn = "access" /\ AccessNext) \/ (s.scn = "live" /\ LiveNext)
 =============================================================================

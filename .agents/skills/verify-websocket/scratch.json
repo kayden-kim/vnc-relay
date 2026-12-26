@@ -4,5 +4,15 @@
   "after": "if false && this.pending_write_len() > 0 {",
   "fault": "close_ignores_payload",
   "cargo": ["-p", "vnc-relay-adapters", "--lib", "finishes_started_frames_before_replying_to_close_within_e"],
-  "fails": "websocket_stream::tests::finishes_started_frames_before_replying_to_close_within_e"
+  "fails": "websocket_stream::tests::finishes_started_frames_before_replying_to_close_within_e",
+  "additional": [
+    {
+      "file": "crates/domain/src/forwarded_for.rs",
+      "before": "for field in fields.into_iter().rev() {",
+      "after": "for field in fields.into_iter() {",
+      "fault": "first_field_first",
+      "cargo": ["-p", "vnc-relay-domain", "--lib", "selects_rightmost_untrusted_ip_across_fields_and_ignores_left_prefix"],
+      "fails": "forwarded_for::tests::selects_rightmost_untrusted_ip_across_fields_and_ignores_left_prefix"
+    }
+  ]
 }

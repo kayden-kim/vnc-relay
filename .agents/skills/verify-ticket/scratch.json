@@ -4,5 +4,31 @@
   "after": "if expires_at < now {",
   "fault": "stale_time",
   "cargo": ["-p", "vnc-relay-domain", "--lib", "a_ticket_that_ended_by_the_record_time_is_not_recorded_again"],
-  "fails": "ticket::tests::a_ticket_that_ended_by_the_record_time_is_not_recorded_again"
+  "fails": "ticket::tests::a_ticket_that_ended_by_the_record_time_is_not_recorded_again",
+  "additional": [
+    {
+      "file": "crates/domain/src/ticket.rs",
+      "before": "claims.iat <= self.started_at_secs.saturating_add(CLOCK_SKEW_SECS)",
+      "after": "claims.iat < self.started_at_secs.saturating_add(CLOCK_SKEW_SECS)",
+      "fault": "allow_start_equal",
+      "cargo": ["-p", "vnc-relay-domain", "--lib", "rejects_tickets_issued_at_or_before_start_plus_skew"],
+      "fails": "ticket::tests::rejects_tickets_issued_at_or_before_start_plus_skew"
+    },
+    {
+      "file": "crates/domain/src/ticket.rs",
+      "before": "claims.sx.is_some_and(|sx| now >= sx)",
+      "after": "claims.sx.is_some_and(|sx| now > sx)",
+      "fault": "skew_session",
+      "cargo": ["-p", "vnc-relay-domain", "--lib", "expires_at_exp_plus_skew_and_exactly_at_sx"],
+      "fails": "ticket::tests::expires_at_exp_plus_skew_and_exactly_at_sx"
+    },
+    {
+      "file": "crates/domain/src/ticket.rs",
+      "before": "            || claims.aud != audience(self.role)\n",
+      "after": "",
+      "fault": "wrong_audience",
+      "cargo": ["-p", "vnc-relay-domain", "--lib", "compares_issuer_audience_and_relay_host_byte_for_byte"],
+      "fails": "ticket::tests::compares_issuer_audience_and_relay_host_byte_for_byte"
+    }
+  ]
 }

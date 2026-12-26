@@ -4,7 +4,9 @@
      tg : the Mode I target connection (relay/target.rs)
      ss : activation, the session engine composed with the domain Session,
           and finalization (relay/session.rs, domain/session.rs, run_pair)
-   Time is abstract: "due" booleans stand for the H/sx, C, E, G deadlines. *)
+   Time is abstract: "due" booleans stand for the H/sx, C, E, G deadlines.
+   TicketInit separately checks post-101 binding, waiting/claim and active
+   expiry with ordered clock samples, without multiplying the I/O states. *)
 EXTENDS Naturals
 
 CONSTANT Break
@@ -35,8 +37,20 @@ CONSTANT Break
 \* fault: owner_loss_silent ClosedExactlyOnce
 \* fault: record_before_drop StreamsDroppedBeforeRecord
 
-VARIABLES scen, hs, tg, ss
-vars == <<scen, hs, tg, ss>>
+\* fault: mismatch_before_policy InitialChecksFirst Ticket
+\* fault: normalize_rid ExactTicketRoute Ticket
+\* fault: remove_on_mismatch RejectionKeepsWaiter Ticket
+\* fault: sx_wins_tie WaitDeadlineOrder Ticket
+\* fault: arrival_w_only WaitDeadlineOrder Arrival
+\* fault: skip_claim_sx ClaimDeadlineOrder Ticket
+\* fault: wrong_waiter ClaimDeadlineOrder Ticket
+\* fault: later_endpoint EarliestEndpoint Ticket
+\* fault: drop_lone_endpoint EarliestEndpoint Ticket
+\* fault: late_expiry ExpireWhenDue Ticket
+\* fault: wrong_expiry_close ExpiredPairClosed Ticket
+
+VARIABLES scen, hs, tg, ss, tk
+vars == <<scen, hs, tg, ss, tk>>
 
 Off == "off"
 
@@ -345,9 +359,10 @@ SsNext(r, n) ==
 
 (***************************************************************************)
 Init ==
-    \/ scen = "hs" /\ hs \in HsInit /\ tg = Off /\ ss = Off
-    \/ scen = "tg" /\ tg \in TgInit /\ hs = Off /\ ss = Off
-    \/ scen = "ss" /\ ss \in SsInit /\ hs = Off /\ tg = Off
+    /\ tk = Off
+    /\ \/ scen = "hs" /\ hs \in HsInit /\ tg = Off /\ ss = Off
+       \/ scen = "tg" /\ tg \in TgInit /\ hs = Off /\ ss = Off
+       \/ scen = "ss" /\ ss \in SsInit /\ hs = Off /\ tg = Off
 
 Terminal ==
     \/ scen = "hs" /\ hs.pc = "done"
@@ -355,9 +370,9 @@ Terminal ==
     \/ scen = "ss" /\ ss.pc \in {"done", "refused"}
 
 Next ==
-    \/ scen = "hs" /\ HsNext(hs, hs') /\ UNCHANGED <<scen, tg, ss>>
-    \/ scen = "tg" /\ TgNext(tg, tg') /\ UNCHANGED <<scen, hs, ss>>
-    \/ scen = "ss" /\ SsNext(ss, ss') /\ UNCHANGED <<scen, hs, tg>>
+    \/ scen = "hs" /\ HsNext(hs, hs') /\ UNCHANGED <<scen, tg, ss, tk>>
+    \/ scen = "tg" /\ TgNext(tg, tg') /\ UNCHANGED <<scen, hs, ss, tk>>
+    \/ scen = "ss" /\ SsNext(ss, ss') /\ UNCHANGED <<scen, hs, tg, tk>>
     \/ Terminal /\ UNCHANGED vars
 
 (***************************************************************************)
@@ -409,4 +424,157 @@ AcceptedCommandKeepsCause ==
 FinishedHasCause == S(ss.pc = "done" => ss.cause # "none")
 ClosedExactlyOnce == S(ss.pc = "done" => ss.closed = 1)
 StreamsDroppedBeforeRecord == S(ss.closed > 0 => ~ss.open)
+
+(***************************************************************************)
+(* Ticket.cfg: successful upgrade, Running, no competing termination.       *)
+(***************************************************************************)
+Ids == {"0123", "123", "124"}
+BindingInit ==
+    [pc : {"finish"}, role : {"viewer", "server"}, hasId : BOOLEAN,
+     enabled : BOOLEAN, valid : BOOLEAN, rid : Ids, requested : Ids,
+     old : {"empty", "opposite"}, slot : {"unchanged"}, code : {0}]
+
+BindingStep(r, n) ==
+    \* HandshakeParser::finish: hasId denotes the ID: prefix, valid the body.
+    \/ /\ r.pc = "finish"
+       /\ IF r.role = "server" /\ ~r.hasId
+          THEN n = [r EXCEPT !.pc = "done", !.code = 4008]
+          ELSE IF ~r.enabled /\ Break # "mismatch_before_policy"
+          THEN n = [r EXCEPT !.pc = "done", !.code = 1008]
+          ELSE IF ~r.valid
+          THEN n = [r EXCEPT !.pc = "done", !.code = 4008]
+          ELSE n = [r EXCEPT !.pc = "dispatch"]
+    \* RelayService::dispatch rejects before target or registry dispatch.
+    \/ /\ r.pc = "dispatch"
+       /\ IF r.hasId /\ (r.rid = r.requested \/
+                 (Break = "normalize_rid" /\ {r.rid, r.requested} = {"0123", "123"}))
+          THEN n = [r EXCEPT !.pc = "register"]
+          ELSE n = [r EXCEPT !.pc = "done", !.code = 4012,
+                      !.slot = IF Break = "remove_on_mismatch" THEN "empty" ELSE @]
+    \/ /\ r.pc = "register"
+       /\ n = [r EXCEPT !.pc = "done",
+                !.slot = IF r.old = "opposite" THEN "claimed" ELSE "waiting"]
+
+InitialCode(r) ==
+    CASE r.role = "server" /\ ~r.hasId -> 4008
+      [] OTHER -> IF ~r.enabled THEN 1008 ELSE IF ~r.valid THEN 4008 ELSE 0
+InitialChecksFirst ==
+    scen = "binding" /\ tk.pc # "finish" /\ InitialCode(tk) # 0 =>
+        tk.pc = "done" /\ tk.code = InitialCode(tk)
+ExactTicketRoute ==
+    scen = "binding" /\ tk.pc # "finish" /\ InitialCode(tk) = 0 =>
+        IF tk.hasId /\ tk.rid = tk.requested
+        THEN tk.code = 0 /\ (tk.pc = "done" =>
+             tk.slot = (IF tk.old = "opposite" THEN "claimed" ELSE "waiting"))
+        ELSE tk.pc = "dispatch" \/ (tk.pc = "done" /\ tk.code = 4012)
+RejectionKeepsWaiter ==
+    scen = "binding" /\ tk.code # 0 /\ tk.old = "opposite" => tk.slot = "unchanged"
+
+\* Times 1..3 are absolute; 0 in a deadline field denotes None.
+W == 2
+Due(endAt, t) == endAt # 0 /\ t >= endAt
+WaitInit ==
+    [pc : {"waiting"}, waiter : Dirs, ends : [Dirs -> 0..3],
+     now : {0}, arrived : {0}, code : {0}, checked : {"none"}]
+
+WaitStep(r, n, split) ==
+    \* One removal_reason observation (timer or arrival). An opposite peer
+    \* may claim a live waiter. The activation lock is acquired separately.
+    \/ /\ r.pc = "waiting"
+       /\ \E t \in r.now..3 :
+          LET endAt == r.ends[r.waiter]
+              first == endAt # 0 /\ (endAt < W \/ (Break = "sx_wins_tie" /\ endAt = W))
+              a == [r EXCEPT !.now = t, !.checked = "wait"]
+          IN IF first /\ t >= endAt
+             THEN n = [a EXCEPT !.pc = "done", !.code = 4013]
+             ELSE IF t >= W THEN n = [a EXCEPT !.pc = "done", !.code = 4001]
+             ELSE \/ n = a
+                  \/ /\ ~Due(r.ends[Other(r.waiter)], t)
+                     \* Same lock, but WaitingTable::arrive samples time again
+                     \* and only knows W. Arrival.cfg allows both samples to differ.
+                     /\ \E u \in (IF split THEN t..3 ELSE {t}) :
+                          IF u >= W
+                          THEN n = [a EXCEPT !.pc = "done", !.arrived = u,
+                                    !.code = IF first /\ Break # "arrival_w_only" THEN 4013 ELSE 4001]
+                          ELSE n = [a EXCEPT !.pc = "claimed", !.arrived = u]
+    \* run_pair: use the original waiter's deadline, not the arriving peer's.
+    \/ /\ r.pc = "claimed"
+       /\ \E t \in r.arrived..3 :
+          LET endAt == r.ends[IF Break = "wrong_waiter" THEN Other(r.waiter) ELSE r.waiter]
+              earlier == endAt # 0 /\ endAt < W /\ Break # "skip_claim_sx"
+              a == [r EXCEPT !.now = t, !.checked = "claim"]
+          IN IF ~earlier /\ t >= W THEN n = [a EXCEPT !.pc = "done", !.code = 4001]
+             ELSE IF earlier /\ t >= endAt THEN n = [a EXCEPT !.pc = "done", !.code = 4013]
+             ELSE n = [a EXCEPT !.pc = "active"]
+
+WaitResult(r, live) ==
+    LET sx == r.ends[r.waiter] IN
+    IF r.now < W /\ ~Due(sx, r.now) THEN r.pc \in live /\ r.code = 0
+    ELSE r.pc = "done" /\ r.code = (IF Due(sx, r.now) /\ sx < W THEN 4013 ELSE 4001)
+WaitDeadlineOrder ==
+    scen = "wait" /\ tk.checked = "wait" =>
+        WaitResult(IF tk.arrived >= W THEN [tk EXCEPT !.now = tk.arrived] ELSE tk,
+                   {"waiting", "claimed"})
+ClaimDeadlineOrder ==
+    scen = "wait" /\ tk.checked = "claim" => WaitResult(tk, {"active"})
+
+PairInit ==
+    [pc : {"select"}, ends : [Dirs -> 0..3], ws : SUBSET Dirs,
+     deadline : {0}, now : {0}, life : {"run"}, gdue : {FALSE}, sx : {FALSE},
+     feof : {"none"}, first : {"none"}, cause : {"none"},
+     actions : {[i \in Dirs |-> 0]}, event : {"none"}, recent : {"none"}]
+
+PairDeadline(v, o) ==
+    IF v # 0 /\ o # 0
+    THEN IF Break = "later_endpoint" THEN (IF v > o THEN v ELSE o)
+         ELSE IF v < o THEN v ELSE o
+    ELSE IF Break = "drop_lone_endpoint" THEN 0 ELSE IF v # 0 THEN v ELSE o
+
+PairStep(r, n) ==
+    \/ /\ r.pc = "select"
+       /\ n = [r EXCEPT !.pc = "active", !.deadline = PairDeadline(r.ends["v"], r.ends["o"])]
+    \* One engine loop top, sharing the domain transition with the I/O model.
+    \/ /\ r.pc = "active"
+       /\ \E t \in r.now..3 :
+          LET due == Due(r.deadline, t) /\ (Break # "late_expiry" \/ t > r.deadline)
+              a == ApplySx([r EXCEPT !.now = t, !.sx = due])
+          IN n = IF Active(a) THEN a ELSE [a EXCEPT !.pc = "closing"]
+    \* Close action on each side; 1 represents TCP shutdown.
+    \/ /\ r.pc = "closing"
+       /\ n = [r EXCEPT !.pc = "returned", !.actions = [i \in Dirs |->
+                       IF i \notin r.ws THEN 1 ELSE IF Break = "wrong_expiry_close" THEN 4001 ELSE 4013]]
+    \/ /\ r.pc = "returned"
+       /\ n = [r EXCEPT !.pc = "done", !.event = r.cause, !.recent = r.cause]
+
+EarliestEndpoint ==
+    scen = "pair" /\ tk.pc # "select" =>
+        \A t \in 0..3 : Due(tk.deadline, t) = (\E i \in Dirs : Due(tk.ends[i], t))
+ExpireWhenDue ==
+    scen = "pair" /\ tk.pc # "select" =>
+        IF \E i \in Dirs : Due(tk.ends[i], tk.now)
+        THEN tk.pc # "active" /\ tk.cause = "session_expired"
+        ELSE tk.pc = "active" /\ tk.cause = "none"
+ExpiredPairClosed ==
+    scen = "pair" /\ tk.pc = "done" =>
+        /\ tk.event = "session_expired" /\ tk.recent = tk.event
+        /\ \A i \in Dirs : tk.actions[i] = (IF i \in tk.ws THEN 4013 ELSE 1)
+
+TicketInit ==
+    /\ hs = Off /\ tg = Off /\ ss = Off
+    /\ \/ scen = "binding" /\ tk \in BindingInit
+       \/ scen = "wait" /\ tk \in WaitInit
+       \/ scen = "pair" /\ tk \in PairInit /\ \A i \in Dirs : tk.ends[i] # 0 => i \in tk.ws
+
+TicketNext ==
+    /\ UNCHANGED <<scen, hs, tg, ss>>
+    /\ \/ scen = "binding" /\ BindingStep(tk, tk')
+       \/ scen = "wait" /\ WaitStep(tk, tk', FALSE)
+       \/ scen = "pair" /\ PairStep(tk, tk')
+       \/ (tk.pc = "done" \/ (scen = "wait" /\ tk.pc = "active")) /\ UNCHANGED tk
+
+ArrivalInit == TicketInit /\ scen = "wait"
+ArrivalNext ==
+    /\ UNCHANGED <<scen, hs, tg, ss>>
+    /\ \/ WaitStep(tk, tk', TRUE)
+       \/ tk.pc \in {"active", "done"} /\ UNCHANGED tk
 =============================================================================

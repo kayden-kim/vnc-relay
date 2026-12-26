@@ -126,7 +126,69 @@ def scratch(skill, root, expected, faults):
     return all(results)
 
 
-def tlc(module, cfg, fault='none', rule=None):
+class Coverage:
+    """Export only normal TLC runs from this invocation, never prior logs or mutants."""
+
+    def __init__(self):
+        self.path = ROOT / '.work/reports/formal-coverage/results.json'
+        self.path.unlink(missing_ok=True)
+        inventory = json.loads((ROOT / 'formal-coverage.json').read_text(encoding='utf-8-sig'))
+        self.revision = inventory['revision']
+        self.results = {}
+        mapped = {key for row in inventory['rules'] for item in [row, *row.get('boundaries', [])]
+                  for key in item.get('checks', [])}
+        unknown = mapped - self.configured()
+        if unknown:
+            raise ValueError(f'검사 설정에 없는 ID: {sorted(unknown)}')
+        self.by_config = {}
+        for key in sorted(mapped):
+            config, prop = key.rsplit('/', 1)
+            self.by_config.setdefault(config, []).append(prop)
+
+    @staticmethod
+    def configured():
+        # Here the registry uses plural blocks; other models use one directive per line.
+        keys = set()
+        for cfg in SKILLS.glob('verify-*/*.cfg'):
+            prefix = f'{cfg.parent.name[7:]}/{cfg.stem}/'
+            block = False
+            for line in cfg.read_text(encoding='utf-8').splitlines():
+                line = line.partition('\\*')[0].strip()
+                if not line:
+                    continue
+                if line in ('INVARIANTS', 'PROPERTIES'):
+                    block = True
+                    continue
+                if block and re.fullmatch(r'\w+', line):
+                    keys.add(prefix + line)
+                    continue
+                block = False
+                match = re.fullmatch(r'(?:INVARIANT|PROPERTY)\s+(\w+)', line)
+                if match:
+                    keys.add(prefix + match[1])
+        return keys
+
+    def record(self, slug, cfg, log_path, ok, violated):
+        config = f'{slug}/{cfg.stem}'
+        if config not in self.by_config:
+            return
+        evidence = self.path.parent / 'tlc' / f'{config}.log'
+        evidence.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(log_path, evidence)
+        relative = evidence.relative_to(ROOT).as_posix()
+        for prop in self.by_config[config]:
+            # A stopped search gives no verdict about the other properties.
+            status = 'passed' if ok else 'failed' if prop == violated else 'not_run'
+            self.results[f'{config}/{prop}'] = {'status': status, 'evidence': relative}
+
+    def save(self):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        data = {'revision': self.revision, 'results': self.results}
+        self.path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+        print(f'정상 모델 실행 결과: {self.path}')
+
+
+def tlc(module, cfg, fault='none', rule=None, *, coverage=None):
     slug = module.parent.name.removeprefix('verify-')
     name = cfg.stem if rule is None else fault
     folder = WORK / slug / name
@@ -148,6 +210,8 @@ def tlc(module, cfg, fault='none', rule=None):
     violation = re.search(r'(?:Invariant|property) (\w+) is violated', log)
     count = re.search(r'(\d+) distinct states found, 0 states left on queue', log)
     ok = (result.returncode == 0 and count and not violation) if not rule else (violation and violation[1] == rule)
+    if coverage is not None and rule is None:
+        coverage.record(slug, cfg, folder / 'tlc.log', ok, violation[1] if violation else '')
     if not ok:
         print(f'  {name} 실패 (기대: {rule or "위반 없음"}): {folder / "tlc.log"}\n{log[-1200:] if not violation else log[log.find("Error:"):][:400]}')
         return False
@@ -173,7 +237,7 @@ def check(skill, options, root):
     configs = sorted(c for c in skill.glob('*.cfg') if c.stem != 'Full' or options.full)
     if not configs:
         raise ValueError(f'{module}: 설정 누락')
-    results.extend(tlc(module, cfg) for cfg in configs)
+    results.extend(tlc(module, cfg, coverage=options.coverage) for cfg in configs)
     with ThreadPoolExecutor(3) as pool:
         jobs = [pool.submit(tlc, module, cfg, name, rule) for name, (cfg, rule) in faults.items()]
         results.extend(job.result() for job in jobs)
@@ -185,7 +249,12 @@ def main():
     parser.add_argument('systems', nargs='*', help='서브시스템 이름. 생략하면 전체')
     parser.add_argument('--full', action='store_true', help='매칭의 연결 5개 범위 포함')
     parser.add_argument('--scratch', action='store_true', help='실제 소스 사본 변형·원복 후 각각 지정한 시험 실행')
+    parser.add_argument('--coverage-results', action='store_true', help='이번 정상 모델 실행 결과를 커버리지 집계용 JSON으로 저장')
     options = parser.parse_args()
+    try:
+        options.coverage = Coverage() if options.coverage_results else None
+    except (OSError, ValueError, KeyError) as error:
+        parser.error(str(error))
     skills = {p.name[7:]: p for p in sorted(SKILLS.glob('verify-*')) if (p / 'SKILL.md').is_file()}
     systems = options.systems or list(skills)
     if not systems or set(systems) - skills.keys():
@@ -209,6 +278,8 @@ def main():
             status = check(skills[name], options, root)
             statuses.append(status)
             print(f'{i}/{len(systems)} {name} ' + ['통과', '실패', '코드 대조 필요'][status], flush=True)
+    if options.coverage is not None:
+        options.coverage.save()
     print('결과:', WORK)
     return 1 if 1 in statuses else max(statuses)
 

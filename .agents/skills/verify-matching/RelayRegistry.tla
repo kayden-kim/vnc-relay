@@ -25,12 +25,22 @@
 \* fault: activate_ignores_shutdown NoLateSession Matching
 \* fault: claim_guard_ignores_owner OneOccupant Matching
 \* fault: owner_loss_without_completion TerminationAnswered Sessions
+\* fault: close_all OnlySelected Isolation
+\* fault: retry_relay_id NoRetarget Isolation
+\* fault: trust_completed_handle NoRetarget Isolation
+\* fault: join_initiates TerminationOutcomes Isolation
+\* fault: join_reports_terminated TerminationOutcomes Isolation
+\* fault: proxy_instead_of_client OnlyDeniedClients Addresses
+\* fault: deny_mode1_target OnlyDeniedClients Addresses
+\* fault: register_denied DeniedRegistration Addresses
+\* fault: reject_as_duplicate DeniedRegistration Addresses
 EXTENDS Naturals, FiniteSets
 
 CONSTANTS
     Servers, Viewers,   \* Mode II connections. All use the same relay ID.
     Mode1,              \* Mode I Viewers. They have a target, not a relay ID.
-    OnA,                \* Connections from address "a". The others use "b".
+    OnA,                \* From "a" (others "b"), or forwarded in Addresses.
+    DetailedAddresses,  \* Distinguish each client, its proxy and a Mode I target.
     MaxPublish,         \* How many times the deny list can change.
     WithAdmin, WithShutdown,
     Break,              \* "none", or a defect that the check must catch.
@@ -59,14 +69,25 @@ vars == <<deny, published, reload, todo, lifecycle, table, entry, active, pc,
 
 Mode2 == Servers \cup Viewers
 Conns == Mode2 \cup Mode1
-Addr(c) == IF c \in OnA THEN "a" ELSE "b"
+\* Addresses: each c has its own client address. Proxied clients share a
+\* socket peer; the other clients have no forwarded address.
+Addr(c) ==
+    IF DetailedAddresses
+    THEN LET forwarded == IF c \in OnA THEN c ELSE None
+             socket == IF c \in OnA THEN "proxy" ELSE c
+         IN IF forwarded = None THEN socket ELSE forwarded
+    ELSE IF c \in OnA THEN "a" ELSE "b"
 SameRole(c, d) == (c \in Servers) = (d \in Servers)
 Free == [kind |-> "none", who |-> None]
 
 \* The deny list denies the Viewer or the Mode II Server (`close_if_denied`).
+DeniedClient(c) ==
+    (IF Break = "proxy_instead_of_client" /\ c \in OnA THEN "proxy" ELSE Addr(c)) \in deny
+
 DeniedSession(s) ==
-    \/ Addr(s) \in deny
-    \/ peer[s] # None /\ Addr(peer[s]) \in deny
+    \/ DeniedClient(s)
+    \/ peer[s] # None /\ DeniedClient(peer[s])
+    \/ Break = "deny_mode1_target" /\ s \in Mode1 /\ "target" \in deny
 
 Init ==
     /\ deny = {} /\ published = 0 /\ reload = "idle" /\ todo = {}
@@ -80,8 +101,9 @@ Init ==
     /\ admin = "idle" /\ target = None /\ result = "none"
 
 \* `start_close_locked`: no command once the session closes or Force is set.
+Initiates(s) == ~closing[s] /\ lifecycle # "force"
 StartClose(s) ==
-    closing' = [closing EXCEPT ![s] = @ \/ lifecycle # "force"]
+    closing' = [closing EXCEPT ![s] = @ \/ Initiates(s)]
 
 -----------------------------------------------------------------------------
 (* matching.rs `dispatch`: registration, inside `with_current` and one lock. *)
@@ -98,8 +120,9 @@ Arrive(c) ==
     /\ pc[c] = "new"
     /\ UNCHANGED <<deny, published, reload, todo, lifecycle, active,
                    closing, result, admin, target>>
-    /\ IF lifecycle # "running" \/ Addr(c) \in deny
-       THEN /\ pc' = [pc EXCEPT ![c] = "closed"]
+    /\ IF lifecycle # "running" \/ (Addr(c) \in deny /\ Break # "register_denied")
+       THEN /\ pc' = [pc EXCEPT ![c] =
+                      IF DetailedAddresses /\ lifecycle = "running" THEN "denied" ELSE "closed"]
             /\ UNCHANGED <<table, entry, peer, awake, due>>
        ELSE IF table = Free \/ Stale
        THEN \* Take the place of nobody, or of a waiter that had to leave.
@@ -119,6 +142,16 @@ Arrive(c) ==
        ELSE \* `duplicate_id`
             /\ pc' = [pc EXCEPT ![c] = "closed"]
             /\ UNCHANGED <<table, entry, peer, awake, due>>
+
+\* `register` consumes Registration::Denied outside the lock. Observe the
+\* WS Close selection, not the socket write or its eventual delivery.
+RejectDenied(c) ==
+    /\ DetailedAddresses /\ pc[c] \in {"denied", "4014:ip_denied", "4004:duplicate_id"}
+    /\ pc' = [pc EXCEPT ![c] = IF @ # "denied" THEN "closed"
+                    ELSE IF Break = "reject_as_duplicate" THEN "4004:duplicate_id"
+                    ELSE "4014:ip_denied"]
+    /\ UNCHANGED <<deny, published, reload, todo, lifecycle, table, entry,
+                   active, peer, awake, due, closing, result, admin, target>>
 
 (* matching.rs `wait`: one poll of the waiting task. *)
 Owns(c) == entry # None /\ entry.conn = c
@@ -270,7 +303,9 @@ OwnerLost(c) ==
 (* runs at a time: its callers hold the reload service lock.                 *)
 Publish ==
     /\ reload = "idle" /\ published < MaxPublish
-    /\ \E next \in SUBSET {"a", "b"} \ {deny} : deny' = next
+    /\ IF DetailedAddresses
+       THEN \E address \in Conns \cup {"proxy", "target"} : deny' = {address}
+       ELSE \E next \in SUBSET {"a", "b"} \ {deny} : deny' = next
     /\ published' = published + 1
     /\ reload' = IF Break = "close_before_publish" THEN "idle" ELSE "flag"
     /\ UNCHANGED <<todo, lifecycle, table, entry, active, pc, peer, awake, due,
@@ -334,7 +369,7 @@ Done ==
 
 Next ==
     \/ \E c \in Mode2 : \/ Arrive(c) \/ Poll(c) \/ WaitingSocketEnds(c)
-                        \/ WaitPasses(c) \/ DropGuards(c)
+                        \/ WaitPasses(c) \/ DropGuards(c) \/ RejectDenied(c)
     \/ \E c \in Mode1 : CheckTarget(c) \/ Admit(c) \/ ConnectFails(c)
     \/ \E c \in Conns : \/ CheckEarly(c) \/ Activate(c) \/ CheckAfterActivation(c)
                         \/ EngineCloses(c) \/ Finish(c) \/ OwnerLost(c)
@@ -342,6 +377,73 @@ Next ==
     \/ Publish \/ FlagDenied \/ Terminate \/ Shutdown \/ Done
 
 Spec == Init /\ [][Next]_vars
+
+-----------------------------------------------------------------------------
+(* Isolation.cfg: two requests for one session, two simultaneous sessions. *)
+(* Freeze unrelated owners so any damage to them is attributable to this  *)
+(* close. After release, another Mode II pair can acquire the same ID.     *)
+Requests == 1..2
+
+IsolationInit ==
+    /\ deny = {} /\ published = 0 /\ reload = "idle" /\ todo = {}
+    /\ lifecycle = "running" /\ entry = None
+    /\ \E old \in Servers, waiter \in Viewers :
+          /\ active = Mode1 \cup {old}
+          /\ table = [kind |-> "session", who |-> old]
+          /\ peer = [c \in Conns |-> IF c = old THEN waiter ELSE None]
+          /\ pc = [c \in Conns |-> IF c \in active THEN "engine"
+                                   ELSE IF c = waiter THEN "closed" ELSE "new"]
+    /\ awake = [c \in Conns |-> TRUE]
+    /\ due = [c \in Conns |-> FALSE]
+    /\ closing = [c \in Conns |-> FALSE]
+    /\ target \in active /\ result = "none"
+    /\ admin = [r \in Requests |-> "new"]
+
+\* The registry lookup clones the exact control. No relay-ID fallback.
+Lookup(r) ==
+    /\ admin[r] = "new"
+    /\ LET fallback == /\ Break = "retry_relay_id" /\ target \in Mode2
+                       /\ table.kind = "session"
+       IN admin' = [admin EXCEPT ![r] =
+                       IF target \in active \/ fallback THEN "found" ELSE "not_found"]
+    /\ UNCHANGED <<deny, published, reload, todo, lifecycle, table, entry,
+                   active, pc, peer, awake, due, closing, result, target>>
+
+\* The control lock excludes both engine polls and owner completion. The
+\* completion subscription is taken before releasing this lock.
+Accept(r) ==
+    /\ admin[r] = "found"
+    /\ IF result # "none" /\ Break # "trust_completed_handle"
+       THEN /\ admin' = [admin EXCEPT ![r] = "not_found"]
+            /\ UNCHANGED closing
+       ELSE /\ admin' = [admin EXCEPT ![r] =
+                         IF Initiates(target) \/ Break = "join_initiates"
+                         THEN "primary" ELSE "join"]
+            /\ IF Break = "close_all"
+               THEN closing' = [c \in Conns |-> c \in active]
+               ELSE StartClose(target)
+    /\ UNCHANGED <<deny, published, reload, todo, lifecycle, table, entry,
+                   active, pc, peer, awake, due, result, target>>
+
+\* `ManagementTerminateService::complete` observes the retained result.
+Complete(r) ==
+    /\ admin[r] \in {"primary", "join"} /\ result # "none"
+    /\ admin' = [admin EXCEPT ![r] =
+           IF result = "err" THEN "failed"
+           ELSE IF @ = "primary" \/ Break = "join_reports_terminated"
+                THEN "terminated" ELSE "already_closed"]
+    /\ UNCHANGED <<deny, published, reload, todo, lifecycle, table, entry,
+                   active, pc, peer, awake, due, closing, result, target>>
+
+IsolationNext ==
+    \/ \E r \in Requests : Lookup(r) \/ Accept(r) \/ Complete(r)
+    \/ EngineCloses(target) \/ Finish(target) \/ OwnerLost(target)
+    \/ /\ target \in Mode2 /\ target \notin active
+       /\ \E c \in Mode2 : Arrive(c) \/ Activate(c) \/ CheckAfterActivation(c)
+    \/ /\ \A r \in Requests : admin[r] \in {"not_found", "terminated", "already_closed", "failed"}
+       /\ UNCHANGED vars
+
+IsolationSpec == IsolationInit /\ [][IsolationNext]_vars
 
 -----------------------------------------------------------------------------
 (* What must hold.                                                           *)
@@ -378,4 +480,49 @@ NoLateSession == [][active' \subseteq active \/ lifecycle = "running"]_vars
 \* An accepted termination request always gets an answer when the session ends.
 TerminationAnswered ==
     admin = "waiting" /\ target \notin active => result # "none"
+
+OnlySelected ==
+    [][ /\ \A s \in active \ {target} :
+              /\ s \in active' /\ UNCHANGED <<closing[s], peer[s]>>
+              /\ pc'[s] = pc[s] \/ (pc[s] = "check" /\ pc'[s] = "engine")
+        /\ \A r \in Requests :
+              admin[r] = "found" /\ target \in active /\ admin'[r] # admin[r]
+              => closing'[target] ]_vars
+
+\* Includes an old handle retained across removal as well as a fresh lookup.
+NoRetarget ==
+    [][\A r \in Requests :
+         target \notin active /\ admin[r] \in {"new", "found"} /\ admin'[r] # admin[r]
+         => admin'[r] = "not_found" /\ UNCHANGED <<active, closing, table>>]_vars
+
+TerminationOutcomes ==
+    [][\A r \in Requests : admin'[r] # admin[r] =>
+         /\ admin[r] = "new" /\ target \in active => admin'[r] = "found"
+         /\ admin[r] = "found" /\ target \in active =>
+               admin'[r] = IF closing[target] THEN "join" ELSE "primary"
+         /\ admin[r] \in {"primary", "join"} =>
+               /\ target \notin active /\ result \in {"ok", "err"}
+               /\ admin'[r] = IF result = "err" THEN "failed"
+                              ELSE IF admin[r] = "join" THEN "already_closed" ELSE "terminated"]_vars
+
+\* Independent oracle: in Addresses each c denotes its client address, not
+\* the shared proxy or target. Check collection and the subsequent commands.
+ClientHit(s) == s \in deny \/ (peer[s] # None /\ peer[s] \in deny)
+OnlyDeniedClients ==
+    [][ /\ reload = "flag" /\ reload' # "flag" =>
+              /\ todo' = {s \in active : ClientHit(s)}
+              /\ entry # None => entry'.denied = (entry.denied \/ entry.conn \in deny)
+              /\ UNCHANGED <<active, closing>>
+        /\ LET checked == {s \in active : pc[s] = "check" /\ pc'[s] = "engine"}
+               inspected == checked \cup (todo \ todo')
+           IN inspected # {} =>
+               /\ UNCHANGED active
+               /\ \A t \in active :
+                    closing'[t] = (closing[t] \/ (ClientHit(t) /\ t \in inspected)) ]_vars
+
+DeniedRegistration ==
+    [][\A c \in Mode2 :
+          /\ pc[c] = "new" /\ c \in deny /\ pc'[c] # "new" =>
+              pc'[c] = "denied" /\ UNCHANGED <<table, entry, active>>
+          /\ pc[c] = "denied" /\ pc'[c] # "denied" => pc'[c] = "4014:ip_denied"]_vars
 =============================================================================
