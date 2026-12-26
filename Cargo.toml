@@ -38,6 +38,11 @@ vnc-relay-application = { path = "crates/app" }
 vnc-relay-domain = { path = "crates/domain" }
 vnc-relay-testkit = { path = "crates/testkit" }
 
+# Termination tests exercise a one-second management idle deadline even
+# during login. Run the real password check with optimized Argon2 code.
+[profile.test.package.argon2]
+opt-level = 2
+
 # Lint policy: docs/conventions/rust.md section 2.
 [workspace.lints.rust]
 # Only crates/adapters/src/terminal/windows_console.rs,
