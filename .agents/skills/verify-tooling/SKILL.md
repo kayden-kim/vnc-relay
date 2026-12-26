@@ -17,7 +17,7 @@ uv run --script .agents/skills/check.py tooling
 
 정상 설정(`Tooling.cfg`)의 모든 상태를 검사하고, `Tooling.tla`의 `\* fault:` 줄마다 그 고장을 넣어 적힌 속성이 깨지는지 확인한다. 결과는 통과든 위반이든 모두 `statechart` 스킬로 읽는다.
 
-동기화 커밋: `0bf36bc6690fe98990b5b790ddd092fdd546f582`
+동기화 커밋: `40e437552e6f05b3f28ea643df9a47dfb9ab2782`
 
 ## 지켜야 할 속성
 

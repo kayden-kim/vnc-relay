@@ -51,7 +51,7 @@ uv run --script .agents/skills/check.py matching
 
 ## 대상 코드와 모델
 
-동기화 커밋: `cfe8c8b1bb9cf1f7deaebb2954b91c88782c1b9b`
+동기화 커밋: `40e437552e6f05b3f28ea643df9a47dfb9ab2782`
 
 모델은 이 커밋의 아래 코드를 설명한다. `check.py`가 이 표를 읽어 코드를 비교하므로 첫 두 열의 형식을 유지한다.
 

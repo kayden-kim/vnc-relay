@@ -5,7 +5,7 @@ description: "VNC Relay의 초기 repeater 교환, Mode I target 연결, 101 뒤
 
 # relay stream 상태 머신 검증
 
-동기화 커밋: `cfe8c8b1bb9cf1f7deaebb2954b91c88782c1b9b`
+동기화 커밋: `40e437552e6f05b3f28ea643df9a47dfb9ab2782`
 
 ```
 uv run --script .agents/skills/check.py relay-stream

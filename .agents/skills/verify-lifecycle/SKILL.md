@@ -7,7 +7,7 @@ description: "vnc-relay의 서버 수명 주기(serve 시작 단계, readiness, 
 
 모델 `Lifecycle.tla`(설정 `Lifecycle.cfg`)는 가능한 모든 순서를 검사한다. 시험이 거의 닿지 않는 "시작 중에 온 종료 신호", "종료 처리 중에 난 리스너 실패" 같은 순서가 대상이다.
 
-동기화 커밋: `0bf36bc6690fe98990b5b790ddd092fdd546f582`
+동기화 커밋: `40e437552e6f05b3f28ea643df9a47dfb9ab2782`
 
 `Watch`는 `serve::start`에서 TLS·ticket 파일을 읽기 전에 실행하는 `file_watch::register`다. 등록 이후 `RegisteredWatch::into_watcher`가 초기 비교 기준을 만드는 과정은 `verify-reload`에서 검사한다.
 

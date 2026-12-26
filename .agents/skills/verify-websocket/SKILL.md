@@ -106,4 +106,4 @@ uv run --script .agents/skills/check.py websocket
 3. 검사 명령을 실행해 통과와 모든 결함 위반을 확인한다.
 4. 모델이 새 코드를 설명한다고 확인한 뒤에만 동기화 커밋을 옮긴다.
 
-동기화 커밋: `cfe8c8b1bb9cf1f7deaebb2954b91c88782c1b9b`
+동기화 커밋: `40e437552e6f05b3f28ea643df9a47dfb9ab2782`

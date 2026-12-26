@@ -7,7 +7,7 @@ description: 운영 로그·로그 파일 다시 열기·최근 로그 버퍼, �
 
 모델: `Telemetry.tla`, 설정: `Telemetry.cfg`. 시나리오 다섯 개(`log`, `src`, `closed`, `ipdb`, `hist`)는 서로 상태를 나누지 않고 `Init`에서 하나를 고른다.
 
-동기화 커밋: `0bf36bc6690fe98990b5b790ddd092fdd546f582`
+동기화 커밋: `40e437552e6f05b3f28ea643df9a47dfb9ab2782`
 
 ## 실행
 
