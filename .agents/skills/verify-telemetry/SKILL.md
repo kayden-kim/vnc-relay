@@ -7,13 +7,13 @@ description: 운영 로그·로그 파일 다시 열기·최근 로그 버퍼, �
 
 모델: `Telemetry.tla`, 설정: `Telemetry.cfg`. 시나리오 다섯 개(`log`, `src`, `closed`, `ipdb`, `hist`)는 서로 상태를 나누지 않고 `Init`에서 하나를 고른다.
 
-동기화 커밋: `40e437552e6f05b3f28ea643df9a47dfb9ab2782`
+[실행 명세](manifest.json) · [입력 변경과 재사용](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사). `just formal --skill verify-telemetry`으로 강제 실행한다. [코드 대조 기록](coverage.json)의 `sources`는 이 문서의 전이 설명과 함께 관리한다. 코드와 대조한 뒤에만 `sync_commit`을 갱신한다.
 
 ## 실행
 
 ```
-uv run --script .agents/skills/check.py telemetry
-uv run --script .agents/skills/check.py telemetry --scratch
+uv run --script scripts/formal_tlc.py telemetry
+uv run --script scripts/formal_tlc.py telemetry --scratch
 ```
 
 결과는 통과든 실패든 `statechart` 스킬로 읽는다. 위반은 코드 용어로 된 최단 경로로, 통과는 상태 이동 그림으로 보고한다.
@@ -95,7 +95,7 @@ uv run --script .agents/skills/check.py telemetry --scratch
 
 ## 실패 분류
 
-1. `check.py`가 cfg의 기준 실행에서 위반을 내면 `statechart`로 경로를 읽고 대응표의 코드에서 단계마다 대조한다.
+1. `formal_tlc.py`가 cfg의 기준 실행에서 위반을 내면 `statechart`로 경로를 읽고 대응표의 코드에서 단계마다 대조한다.
    - 코드가 그 순서를 막는다(잠금·가드가 있다) → 모델 오류. 동작의 원자 경계나 가드를 코드에 맞춘다.
    - 코드에서도 가능하다 → 결함. 불변식을 약하게 하지 말고 보고한다.
    - 코드가 의도적으로 바뀌었다 → 동기화 어긋남. 아래 절차를 따른다.

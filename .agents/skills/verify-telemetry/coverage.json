@@ -1,0 +1,37 @@
+{
+  "sync_commit": "40e437552e6f05b3f28ea643df9a47dfb9ab2782",
+  "sources": {
+    "crates/adapters/src/ops_log.rs": [
+      "JsonLinesEventSink::record, prepare, report_write_result",
+      "write_record, Output::torn",
+      "JsonLinesEventSink::reopen",
+      "RecentLogs::record"
+    ],
+    "crates/adapters/src/file_watch.rs": [
+      "reopen_log",
+      "ReloadWatcher::ip_db_changed, refresh_ip_db, attach_ip_info"
+    ],
+    "crates/app/src/sources.rs": [
+      "SourceStats::record, plan",
+      "Store::insert"
+    ],
+    "crates/domain/src/recent_closed.rs": [
+      "List::push"
+    ],
+    "crates/app/src/relay.rs": [
+      "recent_metadata와 recent.push 두 곳"
+    ],
+    "crates/app/src/ip_info.rs": [
+      "IpInfoService::read_keys, settle, IpLookup::set_all"
+    ],
+    "crates/adapters/src/ip_db.rs": [
+      "fingerprint, MmdbFileGateway::read"
+    ],
+    "crates/app/src/metrics/history.rs": [
+      "History::push, Ring::push"
+    ],
+    "crates/app/src/metrics/service.rs": [
+      "MetricsService::sample_history"
+    ]
+  }
+}

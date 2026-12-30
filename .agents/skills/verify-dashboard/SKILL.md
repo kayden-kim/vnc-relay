@@ -14,7 +14,7 @@ description: 대시보드 앱(`web/dashboard/app`), 로그인 화면(`web/dashbo
 저장소 루트에서 실행한다. Java 11 이상과 `uv`가 필요하다.
 
 ```shell
-uv run --script .agents/skills/check.py dashboard
+uv run --script scripts/formal_tlc.py dashboard
 ```
 
 | 종료 코드 | 뜻 | 할 일 |
@@ -122,7 +122,7 @@ uv run --script .agents/skills/check.py dashboard
 | `web/dashboard/app/components/dialog.js` | `createDialog`, `setBusy` | `Dlg*` | DOM 이벤트 하나 |
 | `web/dashboard/preview/preview.js` | `run`, `finish`, `fail` | `PreviewFail`, `PreviewFinish` | 한 번 실행 |
 
-동기화 커밋: `cfe8c8b1bb9cf1f7deaebb2954b91c88782c1b9b`
+[실행 명세](manifest.json) · [입력 변경과 재사용](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사). `just formal --skill verify-dashboard`으로 강제 실행한다. [코드 대조 기록](coverage.json)의 `sources`는 이 문서의 전이 설명과 함께 관리한다. 코드와 대조한 뒤에만 `sync_commit`을 갱신한다.
 
 ## 범위와 빠진 것
 
@@ -160,5 +160,5 @@ uv run --script .agents/skills/check.py dashboard
 추가 변형 `patch_pending_deny`는 `sources-deny.js`에서 `config_keys`의 차단 키 검사를 지운다. `sources_unblock_range_local_edit_off_and_error_states_in_browser`의 `pendingDenyList`가 차단 키 대기 중 PATCH 0건, 다른 키만 대기 중이면 1건을 차단·해제 각각에서 확인한다. 변형은 `090 block with relay.deny.sources pending: 0 PATCH`에서 실패하고 복원 뒤 통과해야 한다.
 
 ```shell
-uv run --script .agents/skills/check.py dashboard --scratch
+uv run --script scripts/formal_tlc.py dashboard --scratch
 ```

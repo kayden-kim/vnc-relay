@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "inputs": [
+    "crates/tray/src/main.rs",
+    "crates/tray/src/message_loop.rs",
+    "crates/tray/src/registry.rs",
+    "crates/tray/src/rules.rs",
+    "crates/tray/src/single_instance.rs",
+    "crates/tray/src/ui.rs",
+    "crates/tray/src/worker.rs",
+    "scripts/formal_tlc.py",
+    "scripts/formal_coverage.py"
+  ],
+  "env": [],
+  "tools": ["git", "java"],
+  "commands": {
+    "tray/Tray/AtMostOneIcon": ["python", "scripts/formal_tlc.py", "tray"],
+    "tray/Tray/CheckShowsObserved": ["python", "scripts/formal_tlc.py", "tray"],
+    "tray/Tray/ConfigLineAboveFailure": ["python", "scripts/formal_tlc.py", "tray"],
+    "tray/Tray/ConfigLineMatchesSnapshot": ["python", "scripts/formal_tlc.py", "tray"],
+    "tray/Tray/ExitSendsNothing": ["python", "scripts/formal_tlc.py", "tray"],
+    "tray/Tray/FailureIsForLatestClick": ["python", "scripts/formal_tlc.py", "tray"],
+    "tray/Tray/FailureKeptUntilNextClick": ["python", "scripts/formal_tlc.py", "tray"],
+    "tray/Tray/HandlerBeforeIcon": ["python", "scripts/formal_tlc.py", "tray"],
+    "tray/Tray/MenuFollowsState": ["python", "scripts/formal_tlc.py", "tray"],
+    "tray/Tray/OneIntentInFlight": ["python", "scripts/formal_tlc.py", "tray"],
+    "tray/Tray/ProbeComplete": ["python", "scripts/formal_tlc.py", "tray"],
+    "tray/Tray/QuotedToken": ["python", "scripts/formal_tlc.py", "tray"],
+    "tray/Tray/ReenableOnlyAfterFreshRead": ["python", "scripts/formal_tlc.py", "tray"],
+    "tray/Tray/RejectOnlyWhileHeld": ["python", "scripts/formal_tlc.py", "tray"],
+    "tray/Tray/RunWrittenOnlyByClick": ["python", "scripts/formal_tlc.py", "tray"],
+    "tray/Tray/RunningMeansReady": ["python", "scripts/formal_tlc.py", "tray"],
+    "tray/Tray/SignInAppliesIntent": ["python", "scripts/formal_tlc.py", "tray"],
+    "tray/Tray/UniqueConfig": ["python", "scripts/formal_tlc.py", "tray"]
+  }
+}

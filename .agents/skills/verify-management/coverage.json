@@ -1,0 +1,44 @@
+{
+  "sync_commit": "cfe8c8b1bb9cf1f7deaebb2954b91c88782c1b9b",
+  "sources": {
+    "crates/adapters/src/management_http/session_api.rs": [
+      "answer, check_in_slot, get_session, delete_session, csrf_header, poll_flag"
+    ],
+    "crates/adapters/src/management_http/query_api.rs": [
+      "answer"
+    ],
+    "crates/adapters/src/management_http/logs_api.rs": [
+      "answer"
+    ],
+    "crates/adapters/src/management_http/metrics_api.rs": [
+      "answer"
+    ],
+    "crates/adapters/src/management_http/sources_api.rs": [
+      "answer"
+    ],
+    "crates/adapters/src/management_http/config_api.rs": [
+      "answer"
+    ],
+    "crates/app/src/management.rs": [
+      "AdminAuth::new"
+    ],
+    "crates/app/src/management/login.rs": [
+      "login"
+    ],
+    "crates/domain/src/login_limit.rs": [
+      "count_failure, settle, check, record_failure"
+    ],
+    "crates/domain/src/admin_session.rs": [
+      "Table::remove, Table::prune, is_live, extend_idle"
+    ],
+    "crates/app/src/management/session.rs": [
+      "authorize, check_csrf, logout, touch, accept"
+    ],
+    "crates/adapters/src/management_http/terminate_api.rs": [
+      "answer"
+    ],
+    "crates/app/src/management/terminate.rs": [
+      "request_terminate, complete"
+    ]
+  }
+}

@@ -5,10 +5,10 @@ description: "VNC Relay의 초기 repeater 교환, Mode I target 연결, 101 뒤
 
 # relay stream 상태 머신 검증
 
-동기화 커밋: `40e437552e6f05b3f28ea643df9a47dfb9ab2782`
+[실행 명세](manifest.json) · [입력 변경과 재사용](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사). `just formal --skill verify-relay-stream`으로 강제 실행한다. [코드 대조 기록](coverage.json)의 `sources`는 이 문서의 전이 설명과 함께 관리한다. 코드와 대조한 뒤에만 `sync_commit`을 갱신한다.
 
 ```
-uv run --script .agents/skills/check.py relay-stream
+uv run --script scripts/formal_tlc.py relay-stream
 ```
 
 `RelayStream.tla`를 세 설정으로 검사한다. `RelayStream.cfg`는 초기 교환·대상 연결·세션 엔진, `Ticket.cfg`는 101 뒤 대조·만료, `Arrival.cfg`는 등록 잠금 안에서 두 번 읽은 시각이 다를 수 있는 경우다. 결과는 통과든 위반이든 모두 `statechart` 스킬로 읽는다. `--scratch`를 붙이면 격리된 소스 사본에서 아래 변형을 적용하고 복원하며 Rust 시험도 실행한다.

@@ -14,7 +14,7 @@ description: 중계 등록부(`RelayRuntime`)의 매칭·세션 활성화·차�
 저장소 루트에서 실행한다. Java 11 이상과 `uv`가 필요하다. TLC 1.7.4는 처음 한 번 `.work/downloads/`에 내려받고 SHA-256을 확인한다.
 
 ```shell
-uv run --script .agents/skills/check.py matching
+uv run --script scripts/formal_tlc.py matching
 ```
 
 이 명령은 세 가지를 확인한다.
@@ -51,9 +51,9 @@ uv run --script .agents/skills/check.py matching
 
 ## 대상 코드와 모델
 
-동기화 커밋: `40e437552e6f05b3f28ea643df9a47dfb9ab2782`
+[실행 명세](manifest.json) · [입력 변경과 재사용](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사). `just formal --skill verify-matching`으로 강제 실행한다. [코드 대조 기록](coverage.json)의 `sources`는 이 문서의 전이 설명과 함께 관리한다. 코드와 대조한 뒤에만 `sync_commit`을 갱신한다.
 
-모델은 이 커밋의 아래 코드를 설명한다. `check.py`가 이 표를 읽어 코드를 비교하므로 첫 두 열의 형식을 유지한다.
+모델은 동기화 커밋의 아래 코드를 설명한다. `formal_tlc.py`는 `coverage.json`의 경로를 기준으로 코드를 비교한다.
 
 | 파일 | 함수 | 모델 동작 | 한 단계인 근거 |
 | --- | --- | --- | --- |
@@ -138,14 +138,14 @@ uv run --script .agents/skills/check.py matching
 
 ## 코드가 바뀌었을 때
 
-1. `check.py`가 표시한 파일의 변경을 읽고, 잠금을 잡는 구간·조건·순서가 달라졌는지 본다.
+1. `formal_tlc.py`가 표시한 파일의 변경을 읽고, 잠금을 잡는 구간·조건·순서가 달라졌는지 본다.
 2. 달라졌으면 `RelayRegistry.tla`의 해당 동작과 대상 표를 코드에 맞춘다. 단계의 경계는 잠금의 경계와 같아야 한다. 새 조건을 지키는 코드에는 그 조건을 뺀 고장을 `Break`와 모듈의 `fault:` 주석에 더한다.
 3. 등록부 상태를 바꾸는 함수를 새로 만들었으면 대상 표에 넣는다.
-4. `uv run --script .agents/skills/check.py matching --full`을 실행한다. 종료 코드 1이면 위의 기준으로 버그와 모델 오류를 가른다.
+4. `uv run --script scripts/formal_tlc.py matching --full`을 실행한다. 종료 코드 1이면 위의 기준으로 버그와 모델 오류를 가른다.
 5. 코드를 커밋한 뒤, 모델이 그 커밋의 코드를 설명한다고 확인했을 때만 동기화 커밋을 그 해시로 바꾼다. 종료 코드를 0으로 만들려고 해시만 옮기지 않는다.
 
 ## 검출력 확인
 
-`uv run --script .agents/skills/check.py matching --scratch`는 격리된 사본에서 `relay/matching.rs`의 `dispatch`가 대기 연결의 주소를 현재 차단 목록과 대조하는 부분을 지운다. 목록을 게시했지만 대기표에 아직 표시하지 않은 사이에 뷰어가 도착하면 차단된 서버와 매칭된다. `an_arrival_never_matches_a_waiter_that_the_current_deny_list_covers`가 실패하고 복원한 뒤에는 통과해야 한다. 별도로 모델의 `match_trusts_flag`에서 같은 순서로 `DeniedNeverMatches`가 깨져야 한다.
+`uv run --script scripts/formal_tlc.py matching --scratch`는 격리된 사본에서 `relay/matching.rs`의 `dispatch`가 대기 연결의 주소를 현재 차단 목록과 대조하는 부분을 지운다. 목록을 게시했지만 대기표에 아직 표시하지 않은 사이에 뷰어가 도착하면 차단된 서버와 매칭된다. `an_arrival_never_matches_a_waiter_that_the_current_deny_list_covers`가 실패하고 복원한 뒤에는 통과해야 한다. 별도로 모델의 `match_trusts_flag`에서 같은 순서로 `DeniedNeverMatches`가 깨져야 한다.
 
 또 다른 사본 변형은 `management/terminate.rs`의 `complete`가 성공한 합류자에게도 `terminated`를 반환하게 한다. `join_waits_then_audits_already_closed_with_the_same_summary`가 `AlreadyClosed` 비교에서 실패하고 복원 뒤 통과해야 한다. 이 시험은 이미 정해진 합류 표지를 사용한다. 모델은 `join_reports_terminated`와 별개로 `join_initiates`를 넣어 수락 시점의 표지 결정도 검사한다.

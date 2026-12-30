@@ -1,0 +1,62 @@
+{
+  "sync_commit": "cfe8c8b1bb9cf1f7deaebb2954b91c88782c1b9b",
+  "sources": {
+    "web/dashboard/app/router.js": [
+      "mountRouter (show, navigate, holdLinks), routeOf"
+    ],
+    "web/dashboard/app/shell.js": [
+      "signOutUrl, isSigningOut"
+    ],
+    "web/dashboard/app/api.js": [
+      "exchange, isUnauthorized, getQuery, terminateSession"
+    ],
+    "web/dashboard/app/session.js": [
+      "bootstrap, runQuery, onRefresh, terminateSessionNow, sendTerminate, markGone, signOut, dispose"
+    ],
+    "web/dashboard/app/operations.js": [
+      "runQuery, schedule, refreshAll, bootstrap, endSession"
+    ],
+    "web/dashboard/app/query.js": [
+      "beginQuery, endQuery, showBusy"
+    ],
+    "web/dashboard/app/settings.js": [
+      "load, review, showReview, save, dispose"
+    ],
+    "web/dashboard/app/settings-model.js": [
+      "canEdit, inspectInputs"
+    ],
+    "web/dashboard/app/logs.js": [
+      "fetchInitialLogs, pollNewLogs, loadOlder, downloadJsonLines, schedulePoll, onRefresh"
+    ],
+    "web/dashboard/app/metrics.js": [
+      "load, schedulePoll, onRefresh, onPeriodChange"
+    ],
+    "web/dashboard/app/metrics-model.js": [
+      "isNewProcess, mergeHistory, historyAfter"
+    ],
+    "web/dashboard/app/sources.js": [
+      "load, onPeriodChange, denyStatusCell, openDeny, confirmDeny, finishDeny, settleDeny, focusDenyCaller"
+    ],
+    "web/dashboard/app/sources-deny.js": [
+      "changeDenyList, patchNotice"
+    ],
+    "web/dashboard/app/sources-model.js": [
+      "denyCell, isRangeEntry, listForBlock, listForUnblock"
+    ],
+    "web/dashboard/login/login.js": [
+      "mountLogin, submit, sendLogin"
+    ],
+    "web/dashboard/app/language.js": [
+      "chooseLanguage, saveLanguage"
+    ],
+    "web/dashboard/login/language.js": [
+      "chooseLanguage"
+    ],
+    "web/dashboard/app/components/dialog.js": [
+      "createDialog, setBusy"
+    ],
+    "web/dashboard/preview/preview.js": [
+      "run, finish, fail"
+    ]
+  }
+}

@@ -7,11 +7,11 @@ description: 접속 ticket 검증·역할 구분·만료 경계와 사용 기록
 
 기록 시각에 만료된 요청은 받지 않고(ValidAtRecord), 기록이 유효한 동안 같은 역할의 같은 식별자를 두 번 받지 않으며(NoDuplicate), 다른 역할의 기록은 독립적이다(IndependentRoles). 위반하면 접속을 잘못 허용하거나 거절한다. JSON 멤버 이름은 객체마다 따로 비교해야 한다(MemberScope).
 
-저장소 루트에서 `uv run --script .agents/skills/check.py ticket`를 실행한다. Java 11 이상과 uv가 필요하다. 첫 실행은 SHA-256을 확인한 TLC 1.7.4를 사용한다. 기본 모델과 각 `fault:` 변형의 예상 위반을 검사한다. 0은 통과, 1은 검사 실패, 2는 대상 파일 변경이다. 성공과 실패 모두 `statechart` 스킬로 `.work/tmp/verification/ticket/` 아래 각 결과의 모델과 설정을 읽는다.
+저장소 루트에서 `uv run --script scripts/formal_tlc.py ticket`를 실행한다. Java 11 이상과 uv가 필요하다. 첫 실행은 SHA-256을 확인한 TLC 1.7.4를 사용한다. 기본 모델과 각 `fault:` 변형의 예상 위반을 검사한다. 0은 통과, 1은 검사 실패, 2는 대상 파일 변경이다. 성공과 실패 모두 `statechart` 스킬로 `.work/tmp/verification/ticket/` 아래 각 결과의 모델과 설정을 읽는다.
 
 ## 코드와 전이
 
-동기화 커밋: `cfe8c8b1bb9cf1f7deaebb2954b91c88782c1b9b`
+[실행 명세](manifest.json) · [입력 변경과 재사용](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사). `just formal --skill verify-ticket`으로 강제 실행한다. [코드 대조 기록](coverage.json)의 `sources`는 이 문서의 전이 설명과 함께 관리한다. 코드와 대조한 뒤에만 `sync_commit`을 갱신한다.
 
 | 파일 | 함수 | 대응·원자성 |
 | --- | --- | --- |
@@ -36,7 +36,7 @@ description: 접속 ticket 검증·역할 구분·만료 경계와 사용 기록
 
 ## 판정과 갱신
 
-`uv run --script .agents/skills/check.py ticket --scratch`는 격리된 사본에서 `try_record`의 `if expires_at <= now {`를 `if expires_at < now {`로 바꾼다. 만료 시각과 기록 시각이 같아도 요청을 받으므로 `a_ticket_that_ended_by_the_record_time_is_not_recorded_again`이 실패해야 한다. 복원한 뒤에는 같은 시험이 통과해야 한다. 별도로 모델의 `stale_time`에서 19초에 검사한 요청을 20초에 기록하면 `ValidAtRecord`가 깨져야 한다.
+`uv run --script scripts/formal_tlc.py ticket --scratch`는 격리된 사본에서 `try_record`의 `if expires_at <= now {`를 `if expires_at < now {`로 바꾼다. 만료 시각과 기록 시각이 같아도 요청을 받으므로 `a_ticket_that_ended_by_the_record_time_is_not_recorded_again`이 실패해야 한다. 복원한 뒤에는 같은 시험이 통과해야 한다. 별도로 모델의 `stale_time`에서 19초에 검사한 요청을 20초에 기록하면 `ValidAtRecord`가 깨져야 한다.
 
 같은 명령은 `Policy::check`의 기동 시각 경계(`allow_start_equal`), sx 동등 시각(`skew_session`), 요청 역할과 aud 비교(`wrong_audience`)도 사본에서 하나씩 바꾼다. `scratch.json`에 지정한 각 시험이 실패하고 원복 뒤 통과해야 한다. 헤더와 주소의 고장은 모델 검사만 한다.
 

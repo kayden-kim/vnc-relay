@@ -186,7 +186,7 @@ def _existing(history, commit, name, protected):
                    _violations(content.decode("utf-8-sig"), protected))
 
 
-def check_styles(root, config):
+def check_styles(root, config, screens=()):
     files = set()
     if not isinstance(config["css"], list):
         raise ValueError("css에는 파일 경로 패턴 목록이 필요합니다.")
@@ -206,6 +206,12 @@ def check_styles(root, config):
         raise ValueError("css와 protected에 화면 CSS 경로와 보호할 클래스명·변수명을 지정하세요.")
     protected = set(protected)
     allowed = css_exceptions(root, config.get("exceptions", []))
+    if screens:
+        if unknown := set(screens) - {path.stem for path in files}:
+            raise ValueError(f"알 수 없는 화면: {', '.join(sorted(unknown))}")
+        files = {path for path in files if path.stem in screens}
+        names = {path.relative_to(root).as_posix() for path in files}
+        allowed = {key: value for key, value in allowed.items() if key[0] in names}
     errors = []
     unchanged = Counter()
     with closing(History(root)) as history:
@@ -244,13 +250,13 @@ def check_styles(root, config):
     return errors
 
 
-def main(root):
+def main(root, screens=()):
     try:
         with (root / "design-check.toml").open("rb") as settings:
             config = tomllib.load(settings)
         if config.get("only") != "css":
             raise ValueError('이 저장소는 only = "css"로 검사합니다. 브라우저 시험은 cargo xtask gate에서 실행하세요.')
-        errors = check_styles(root, config)
+        errors = check_styles(root, config, screens)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         print(f"design-implementation: {exc}", file=sys.stderr)
         return 1
@@ -260,4 +266,4 @@ def main(root):
 
 
 if __name__ == "__main__":
-    sys.exit(main(Path(__file__).resolve().parents[1]))
+    sys.exit(main(Path(__file__).resolve().parents[1], sys.argv[1:]))

@@ -1,0 +1,47 @@
+{
+  "sync_commit": "40e437552e6f05b3f28ea643df9a47dfb9ab2782",
+  "sources": {
+    "crates/adapters/src/net.rs": [
+      "admit, AllowSource::denies_in, permits_in"
+    ],
+    "crates/adapters/src/upgrade.rs": [
+      "check, Refusal::answer",
+      "read_head, check"
+    ],
+    "crates/domain/src/forwarded_for.rs": [
+      "client_ip"
+    ],
+    "crates/adapters/src/websocket.rs": [
+      "check_upgrade, upgrade, connection",
+      "connection(biased select!), upgrade, check_upgrade, refuse"
+    ],
+    "crates/app/src/relay/matching.rs": [
+      "dispatch, removal_reason"
+    ],
+    "crates/app/src/relay.rs": [
+      "ConnectionContext::client_ip, RelayRuntime::close_denied, close_if_denied"
+    ],
+    "crates/app/src/relay/session.rs": [
+      "SessionCommand, close_actions"
+    ],
+    "crates/adapters/src/websocket_stream.rs": [
+      "poll_close",
+      "poll_read",
+      "poll_write, poll_flush",
+      "poll_flush_pending_pong",
+      "poll_keepalive",
+      "poll_close, poll_flush_pending_close",
+      "poll_terminal_disposal"
+    ],
+    "crates/adapters/src/websocket_stream/frame.rs": [
+      "FrameDecoder::try_parse_header",
+      "read_payload_from_leftover, advance_payload, process_control_frame"
+    ],
+    "crates/adapters/src/websocket_stream/keepalive.rs": [
+      "Keepalive::poll, sent, pong, skip_ticks"
+    ],
+    "crates/adapters/src/request_deadline.rs": [
+      "Deadlined::note_read, expired, resume_for_response, IdleTimerHandle::pause_for_termination"
+    ]
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "inputs": [
+    "crates/adapters/src/config_edit.rs",
+    "crates/adapters/src/file_watch.rs",
+    "crates/adapters/src/file_watch/feed.rs",
+    "crates/adapters/src/tls.rs",
+    "crates/app/src/management/config.rs",
+    "crates/app/src/reload/service.rs",
+    "crates/app/src/reload/snapshot.rs",
+    "crates/app/src/reload/ticket_keys.rs",
+    "src/serve.rs",
+    "scripts/formal_tlc.py",
+    "scripts/formal_coverage.py"
+  ],
+  "env": [],
+  "tools": ["git", "java"],
+  "commands": {
+    "reload/Files/FileConverged": ["python", "scripts/formal_tlc.py", "reload"],
+    "reload/Patch/PatchConverged": ["python", "scripts/formal_tlc.py", "reload"],
+    "reload/ReloadConfig/Atomic": ["python", "scripts/formal_tlc.py", "reload"],
+    "reload/ReloadConfig/CandidateWatched": ["python", "scripts/formal_tlc.py", "reload"],
+    "reload/ReloadConfig/NeverInvalid": ["python", "scripts/formal_tlc.py", "reload"],
+    "reload/ReloadConfig/NoClobber": ["python", "scripts/formal_tlc.py", "reload"],
+    "reload/ReloadConfig/NoPublishAfterStop": ["python", "scripts/formal_tlc.py", "reload"],
+    "reload/ReloadConfig/NoStaleCommit": ["python", "scripts/formal_tlc.py", "reload"],
+    "reload/ReloadConfig/NoWriteAfterClose": ["python", "scripts/formal_tlc.py", "reload"],
+    "reload/ReloadConfig/RetryHeals": ["python", "scripts/formal_tlc.py", "reload"],
+    "reload/ReloadConfig/StartupBytes": ["python", "scripts/formal_tlc.py", "reload"],
+    "reload/ReloadConfig/StartupQueued": ["python", "scripts/formal_tlc.py", "reload"]
+  }
+}

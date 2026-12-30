@@ -18,8 +18,10 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from pathlib import Path
 
-SKILLS = Path(__file__).resolve().parent
-ROOT = SKILLS.parents[1]
+from formal_coverage import fields, read
+
+ROOT = Path(__file__).resolve().parents[1]
+SKILLS = ROOT / '.agents/skills'
 WORK = ROOT / '.work/tmp/verification'
 JAR = ROOT / '.work/downloads/tla2tools-1.7.4.jar'
 URL = 'https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar'
@@ -28,12 +30,20 @@ JAVA = os.environ.get('JAVA') or shutil.which('java')
 
 
 def baseline(skill):
-    text = (skill / 'SKILL.md').read_text(encoding='utf-8')
-    commit = re.search(r'동기화 커밋: `([0-9a-f]{40})`', text)
-    paths = set(re.findall(r'^\| `([^`]+\.(?:rs|js|py|ts|html))` \| `', text, re.M))
-    if not commit or not paths:
-        raise ValueError(f'{skill.name}: 동기화 커밋 또는 대상 표 누락')
-    revision = commit[1]
+    path = skill / 'coverage.json'
+    record = read(path)
+    fields(record, {'sync_commit', 'sources'}, set(), path)
+    revision = record.get('sync_commit')
+    sources = record.get('sources')
+    if not isinstance(revision, str) or not re.fullmatch('[0-9a-f]{40}', revision):
+        raise ValueError(f'{skill.name}: 잘못된 동기화 커밋')
+    if not isinstance(sources, dict) or not sources or any(
+        not isinstance(symbols, list) or not symbols or
+        any(not isinstance(symbol, str) or not symbol.strip() for symbol in symbols)
+        for symbols in sources.values()
+    ):
+        raise ValueError(f'{skill.name}: 코드 대조 대상 또는 심볼 누락')
+    paths = set(sources)
     output = subprocess.check_output(['git', 'ls-tree', '-r', revision, '--', *sorted(paths)], cwd=ROOT)
     expected = {}
     for row in output.decode().splitlines():
@@ -146,10 +156,10 @@ class Coverage:
             self.by_config.setdefault(config, []).append(prop)
 
     @staticmethod
-    def configured():
+    def configured(configs=None):
         # Here the registry uses plural blocks; other models use one directive per line.
         keys = set()
-        for cfg in SKILLS.glob('verify-*/*.cfg'):
+        for cfg in SKILLS.glob('verify-*/*.cfg') if configs is None else configs:
             prefix = f'{cfg.parent.name[7:]}/{cfg.stem}/'
             block = False
             for line in cfg.read_text(encoding='utf-8').splitlines():
@@ -188,6 +198,38 @@ class Coverage:
         print(f'정상 모델 실행 결과: {self.path}')
 
 
+class SelectedRun:
+    """One isolated TLC batch. Keep property verdicts distinct from mutation failures."""
+
+    def __init__(self, skill, trace):
+        self.trace = trace
+        self.files = {Path(__file__).resolve(), *skill.glob('*.tla')}
+        self.results = {}
+        self.complete = True
+
+    def record(self, slug, cfg, log_path, ok, violated):
+        self.files.add(cfg)
+        for key in Coverage.configured([cfg]):
+            prop = key.rsplit('/', 1)[1]
+            self.results[key] = 'passed' if ok else 'failed' if prop == violated else 'not_run'
+
+    def parsed(self, module, cfg, log):
+        # TLC receives only the copied module/config and the checksum-pinned distribution.
+        # The parser lists every imported module, including the standard modules.
+        parsed = {Path(path.strip()).name for path in re.findall(r'^Parsing file (.+)$', log, re.M)}
+        if module.name not in parsed or parsed - {module.name, 'Naturals.tla', 'Integers.tla',
+                                                'Sequences.tla', 'FiniteSets.tla'}:
+            self.complete = False
+        self.files.update((module, cfg))
+        print(log)
+
+    def save(self):
+        self.trace.write_text(json.dumps({
+            'files': sorted(path.relative_to(ROOT).as_posix() for path in self.files),
+            'complete': self.complete, 'properties': self.results,
+        }), encoding='utf-8')
+
+
 def tlc(module, cfg, fault='none', rule=None, *, coverage=None):
     slug = module.parent.name.removeprefix('verify-')
     name = cfg.stem if rule is None else fault
@@ -210,6 +252,8 @@ def tlc(module, cfg, fault='none', rule=None, *, coverage=None):
     violation = re.search(r'(?:Invariant|property) (\w+) is violated', log)
     count = re.search(r'(\d+) distinct states found, 0 states left on queue', log)
     ok = (result.returncode == 0 and count and not violation) if not rule else (violation and violation[1] == rule)
+    if isinstance(coverage, SelectedRun):
+        coverage.parsed(module, cfg, log)
     if coverage is not None and rule is None:
         coverage.record(slug, cfg, folder / 'tlc.log', ok, violation[1] if violation else '')
     if not ok:
@@ -220,7 +264,9 @@ def tlc(module, cfg, fault='none', rule=None, *, coverage=None):
 
 
 def check(skill, options, root):
-    expected = baseline(skill)
+    # The selector checks source drift even for a reused pass.
+    selected = isinstance(options.coverage, SelectedRun)
+    expected = {} if selected else baseline(skill)
     drift = changes(expected)
     if drift:
         print('  동기화 필요:', ', '.join(drift))
@@ -239,12 +285,14 @@ def check(skill, options, root):
         raise ValueError(f'{module}: 설정 누락')
     results.extend(tlc(module, cfg, coverage=options.coverage) for cfg in configs)
     with ThreadPoolExecutor(3) as pool:
-        jobs = [pool.submit(tlc, module, cfg, name, rule) for name, (cfg, rule) in faults.items()]
+        jobs = [pool.submit(tlc, module, cfg, name, rule, coverage=options.coverage)
+                for name, (cfg, rule) in faults.items()]
         results.extend(job.result() for job in jobs)
     return 1 if not all(results) else 2 if drift else 0
 
 
 def main():
+    global WORK
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('systems', nargs='*', help='서브시스템 이름. 생략하면 전체')
     parser.add_argument('--full', action='store_true', help='매칭의 연결 5개 범위 포함')
@@ -261,6 +309,11 @@ def main():
         parser.error('대상: ' + ', '.join(skills))
     if not JAVA:
         parser.error('Java 11 이상 필요')
+    if trace := os.environ.get('FORMAL_READS'):
+        if len(systems) != 1 or options.scratch or options.coverage or options.full:
+            parser.error('선택 실행은 스킬 하나의 기본 검사만 지원합니다')
+        options.coverage = SelectedRun(skills[systems[0]], Path(trace))
+        WORK = Path(trace).parent / 'tlc'
     WORK.mkdir(parents=True, exist_ok=True)
     if not JAR.exists():
         JAR.parent.mkdir(parents=True, exist_ok=True)

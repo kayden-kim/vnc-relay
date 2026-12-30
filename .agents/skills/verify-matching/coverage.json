@@ -1,0 +1,53 @@
+{
+  "sync_commit": "40e437552e6f05b3f28ea643df9a47dfb9ab2782",
+  "sources": {
+    "crates/app/src/relay/matching.rs": [
+      "fn dispatch",
+      "fn register",
+      "fn wait",
+      "fn removal_reason",
+      "fn deny",
+      "fn into_connection",
+      "Drop for WaitingGuard",
+      "Drop for ClaimGuard"
+    ],
+    "crates/app/src/relay.rs": [
+      "fn reject_connection",
+      "fn client_ip",
+      "fn run_pair",
+      "fn start_close_locked",
+      "fn close_if_denied",
+      "fn close_denied",
+      "fn request_terminate",
+      "fn begin_shutdown",
+      "fn force_if_due",
+      "fn force_locked",
+      "Drop for ActiveGuard"
+    ],
+    "crates/adapters/src/websocket_stream.rs": [
+      "fn poll_close"
+    ],
+    "crates/app/src/relay/target.rs": [
+      "fn dispatch"
+    ],
+    "crates/app/src/management/terminate.rs": [
+      "fn request_terminate",
+      "fn complete"
+    ],
+    "crates/domain/src/matching.rs": [
+      "fn arrive",
+      "fn remove_waiting",
+      "fn activate",
+      "fn cancel_claim",
+      "fn begin_closing",
+      "fn release"
+    ],
+    "crates/app/src/reload/service.rs": [
+      "fn commit_if"
+    ],
+    "crates/app/src/reload/snapshot.rs": [
+      "fn publish_if",
+      "fn with_current"
+    ]
+  }
+}

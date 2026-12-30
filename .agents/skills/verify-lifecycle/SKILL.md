@@ -7,14 +7,14 @@ description: "vnc-relay의 서버 수명 주기(serve 시작 단계, readiness, 
 
 모델 `Lifecycle.tla`(설정 `Lifecycle.cfg`)는 가능한 모든 순서를 검사한다. 시험이 거의 닿지 않는 "시작 중에 온 종료 신호", "종료 처리 중에 난 리스너 실패" 같은 순서가 대상이다.
 
-동기화 커밋: `40e437552e6f05b3f28ea643df9a47dfb9ab2782`
+[실행 명세](manifest.json) · [입력 변경과 재사용](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사). `just formal --skill verify-lifecycle`으로 강제 실행한다. [코드 대조 기록](coverage.json)의 `sources`는 이 문서의 전이 설명과 함께 관리한다. 코드와 대조한 뒤에만 `sync_commit`을 갱신한다.
 
 `Watch`는 `serve::start`에서 TLS·ticket 파일을 읽기 전에 실행하는 `file_watch::register`다. 등록 이후 `RegisteredWatch::into_watcher`가 초기 비교 기준을 만드는 과정은 `verify-reload`에서 검사한다.
 
 ## 실행
 
 ```
-uv run --script .agents/skills/check.py lifecycle
+uv run --script scripts/formal_tlc.py lifecycle
 ```
 
 결과는 통과든 위반이든 모두 `statechart` 스킬로 읽는다. `--scratch`를 붙이면 격리한 소스 사본에서 아래 Rust 시험도 실행한다.

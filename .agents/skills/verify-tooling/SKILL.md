@@ -12,12 +12,12 @@ description: 개발 도구(`xtask`), `scripts/`, 시험 도구(`crates/testkit`)
 저장소 루트에서 실행한다. Java 11 이상과 `uv`가 필요하다.
 
 ```shell
-uv run --script .agents/skills/check.py tooling
+uv run --script scripts/formal_tlc.py tooling
 ```
 
 정상 설정(`Tooling.cfg`)의 모든 상태를 검사하고, `Tooling.tla`의 `\* fault:` 줄마다 그 고장을 넣어 적힌 속성이 깨지는지 확인한다. 결과는 통과든 위반이든 모두 `statechart` 스킬로 읽는다.
 
-동기화 커밋: `40e437552e6f05b3f28ea643df9a47dfb9ab2782`
+[실행 명세](manifest.json) · [입력 변경과 재사용](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사). `just formal --skill verify-tooling`으로 강제 실행한다. [코드 대조 기록](coverage.json)의 `sources`는 이 문서의 전이 설명과 함께 관리한다. 코드와 대조한 뒤에만 `sync_commit`을 갱신한다.
 
 ## 지켜야 할 속성
 
@@ -48,7 +48,7 @@ uv run --script .agents/skills/check.py tooling
 
 ## 대상 코드와 모델
 
-`check.py`가 이 표의 파일을 동기화 커밋과 비교한다. 첫 두 열의 형식을 유지한다. 한 단계의 경계는 코드에서 다른 것이 끼어들 수 있는 지점이다.
+`formal_tlc.py`가 `coverage.json`의 파일을 동기화 커밋과 비교한다. 한 단계의 경계는 코드에서 다른 것이 끼어들 수 있는 지점이다.
 
 | 파일 | 함수 | 모델 동작 | 한 단계인 근거 |
 | --- | --- | --- | --- |
@@ -100,7 +100,7 @@ uv run --script .agents/skills/check.py tooling
 
 ## 코드가 바뀌었을 때
 
-1. `check.py`가 알려 준 파일의 `git diff`에서 조건, 순서, 잠금, 소유권 이동이 바뀌었는지 본다.
+1. `formal_tlc.py`가 알려 준 파일의 `git diff`에서 조건, 순서, 잠금, 소유권 이동이 바뀌었는지 본다.
 2. 바뀌었으면 해당 동작과 위 표를 맞추고, 새 조건마다 그 조건을 뺀 `Break` 분기와 `\* fault: <이름> <속성>` 줄, 새 속성이면 `Tooling.cfg`의 `INVARIANT` 줄을 더한다.
 3. 새 상태 소유자나 새 상태 기계를 만들었으면 시나리오를 더하거나 빠진 것에 이유를 적는다.
 4. 실행해 통과하고 모든 고장이 검출되면, 커밋한 코드를 모델이 설명한다고 확인한 뒤에만 동기화 커밋을 그 해시로 바꾼다.

@@ -7,11 +7,11 @@ description: 관리자 로그인과 계정·출발지별 실패 제한, 비밀�
 
 검사 중인 작업은 슬롯을 유지하고(SlotHeld), 제한 중 로그인은 거절한다(Lockout). 유휴 기한은 절대 기한을 넘지 않고(AbsoluteBound), 종료 접수 시 세션이 살아 있어야 하며(LiveAcceptance), 성공 응답에는 종료 결과가 필요하다(Completion). 깨지면 작업 수 상한을 넘거나 만료된 요청이 세션을 끊고 잘못된 성공을 보고할 수 있다.
 
-저장소 루트에서 `uv run --script .agents/skills/check.py management`를 실행한다. Java 11 이상과 uv가 필요하다. 첫 실행은 SHA-256을 확인한 TLC 1.7.4를 사용한다. 기본 모델과 각 `fault:` 변형의 예상 위반을 검사한다. 0은 통과, 1은 검사 실패, 2는 대상 파일 변경이다. 성공과 실패 모두 `statechart` 스킬로 `.work/tmp/verification/management/` 아래 각 결과의 모델과 설정을 읽는다.
+저장소 루트에서 `uv run --script scripts/formal_tlc.py management`를 실행한다. Java 11 이상과 uv가 필요하다. 첫 실행은 SHA-256을 확인한 TLC 1.7.4를 사용한다. 기본 모델과 각 `fault:` 변형의 예상 위반을 검사한다. 0은 통과, 1은 검사 실패, 2는 대상 파일 변경이다. 성공과 실패 모두 `statechart` 스킬로 `.work/tmp/verification/management/` 아래 각 결과의 모델과 설정을 읽는다.
 
 ## 코드와 전이
 
-동기화 커밋: `cfe8c8b1bb9cf1f7deaebb2954b91c88782c1b9b`
+[실행 명세](manifest.json) · [입력 변경과 재사용](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사). `just formal --skill verify-management`으로 강제 실행한다. [코드 대조 기록](coverage.json)의 `sources`는 이 문서의 전이 설명과 함께 관리한다. 코드와 대조한 뒤에만 `sync_commit`을 갱신한다.
 
 | 파일 | 함수 | 대응·원자성 |
 | --- | --- | --- |
@@ -46,7 +46,7 @@ description: 관리자 로그인과 계정·출발지별 실패 제한, 비밀�
 
 ## 판정과 갱신
 
-`uv run --script .agents/skills/check.py management --scratch`는 격리된 사본에서 `accept`의 `.filter(|session| session.is_live(mono))`를 지운다. 인증·CSRF 검사 후 유휴 기한에 도달해도 명령을 실행하므로 `expiry_after_authorization_prevents_command_execution`이 실패해야 한다. 복원한 뒤에는 같은 시험이 통과해야 한다. 별도로 모델의 `expired_accept`에서 로그인 → 인증·CSRF 통과 → 본문 대기 중 만료 → 종료 접수 순으로 `LiveAcceptance`가 깨져야 한다.
+`uv run --script scripts/formal_tlc.py management --scratch`는 격리된 사본에서 `accept`의 `.filter(|session| session.is_live(mono))`를 지운다. 인증·CSRF 검사 후 유휴 기한에 도달해도 명령을 실행하므로 `expiry_after_authorization_prevents_command_execution`이 실패해야 한다. 복원한 뒤에는 같은 시험이 통과해야 한다. 별도로 모델의 `expired_accept`에서 로그인 → 인증·CSRF 통과 → 본문 대기 중 만료 → 종료 접수 순으로 `LiveAcceptance`가 깨져야 한다.
 
 같은 명령은 `scratch.json`의 CSRF 누락, 다른 세션까지 삭제, 이전 토큰 유지, 창 경계 포함, 출발지 제한 누락도 각각 독립된 변경으로 검사한다. 지정 시험 하나만 실패하고 원복 후 통과해야 한다. `--scratch`가 모든 모델 변형을 제품에 넣는 것은 아니다.
 

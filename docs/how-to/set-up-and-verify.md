@@ -202,11 +202,30 @@ Linux 전용 `tests/relay_dead_peer_linux.rs`는 사용자·네트워크 네임�
 
 저장소 루트에서 Java 11 이상, Git과 uv로 실행한다. 처음 실행할 때 TLC 1.7.4를 내려받아 SHA-256을 확인한다. 상태 전이의 순서가 달라져도 약속한 동작을 지키는지 유한한 범위에서 탐색한다.
 
+**일상적인 변경 검사**는 저장소 루트에서 다음 순서로 실행한다. 신뢰하는 변경에서만 실행한다. 첫 실행은 전부, 이후에는 입력이 달라졌거나 유효한 통과 기록이 없는 스킬만 검사한다.
+
 ```shell
-uv run --script .agents/skills/check.py
+just formal --plan
+just formal
+just formal-coverage --current --strict
+just formal-coverage --current --check
 ```
 
-이름을 나열하면 해당 영역만 검사한다(예: `uv run --script .agents/skills/check.py matching reload`). `--full`은 매칭의 연결 5개 범위도 포함한다. 재로드의 `Patch.cfg`·`Files.cfg`, 로그의 `Rotation.cfg`, 대시보드의 `Focus.cfg`는 기본 검사에 포함된다.
+- `--plan`은 선정 이유만 표시한다. `just formal --fresh`는 모두, `just formal --skill verify-relay-stream`은 지정한 스킬만 강제 실행한다. 일부 실행으로 전체 통과를 판정하지 않는다.
+- 각 스킬의 `manifest.json`은 [공통 v1 양식](../templates/formal-manifest.template.json)을 따른다. `inputs`에 제품 파일과 공통 실행 코드를, `commands`에 기본 설정의 정상 검사 ID(`영역/설정명/속성`)별 명령을 적는다. 계획·실행·현재 집계 모두 [스키마](../templates/formal-manifest.v1.schema.json)와 실제 설정을 대조한다. 첫 실행은 `uv`가 `jsonschema` 4.25.1을 설치할 수 있다.
+- 같은 스킬의 TLC 명령은 한 번만 실행한다. 기본 설정과 모델 결함 변형을 함께 검사하고, 정상 속성별 결과만 집계한다. `Full.cfg`와 실제 코드 변형은 아래 별도 명령으로 검사한다.
+- `coverage.json`의 `sources`에는 파일별 함수·타입을, `sync_commit`에는 모델과 일치함을 확인한 커밋을 기록한다. `SKILL.md`에는 전이와 잠금 경계를 설명한다. 대상 파일을 추가하면 명세의 `inputs`에도 넣는다. 대조 기록만 바꾸면 다시 실행하지 않지만, 커밋 차이는 재사용할 때도 확인한다.
+- [선택 기준](AGENTS.md#형식-검증-선택-실행)에 따라 스킬의 모델·설정·명세, 등록한 입력, 공통 스키마와 도구·환경을 비교한다. 미분류 경로나 공통 스키마가 바뀌면 전체를 실행한다.
+- `.work/reports/formal/verify-이름/last.json`과 번호별 로그가 근거다. TLC는 임시 폴더에서 복사한 모델과 설정으로 실행하고 파싱한 모듈을 확인한다. 읽은 입력이 불명확하면 재사용·집계하지 않는다. 실패·중단·근거 손상 후에는 원인을 해결하고 `just formal`을 다시 실행한다.
+- 종료 코드 1은 검사 실패, 2는 입력 오류 또는 코드 대조 필요다. 동기화 커밋은 자동으로 옮기지 않는다. `--current`는 현재 지문에 맞는 결과만 집계하며 `--check`는 보고서를 덮어쓰지 않고 비교한다. 집계는 실행이나 코드 대조를 대신하지 않는다.
+
+**재사용 없이 직접 검사**하려면 아래 명령을 쓴다. 직접 실행 결과와 선택 실행 기록은 별개다.
+
+```shell
+uv run --script scripts/formal_tlc.py
+```
+
+이름을 나열하면 해당 영역만 검사한다(예: `uv run --script scripts/formal_tlc.py matching reload`). `--full`은 매칭의 연결 5개 범위도 포함한다. 재로드의 `Patch.cfg`·`Files.cfg`, 로그의 `Rotation.cfg`, 대시보드의 `Focus.cfg`는 기본 검사에 포함된다.
 
 **실제 코드의 결함 검출 확인**: 위 명령에 `--scratch`를 붙인다. Rust 빌드 환경이 필요하고 대시보드는 Chromium, 트레이는 Windows가 필요하다. 검사기는 현재 작업 파일을 임시 작업 공간에 복사한다. 각 `scratch.json`에 지정한 변경을 하나만 적용해 해당 Cargo 시험을 실행하고, 사본을 원복한 뒤 같은 시험을 다시 실행한다. 지정한 시험이 변형에서 실패하고 원복 뒤 통과해야 한다. 빌드 오류, 시간 초과, 시험 누락은 검출 성공이 아니다. 모델의 고장과 소스 변형은 사람이 대응시킨다. 모델을 소스에서 자동 생성하지 않는다.
 
@@ -242,7 +261,7 @@ uv run --script .agents/skills/check.py
 **실행 결과 연결.** 아래 명령을 각각 실행한다. 첫 명령이 반례로 끝나도 이번 결과 파일이 생성됐다면 두 번째 명령으로 실패한 규칙을 확인할 수 있다. 집계 성공이 검사 실패를 취소하지 않는다.
 
 ```shell
-uv run --script .agents/skills/check.py --coverage-results
+uv run --script scripts/formal_tlc.py --coverage-results
 uv run --script scripts/formal_coverage.py --results .work/reports/formal-coverage/results.json
 ```
 
@@ -262,7 +281,7 @@ uv run --script scripts/formal_coverage.py --results .work/reports/formal-covera
    | `docs/design/DESIGN.md` YAML, `web/dashboard/`, `web/help/` | [6단계의 `just verify`](#34-전체-완료-검증)로 디자인·제품 CSS·토큰·실제 브라우저 시험을 함께 실행한다. [화면 구현 검사](#332-화면-구현-검사)에 따라 변경한 화면과 상태도 대조한다. | `just verify` 종료 코드 0. 설명하지 못한 화면 차이가 없다. |
    | `docs/help/`, 도움말 도구(`xtask/src/help_site.rs`·`help_site/`·`help_serve.rs`·`static_server.rs`), `.github/workflows/help.yml` | `cargo xtask help-site`, `cargo test --test help_site`. `just verify`를 실행하면 그 안에서 사이트를 빌드하고 시험하므로 따로 실행하지 않는다. 워크플로를 바꾸면 push 뒤 `help` 실행 결과를 확인한다([도움말 게시 how-to](publish-help.md)) | `help-site: 통과`, 시험 17개 통과, 워크플로 변경 시 `help` 결론 `success` |
    | 배포 묶음(`xtask/src/package.rs`), GitHub Actions 워크플로(`.github/workflows/`), 작업 공간 버전 | `cargo xtask package`, `cargo test --package xtask`. 워크플로를 바꾸면 push 뒤 `ci` 실행 결과를 확인한다([릴리스 how-to](release.md)) | 종료 코드 0, `package:`·`sha256:` 줄, `ci` 결론 `success` |
-   | [서브시스템별 상태 전이](#상태-전이-검사)와 잠금 경계 | `uv run --script .agents/skills/check.py` 뒤에 해당 이름을 붙인다. Java 11 이상이 필요하다 | 종료 코드 0. 1은 검사 실패, 2는 모델과 코드의 대조가 필요하다는 뜻이다 |
+   | [서브시스템별 상태 전이](#상태-전이-검사)와 잠금 경계, 형식 검증 입력 | `just formal --plan`, `just formal`. 선택 실행기를 바꾸면 `uv run --script scripts/test_formal.py`도 실행한다. Java 11 이상이 필요하다 | 종료 코드 0. 실패·미실행·코드 대조 필요 여부를 확인한다 |
    | [형식 검증 규칙 목록과 집계 도구](#형식-검증-커버리지) | `just formal-coverage`. 도구를 바꾸면 `uv run --script scripts/test_formal_coverage.py`도 실행한다. | 종료 코드 0. 규칙·경계조건을 분리하며 이전 실행을 통과로 세지 않는다. |
    | 라인 커버리지 도구(`xtask/src/coverage.rs`), `scenarios` 시험 실행(`xtask/src/scenarios/test_run.rs`) | `cargo test --package xtask`, 이어 [라인 커버리지 측정 how-to](measure-coverage.md) 3절 3단계의 `cargo xtask coverage` | 종료 코드 0, `라인 커버리지:` 줄과 `coverage: 통과` |
    | 시험용 접속 ticket 도구(`xtask/src/ticket.rs`) | `cargo test --package xtask`. 실제 VNC Relay로 확인할 때는 [수동 운영 안내 3.10.1절](operate-relay.md#3101-시험용-키와-ticket으로-확인하기)을 따른다 | 종료 코드 0, 3.10.1절의 기대 결과 |

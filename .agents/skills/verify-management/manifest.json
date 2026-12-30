@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "inputs": [
+    "crates/adapters/src/management_http/config_api.rs",
+    "crates/adapters/src/management_http/logs_api.rs",
+    "crates/adapters/src/management_http/metrics_api.rs",
+    "crates/adapters/src/management_http/query_api.rs",
+    "crates/adapters/src/management_http/session_api.rs",
+    "crates/adapters/src/management_http/sources_api.rs",
+    "crates/adapters/src/management_http/terminate_api.rs",
+    "crates/app/src/management.rs",
+    "crates/app/src/management/login.rs",
+    "crates/app/src/management/session.rs",
+    "crates/app/src/management/terminate.rs",
+    "crates/domain/src/admin_session.rs",
+    "crates/domain/src/login_limit.rs",
+    "scripts/formal_tlc.py",
+    "scripts/formal_coverage.py"
+  ],
+  "env": [],
+  "tools": ["git", "java"],
+  "commands": {
+    "management/Access/CsrfBeforeEffect": ["python", "scripts/formal_tlc.py", "management"],
+    "management/Access/FreshProcess": ["python", "scripts/formal_tlc.py", "management"],
+    "management/Access/LogoutIsolation": ["python", "scripts/formal_tlc.py", "management"],
+    "management/Access/PollLeavesIdle": ["python", "scripts/formal_tlc.py", "management"],
+    "management/Access/ProtectedRead": ["python", "scripts/formal_tlc.py", "management"],
+    "management/Access/ReplacesPrior": ["python", "scripts/formal_tlc.py", "management"],
+    "management/Access/SameRefusal": ["python", "scripts/formal_tlc.py", "management"],
+    "management/Limits/BothKeys": ["python", "scripts/formal_tlc.py", "management"],
+    "management/Limits/FailureWindow": ["python", "scripts/formal_tlc.py", "management"],
+    "management/Management/AbsoluteBound": ["python", "scripts/formal_tlc.py", "management"],
+    "management/Management/Completion": ["python", "scripts/formal_tlc.py", "management"],
+    "management/Management/LiveAcceptance": ["python", "scripts/formal_tlc.py", "management"],
+    "management/Management/Lockout": ["python", "scripts/formal_tlc.py", "management"],
+    "management/Management/SlotHeld": ["python", "scripts/formal_tlc.py", "management"]
+  }
+}

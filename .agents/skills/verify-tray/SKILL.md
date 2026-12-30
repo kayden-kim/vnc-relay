@@ -10,7 +10,7 @@ description: "Windows 트레이 앱(crates/tray)의 상태 기계를 TLA+로 검
 ## 실행
 
 ```sh
-uv run --script .agents/skills/check.py tray
+uv run --script scripts/formal_tlc.py tray
 ```
 
 모든 결과(통과와 위반)는 `statechart` 스킬로 읽는다. `--scratch`는 Windows에서 실행한다. 다른 운영체제에서는 `rules` 시험이 빌드되지 않는다.
@@ -94,7 +94,7 @@ uv run --script .agents/skills/check.py tray
 
 ## 동기화
 
-동기화 커밋: `0bf36bc6690fe98990b5b790ddd092fdd546f582`
+[실행 명세](manifest.json) · [입력 변경과 재사용](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사). `just formal --skill verify-tray`으로 강제 실행한다. [코드 대조 기록](coverage.json)의 `sources`는 이 문서의 전이 설명과 함께 관리한다. 코드와 대조한 뒤에만 `sync_commit`을 갱신한다.
 
 코드 대응 표의 파일이 이 커밋 뒤에 바뀌면 `git diff <동기화 커밋> -- crates/tray/src`로 확인한다.
 

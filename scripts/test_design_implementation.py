@@ -121,6 +121,16 @@ class StyleTests(Project):
         self.assertEqual(self.violations(css), [])
         entry["review"] = "https://reviews.example.org/orders/7"
         self.assertEqual(self.violations(css), [])
+        other = self.css.with_name("returns.css")
+        other.write_text(".returns { padding: 3px; }", encoding="utf-8")
+        scoped = self.config | {"css": ["views/*.css"]}
+        self.assertEqual(checks.check_styles(self.root, scoped, ["orders"]), [])
+        errors = checks.check_styles(self.root, scoped, ["returns"])
+        self.assertEqual(len(errors), 1)
+        self.assertIn("returns.css", errors[0])
+        with self.assertRaisesRegex(ValueError, "알 수 없는 화면"):
+            checks.check_styles(self.root, scoped, ["missing"])
+        other.unlink()
         self.assertEqual(len(self.violations(css * 2)), 1)
         for other in (css.replace("2px", "3px"), "@media print {" + css + "}", css.replace("orders", "returns")):
             errors = self.violations(other)

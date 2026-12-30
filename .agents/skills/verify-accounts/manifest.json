@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "inputs": [
+    "crates/adapters/src/accounts_file/store.rs",
+    "crates/adapters/src/terminal.rs",
+    "crates/adapters/src/terminal/windows_console.rs",
+    "crates/app/src/accounts.rs",
+    "scripts/formal_tlc.py",
+    "scripts/formal_coverage.py"
+  ],
+  "env": [],
+  "tools": ["git", "java"],
+  "commands": {
+    "accounts/Accounts/CheckedBeforePublish": ["python", "scripts/formal_tlc.py", "accounts"],
+    "accounts/Accounts/CurrentAccount": ["python", "scripts/formal_tlc.py", "accounts"],
+    "accounts/Accounts/NoCanceledWrite": ["python", "scripts/formal_tlc.py", "accounts"]
+  }
+}

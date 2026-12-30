@@ -23,7 +23,7 @@ description: "WS/WSS 소켓 수락, 역할·Origin·신뢰 프록시와 차단 �
 ## 실행
 
 ```sh
-uv run --script .agents/skills/check.py websocket
+uv run --script scripts/formal_tlc.py websocket
 ```
 
 `WebSocket.cfg`(전송·기한)와 `Admission.cfg`(접근 판정·차단 갱신)의 `Break = "none"`은 현재 코드 모델이다. `WebSocket.tla`의 `\* fault: 이름 불변식 [설정 이름]` 줄마다 그 결함을 넣으면 해당 불변식이 깨져야 한다. 모든 결과(통과와 위반)는 `statechart` 스킬로 읽는다.
@@ -106,4 +106,4 @@ uv run --script .agents/skills/check.py websocket
 3. 검사 명령을 실행해 통과와 모든 결함 위반을 확인한다.
 4. 모델이 새 코드를 설명한다고 확인한 뒤에만 동기화 커밋을 옮긴다.
 
-동기화 커밋: `40e437552e6f05b3f28ea643df9a47dfb9ab2782`
+[실행 명세](manifest.json) · [입력 변경과 재사용](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사). `just formal --skill verify-websocket`으로 강제 실행한다. [코드 대조 기록](coverage.json)의 `sources`는 이 문서의 전이 설명과 함께 관리한다. 코드와 대조한 뒤에만 `sync_commit`을 갱신한다.

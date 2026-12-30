@@ -1,0 +1,13 @@
+{
+  "sync_commit": "0bf36bc6690fe98990b5b790ddd092fdd546f582",
+  "sources": {
+    "crates/adapters/src/tls_listener.rs": [
+      "TlsIo::handshaking, poll_handshake",
+      "Recorded::poll_read, offers_tls12",
+      "poll_shutdown"
+    ],
+    "crates/app/src/reload/snapshot.rs": [
+      "publish_if"
+    ]
+  }
+}

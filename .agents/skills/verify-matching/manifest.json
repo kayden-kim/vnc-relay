@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "inputs": [
+    "crates/adapters/src/websocket_stream.rs",
+    "crates/app/src/management/terminate.rs",
+    "crates/app/src/relay.rs",
+    "crates/app/src/relay/matching.rs",
+    "crates/app/src/relay/target.rs",
+    "crates/app/src/reload/service.rs",
+    "crates/app/src/reload/snapshot.rs",
+    "crates/domain/src/matching.rs",
+    "scripts/formal_tlc.py",
+    "scripts/formal_coverage.py"
+  ],
+  "env": [],
+  "tools": ["git", "java"],
+  "commands": {
+    "matching/Addresses/DeniedRegistration": ["python", "scripts/formal_tlc.py", "matching"],
+    "matching/Addresses/OnlyDeniedClients": ["python", "scripts/formal_tlc.py", "matching"],
+    "matching/Isolation/NoRetarget": ["python", "scripts/formal_tlc.py", "matching"],
+    "matching/Isolation/OnlySelected": ["python", "scripts/formal_tlc.py", "matching"],
+    "matching/Isolation/TerminationOutcomes": ["python", "scripts/formal_tlc.py", "matching"],
+    "matching/Matching/BlockReachesEveryone": ["python", "scripts/formal_tlc.py", "matching"],
+    "matching/Matching/DeniedNeverMatches": ["python", "scripts/formal_tlc.py", "matching"],
+    "matching/Matching/NoLateSession": ["python", "scripts/formal_tlc.py", "matching"],
+    "matching/Matching/NoLostWake": ["python", "scripts/formal_tlc.py", "matching"],
+    "matching/Matching/OneOccupant": ["python", "scripts/formal_tlc.py", "matching"],
+    "matching/Matching/TerminationAnswered": ["python", "scripts/formal_tlc.py", "matching"],
+    "matching/Sessions/BlockReachesEveryone": ["python", "scripts/formal_tlc.py", "matching"],
+    "matching/Sessions/DeniedNeverMatches": ["python", "scripts/formal_tlc.py", "matching"],
+    "matching/Sessions/NoLateSession": ["python", "scripts/formal_tlc.py", "matching"],
+    "matching/Sessions/NoLostWake": ["python", "scripts/formal_tlc.py", "matching"],
+    "matching/Sessions/OneOccupant": ["python", "scripts/formal_tlc.py", "matching"],
+    "matching/Sessions/TerminationAnswered": ["python", "scripts/formal_tlc.py", "matching"]
+  }
+}

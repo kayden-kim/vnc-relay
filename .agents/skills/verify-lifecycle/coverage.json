@@ -1,0 +1,49 @@
+{
+  "sync_commit": "40e437552e6f05b3f28ea643df9a47dfb9ab2782",
+  "sources": {
+    "src/serve.rs": [
+      "start, load_running, early_log, watch_unavailable",
+      "listen_until_shutdown",
+      "announce_ready",
+      "wait_for_shutdown, Requests::wait, ShutdownSignal::wait",
+      "begin_process_shutdown, begin_relay_shutdown",
+      "finish_relay_shutdown, stop_task",
+      "HostStatus::ready, HostStatus::stopping"
+    ],
+    "crates/app/src/lifecycle.rs": [
+      "LifecycleService::mark_ready, begin_shutdown, listener_failed"
+    ],
+    "crates/app/src/relay.rs": [
+      "RelayService::begin_shutdown, drive_shutdown, RelayRuntime::force_locked"
+    ],
+    "crates/adapters/src/listener.rs": [
+      "SupervisedListener::accept, is_fatal_accept_error"
+    ],
+    "crates/adapters/src/net.rs": [
+      "accept_connections_with_keepalive, admit"
+    ],
+    "crates/adapters/src/websocket.rs": [
+      "connection"
+    ],
+    "crates/adapters/src/admission.rs": [
+      "AdmittingListener::accept"
+    ],
+    "crates/domain/src/budget.rs": [
+      "ConnectionBudget::try_acquire, Permit::drop"
+    ],
+    "crates/adapters/src/windows_service.rs": [
+      "service_main, StatusReporter, Reporter::set, Reporter::report",
+      "Scm::uninstall",
+      "Reporter::tick_until_stopped, set, StatusReporter::stopped"
+    ],
+    "src/service.rs": [
+      "install_with, uninstall"
+    ],
+    "crates/app/src/relay/matching.rs": [
+      "dispatch, into_connection"
+    ],
+    "crates/domain/src/conn_id.rs": [
+      "ConnId::next"
+    ]
+  }
+}

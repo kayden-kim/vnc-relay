@@ -14,7 +14,7 @@ description: 설정 자동 재로드와 설정 편집(파일 감시, 알림·deb
 저장소 루트에서 실행한다.
 
 ```shell
-uv run --script .agents/skills/check.py reload
+uv run --script scripts/formal_tlc.py reload
 ```
 
 기본 명령은 `Break = "none"`으로 `Patch.cfg`와 `Files.cfg`에서 수렴을 각각 확인하고 `ReloadConfig.cfg`에서 나머지 속성을 검사한다. 한 반례가 다른 검사를 가리지 않도록 실행을 나눴다. `fault:`의 고장 검출과 [대상 표](#대상-코드와-모델)의 파일 변경 검사도 실행한다.
@@ -69,9 +69,9 @@ uv run --script .agents/skills/check.py reload
 
 ## 대상 코드와 모델
 
-동기화 커밋: `0bf36bc6690fe98990b5b790ddd092fdd546f582`
+[실행 명세](manifest.json) · [입력 변경과 재사용](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사). `just formal --skill verify-reload`으로 강제 실행한다. [코드 대조 기록](coverage.json)의 `sources`는 이 문서의 전이 설명과 함께 관리한다. 코드와 대조한 뒤에만 `sync_commit`을 갱신한다.
 
-`check.py`가 이 표를 읽어 코드를 비교하므로 첫 두 열의 형식을 유지한다.
+`formal_tlc.py`는 `coverage.json`의 경로를 기준으로 코드를 비교한다.
 
 | 파일 | 함수 | 모델 동작 | 한 단계인 근거·가정 |
 | --- | --- | --- | --- |
@@ -137,14 +137,14 @@ uv run --script .agents/skills/check.py reload
 
 ## 코드가 바뀌었을 때
 
-1. `check.py`가 표시한 파일의 diff를 읽고, 잠금 구간·veto 조건·읽는 순서·감시 대상이 달라졌는지 본다.
+1. `formal_tlc.py`가 표시한 파일의 diff를 읽고, 잠금 구간·veto 조건·읽는 순서·감시 대상이 달라졌는지 본다.
 2. 달라졌으면 `ReloadConfig.tla`의 동작과 대상 표를 코드에 맞춘다. 단계의 경계는 코드에서 다른 쪽이 끼어들 수 있는 지점이어야 한다. 새 조건에는 그 조건을 뺀 `Break` 값과 `\* fault:` 주석을 더한다.
 3. 다시 실행한다. 상태가 3만 개를 넘으면 `Init`의 저장 횟수를 확인한다.
 4. 코드를 커밋한 뒤, 모델이 그 커밋의 코드를 설명한다고 확인했을 때만 동기화 커밋을 그 해시로 바꾼다. 종료 코드를 0으로 만들려고 해시만 옮기지 않는다.
 
 ## 검출력 확인
 
-`uv run --script .agents/skills/check.py reload --scratch`로 격리한 사본에서 `scratch.json`의 변형을 하나씩 적용한다. 각 변형에서 지정한 Rust 시험이 실패하고 원복 뒤 통과해야 한다. 모델의 고장은 별도로 주입한다. Rust를 모델로 자동 번역하지 않는다.
+`uv run --script scripts/formal_tlc.py reload --scratch`로 격리한 사본에서 `scratch.json`의 변형을 하나씩 적용한다. 각 변형에서 지정한 Rust 시험이 실패하고 원복 뒤 통과해야 한다. 모델의 고장은 별도로 주입한다. Rust를 모델로 자동 번역하지 않는다.
 
 | 고장 | 제거한 처리 | 기대하는 반례 |
 | --- | --- | --- |

@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "inputs": [
+    "crates/adapters/src/ticket/jws.rs",
+    "crates/adapters/src/upgrade.rs",
+    "crates/adapters/src/websocket.rs",
+    "crates/domain/src/ticket.rs",
+    "scripts/formal_tlc.py",
+    "scripts/formal_coverage.py"
+  ],
+  "env": [],
+  "tools": ["git", "java"],
+  "commands": {
+    "ticket/Policy/AfterRestart": ["python", "scripts/formal_tlc.py", "ticket"],
+    "ticket/Policy/ExactExpiry": ["python", "scripts/formal_tlc.py", "ticket"],
+    "ticket/Policy/OfferOrder": ["python", "scripts/formal_tlc.py", "ticket"],
+    "ticket/Policy/RecordAfterAdmission": ["python", "scripts/formal_tlc.py", "ticket"],
+    "ticket/Policy/RoleBeforeUse": ["python", "scripts/formal_tlc.py", "ticket"],
+    "ticket/Ticket/IndependentRoles": ["python", "scripts/formal_tlc.py", "ticket"],
+    "ticket/Ticket/MemberScope": ["python", "scripts/formal_tlc.py", "ticket"],
+    "ticket/Ticket/NoDuplicate": ["python", "scripts/formal_tlc.py", "ticket"],
+    "ticket/Ticket/ValidAtRecord": ["python", "scripts/formal_tlc.py", "ticket"]
+  }
+}
