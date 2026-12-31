@@ -166,14 +166,8 @@ def snapshot():
                 if runtime is None:
                     runtime = java_runtime()
                 env['JAVA'] = runtime[0]
-                # uv --with may create a new launcher directory per invocation.
-                # Run the stdlib-only TLC adapter in the stable base interpreter.
-                if sys.prefix != sys.base_prefix:
-                    launcher = Path(sys.executable).parent
-                    env['PATH'] = os.pathsep.join(part for part in env['PATH'].split(os.pathsep)
-                                                  if Path(part) != launcher)
                 for argv in data['commands'].values():
-                    argv[0] = sys._base_executable
+                    argv[0] = sys.executable
             selected = inputs(folder, data, files)
             for check in data['commands']:
                 if check in owners:
@@ -200,7 +194,7 @@ def snapshot():
     for name, (_, selected, _, _) in plans.items():
         prefix = (SKILLS / name).as_posix()
         unknown.difference_update(selected, {f'{prefix}/SKILL.md', f'{prefix}/coverage.json'})
-    shared = digest({name: files[name] for name in unknown})
+    shared = {name: files[name] for name in sorted(unknown)}
     runner = file_hash(Path(__file__))
     result = {}
     for name, (data, selected, env, versions) in plans.items():
@@ -224,9 +218,17 @@ def reason(plan, record):
     if not record:
         return '유효한 결과 없음'
     old = record['inputs']
-    changed = [key for key in keys if key != 'files' and keys[key] != old.get(key)]
+    if old['실행기'] != keys['실행기']:
+        return '실행기'  # The runner also defines the record's format.
+    changed = [key for key in keys if key not in ('files', '미분류 경로') and keys[key] != old[key]]
     changed.extend(path for path in sorted(keys['files'].keys() | old['files'].keys())
                    if keys['files'].get(path) != old['files'].get(path))
+    now, before = keys['미분류 경로'], old['미분류 경로']
+    for path in sorted(now.keys() | before.keys()):
+        # Another skill may have declared the path since; only its content matters then.
+        declared = path not in now and Path(path).is_file()
+        if before.get(path) != (file_hash(Path(path)) if declared else now.get(path)):
+            changed.append(f'미분류 {path}')
     if changed:
         return ', '.join(changed[:5]) + (f' 외 {len(changed) - 5}개' if len(changed) > 5 else '')
     if record['results'].keys() != commands.keys():
