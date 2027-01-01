@@ -125,8 +125,6 @@ impl RunningRelay {
     }
 }
 
-/// spec: operations.md:OPS-012
-/// spec: operations.md:OPS-073
 #[test]
 fn fv_logging_process_never_prints_generated_secrets() {
     let _lock = lock_ports();

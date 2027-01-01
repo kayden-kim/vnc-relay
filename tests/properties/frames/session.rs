@@ -238,7 +238,6 @@ async fn join_memory_pair(
     tasks
 }
 
-/// spec: websocket.md:WS-011
 #[tokio::test]
 async fn fv_frames_session_holds_at_most_b_per_direction() {
     let mut rng = Rng(0x7100);
@@ -356,7 +355,6 @@ async fn live_close(mut live: Client) {
     assert_eq!(&close.payload, b"\x0f\xa6dead_connection");
 }
 
-/// spec: websocket.md:WS-026
 #[tokio::test]
 async fn fv_frames_session_reclaims_a_silent_peer() {
     let keepalive = KeepaliveSettings {

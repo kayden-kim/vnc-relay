@@ -427,7 +427,6 @@ fn small_len(rng: &mut Rng) -> usize {
     }
 }
 
-/// spec: websocket.md:WS-007
 #[tokio::test(start_paused = true)]
 async fn fv_frames_payload_survives_every_boundary() {
     let mut rng = Rng(0x6500);
@@ -549,7 +548,6 @@ fn controls(rng: &mut Rng, wire: &mut Vec<u8>, pings: &mut Vec<Vec<u8>>) -> (boo
     (pinged, ponged)
 }
 
-/// spec: websocket.md:WS-007, WS-009
 #[tokio::test(start_paused = true)]
 async fn fv_frames_fragment_state_survives_controls() {
     let mut rng = Rng(0x6400);
@@ -657,7 +655,6 @@ async fn fv_frames_fragment_state_survives_controls() {
     }
 }
 
-/// spec: websocket.md:WS-010
 #[tokio::test(start_paused = true)]
 async fn fv_frames_message_limit_counts_all_fragments() {
     let mut rng = Rng(0x6600);
@@ -871,7 +868,6 @@ fn valid_prefix(rng: &mut Rng, wire: &mut Vec<u8>, expected: &mut Vec<u8>) -> bo
     fragmented
 }
 
-/// spec: websocket.md:WS-008, WS-019
 #[tokio::test(start_paused = true)]
 async fn fv_frames_invalid_frames_deliver_nothing() {
     let mut rng = Rng(0x6800);
@@ -918,7 +914,6 @@ async fn fv_frames_invalid_frames_deliver_nothing() {
     }
 }
 
-/// spec: websocket.md:WS-016
 #[tokio::test(start_paused = true)]
 async fn fv_frames_no_payload_after_peer_close() {
     let mut rng = Rng(0x6900);
@@ -1132,7 +1127,6 @@ fn expected_close(action: RelayCloseAction, peer: Option<Option<u16>>) -> Vec<u8
     payload
 }
 
-/// spec: websocket.md:WS-009, WS-016
 #[tokio::test(start_paused = true)]
 async fn fv_frames_partial_writes_never_interleave() {
     let mut rng = Rng(0x7000);
@@ -1239,7 +1233,6 @@ async fn fv_frames_partial_writes_never_interleave() {
     }
 }
 
-/// spec: websocket.md:WS-016
 #[tokio::test(start_paused = true)]
 async fn fv_frames_close_is_sent_once_and_last() {
     let mut rng = Rng(0x7200);
@@ -1361,7 +1354,6 @@ fn normal_terminal_action(rng: &mut Rng) -> RelayCloseAction {
     }
 }
 
-/// spec: websocket.md:WS-017
 #[tokio::test(start_paused = true)]
 async fn fv_frames_terminal_close_waits_for_peer() {
     let mut rng = Rng(0x7400);
@@ -1450,7 +1442,6 @@ async fn fv_frames_terminal_close_waits_for_peer() {
     }
 }
 
-/// spec: websocket.md:WS-019
 #[tokio::test(start_paused = true)]
 async fn fv_frames_rejected_input_is_never_parsed_again() {
     use ConnectionErrorKind::WsMessageTooLarge;
@@ -1671,7 +1662,6 @@ fn millis(value: u64) -> Duration {
     Duration::from_millis(value)
 }
 
-/// spec: websocket.md:WS-026
 #[tokio::test(start_paused = true)]
 async fn fv_frames_keepalive_follows_the_oldest_unanswered_ping() {
     let mut rng = Rng(0x7600);
@@ -1768,7 +1758,6 @@ async fn fv_frames_keepalive_follows_the_oldest_unanswered_ping() {
     }
 }
 
-/// spec: websocket.md:WS-026
 #[tokio::test(start_paused = true)]
 async fn fv_frames_keepalive_expires_while_a_full_buffer_hides_the_pong() {
     let mut rng = Rng(0x7800);

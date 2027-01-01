@@ -4,7 +4,6 @@
 
 use super::*;
 
-/// spec: operations.md:OPS-043 partial
 #[test]
 fn fv_cfg_grace_process_keeps_applying_edits() {
     let fixture = Fixture::new("fv-config-grace", 60);

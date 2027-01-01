@@ -109,7 +109,6 @@ impl ConfigService for SwitchService {
     }
 }
 
-/// spec: management.md:MGT-042 partial
 #[tokio::test]
 async fn fv_cfg_http_query_failures_are_not_views() {
     let scratch = Scratch::new();
@@ -349,7 +348,6 @@ async fn until(what: &str, done: impl Fn() -> bool) {
     .unwrap_or_else(|error| panic!("{what}: {error}"));
 }
 
-/// spec: management.md:MGT-040 partial
 #[tokio::test]
 async fn fv_cfg_http_disconnect_does_not_cancel_commit() {
     let mut sequence = Sequence(0x0258_0258_0258);
