@@ -503,8 +503,7 @@ fn response_bytes(stream: &mut TcpStream, head_request: bool) -> io::Result<Vec<
                 .filter(|(name, _)| name.eq_ignore_ascii_case("transfer-encoding"))
                 .flat_map(|(_, value)| value.split(','))
                 .map(str::trim)
-                .filter(|value| !value.is_empty())
-                .next_back();
+                .rfind(|value| !value.is_empty());
             chunked = coding.is_some_and(|value| value.eq_ignore_ascii_case("chunked"));
             expected = if head_request || matches!(status, Some(101 | 204 | 304)) {
                 Some(body)
