@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "inputs": [
+    ".cargo/config.toml",
+    "Cargo.toml",
+    "Cargo.lock",
+    "rust-toolchain.toml",
+    "crates/app/Cargo.toml",
+    "crates/adapters/Cargo.toml",
+    "crates/domain/Cargo.toml",
+    "crates/testkit/Cargo.toml",
+    "crates/tray/Cargo.toml",
+    "docs/help",
+    "docs/design/DESIGN.md",
+    "web/dashboard/fonts",
+    "xtask",
+    "scripts/catalog_compare.html",
+    "scripts/property_browser.py",
+    "scripts/property_suite.py",
+    "tests/properties/help/suite.js",
+    "web/help"
+  ],
+  "commands": {
+    "help/generated": [
+      "python",
+      "scripts/property_suite.py",
+      "help"
+    ]
+  },
+  "tools": ["cargo", "rustc", "git"],
+  "env": [
+    "MDBOOK",
+    "CARGO_HOME",
+    "RUSTUP_HOME",
+    "RUSTUP_TOOLCHAIN",
+    "AWS_LC_SYS_PREBUILT_NASM",
+    "NUMBER_OF_PROCESSORS",
+    "PROCESSOR_ARCHITECTURE",
+    "ProgramData",
+    "ProgramFiles",
+    "ProgramFiles(x86)",
+    "SystemDrive",
+    "LOCALAPPDATA",
+    "APPDATA",
+    "DASHBOARD_BROWSER",
+    "WINDIR"
+  ]
+}

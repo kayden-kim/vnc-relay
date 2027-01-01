@@ -1,0 +1,20 @@
+# Its own workspace: the root gate neither builds nor runs these generated checks.
+# manifest.json and extended.json run them.
+[package]
+name = "relay-stream-properties"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.99"
+publish = false
+
+[features]
+extended = []
+
+[dependencies]
+vnc-relay-domain = { path = "../../../crates/domain" }
+
+[[test]]
+name = "handshake_split"
+path = "handshake_split.rs"
+
+[workspace]

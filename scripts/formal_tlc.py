@@ -18,7 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from pathlib import Path
 
-from formal_coverage import fields, read
+from formal_contract import fields, read, text, unique_ids
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / '.agents/skills'
@@ -29,21 +29,24 @@ SHA256 = '936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88'
 JAVA = os.environ.get('JAVA') or shutil.which('java')
 
 
-def baseline(skill):
+def baseline(skill, *, compare=True):
     path = skill / 'coverage.json'
     record = read(path)
-    fields(record, {'sync_commit', 'sources'}, set(), path)
-    revision = record.get('sync_commit')
-    sources = record.get('sources')
+    fields(record, {'sync_commit', 'covers'}, set(), path)
+    revision = record['sync_commit']
     if not isinstance(revision, str) or not re.fullmatch('[0-9a-f]{40}', revision):
         raise ValueError(f'{skill.name}: 잘못된 동기화 커밋')
-    if not isinstance(sources, dict) or not sources or any(
-        not isinstance(symbols, list) or not symbols or
-        any(not isinstance(symbol, str) or not symbol.strip() for symbol in symbols)
-        for symbols in sources.values()
-    ):
-        raise ValueError(f'{skill.name}: 코드 대조 대상 또는 심볼 누락')
-    paths = set(sources)
+    if not isinstance(record['covers'], list) or not record['covers']:
+        raise ValueError(f'{skill.name}: 코드 대조 대상 누락')
+    paths = set()
+    for entry in record['covers']:
+        fields(entry, {'path', 'symbols'}, {'checks', 'role'}, path)
+        target = text(entry['path'], path)
+        if target in paths or not unique_ids(entry['symbols'], path):
+            raise ValueError(f'{skill.name}: 중복 경로 또는 심볼 누락: {target}')
+        paths.add(target)
+    if not compare:
+        return dict.fromkeys(paths)
     output = subprocess.check_output(['git', 'ls-tree', '-r', revision, '--', *sorted(paths)], cwd=ROOT)
     expected = {}
     for row in output.decode().splitlines():
@@ -136,66 +139,68 @@ def scratch(skill, root, expected, faults):
     return all(results)
 
 
-class Coverage:
-    """Export only normal TLC runs from this invocation, never prior logs or mutants."""
+def java_binary():
+    # PATH may point to a version-manager shim rather than the JVM that runs TLC.
+    process = subprocess.run(['java', '-XshowSettings:properties', '-version'],
+                             capture_output=True, text=True, errors='replace')
+    home = re.search(r'^\s*java.home = (.+)$', process.stderr, re.M)
+    if process.returncode or not home:
+        raise ValueError('Java 실행 환경을 확인하지 못했습니다')
+    binary = Path(home[1].strip()) / 'bin' / ('java.exe' if os.name == 'nt' else 'java')
+    return binary.resolve()
 
-    def __init__(self):
-        self.path = ROOT / '.work/reports/formal-coverage/results.json'
-        self.path.unlink(missing_ok=True)
-        inventory = json.loads((ROOT / 'formal-coverage.json').read_text(encoding='utf-8-sig'))
-        self.revision = inventory['revision']
-        self.results = {}
-        mapped = {key for row in inventory['rules'] for item in [row, *row.get('boundaries', [])]
-                  for key in item.get('checks', [])}
-        unknown = mapped - self.configured()
-        if unknown:
-            raise ValueError(f'검사 설정에 없는 ID: {sorted(unknown)}')
-        self.by_config = {}
-        for key in sorted(mapped):
-            config, prop = key.rsplit('/', 1)
-            self.by_config.setdefault(config, []).append(prop)
 
-    @staticmethod
-    def configured(configs=None):
-        # Here the registry uses plural blocks; other models use one directive per line.
-        keys = set()
-        for cfg in SKILLS.glob('verify-*/*.cfg') if configs is None else configs:
-            prefix = f'{cfg.parent.name[7:]}/{cfg.stem}/'
+def configured(configs):
+    # Here the registry uses plural blocks; other models use one directive per line.
+    keys = set()
+    for cfg in configs:
+        prefix = f'{cfg.parent.name[7:]}/{cfg.stem}/'
+        block = False
+        for line in cfg.read_text(encoding='utf-8').splitlines():
+            line = line.partition('\\*')[0].strip()
+            if not line:
+                continue
+            if line in ('INVARIANTS', 'PROPERTIES'):
+                block = True
+                continue
+            if block and re.fullmatch(r'\w+', line):
+                keys.add(prefix + line)
+                continue
             block = False
-            for line in cfg.read_text(encoding='utf-8').splitlines():
-                line = line.partition('\\*')[0].strip()
-                if not line:
-                    continue
-                if line in ('INVARIANTS', 'PROPERTIES'):
-                    block = True
-                    continue
-                if block and re.fullmatch(r'\w+', line):
-                    keys.add(prefix + line)
-                    continue
-                block = False
-                match = re.fullmatch(r'(?:INVARIANT|PROPERTY)\s+(\w+)', line)
-                if match:
-                    keys.add(prefix + match[1])
-        return keys
+            match = re.fullmatch(r'(?:INVARIANT|PROPERTY)\s+(\w+)', line)
+            if match:
+                keys.add(prefix + match[1])
+    return keys
 
-    def record(self, slug, cfg, log_path, ok, violated):
-        config = f'{slug}/{cfg.stem}'
-        if config not in self.by_config:
-            return
-        evidence = self.path.parent / 'tlc' / f'{config}.log'
-        evidence.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(log_path, evidence)
-        relative = evidence.relative_to(ROOT).as_posix()
-        for prop in self.by_config[config]:
-            # A stopped search gives no verdict about the other properties.
-            status = 'passed' if ok else 'failed' if prop == violated else 'not_run'
-            self.results[f'{config}/{prop}'] = {'status': status, 'evidence': relative}
+MESSAGE = re.compile(r'@!@!@STARTMSG (\d+):(\d+) @!@!@\r?\n(.*?)@!@!@ENDMSG \1 @!@!@', re.S)
 
-    def save(self):
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        data = {'revision': self.revision, 'results': self.results}
-        self.path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
-        print(f'정상 모델 실행 결과: {self.path}')
+
+def checked_predicates(log):
+    """Use the final TLC coverage report, not names in the configuration or model source."""
+    checked = None
+    predicate = None
+    for match in MESSAGE.finditer(log):
+        code, body = int(match[1]), match[3].strip()
+        if code == 2201:  # TLC_COVERAGE_START; discard any intermediate report.
+            checked = set()
+            predicate = None
+            complete = False
+        elif checked is None or complete:
+            continue
+        elif code == 2774:  # TLC_COVERAGE_PROPERTY
+            match = re.fullmatch(r'<(\S+) line .+>', body)
+            predicate = match[1] if match else None
+        elif code in (2772, 2773):  # NEXT or INIT
+            predicate = None
+        elif predicate and code in (2221, 2775):  # Expression evaluations, optionally followed by cost.
+            count = re.search(r': (\d+)(?::\d+)?$', body)
+            if count and int(count[1]) > 0:
+                checked.add(predicate)
+                predicate = None
+        elif code in (2202, 2777):
+            complete = True
+            predicate = None
+    return sorted(checked) if checked and complete else []
 
 
 class SelectedRun:
@@ -203,15 +208,21 @@ class SelectedRun:
 
     def __init__(self, skill, trace):
         self.trace = trace
-        self.files = {Path(__file__).resolve(), *skill.glob('*.tla')}
+        self.files = {Path(__file__).resolve(), ROOT / 'scripts/formal_contract.py', *skill.glob('*.tla')}
         self.results = {}
         self.complete = True
 
-    def record(self, slug, cfg, log_path, ok, violated):
-        self.files.add(cfg)
-        for key in Coverage.configured([cfg]):
+    def record(self, cfg, log, ok, violated, count):
+        workload = {}
+        if count:
+            workload['states'] = int(count[1].replace(',', ''))
+            if depth := re.search(r'search is (\d+)', log):
+                workload['depth'] = int(depth[1])
+            workload['checked_predicates'] = checked_predicates(log)
+        for key in configured([cfg]):
             prop = key.rsplit('/', 1)[1]
-            self.results[key] = 'passed' if ok else 'failed' if prop == violated else 'not_run'
+            status = 'passed' if ok else 'failed' if prop == violated else 'not_run'
+            self.results[key] = {'status': status, 'workload': workload}
 
     def parsed(self, module, cfg, log):
         # TLC receives only the copied module/config and the checksum-pinned distribution.
@@ -226,8 +237,9 @@ class SelectedRun:
     def save(self):
         self.trace.write_text(json.dumps({
             'files': sorted(path.relative_to(ROOT).as_posix() for path in self.files),
-            'complete': self.complete, 'properties': self.results,
+            'complete': self.complete,
         }), encoding='utf-8')
+        Path(os.environ['FORMAL_RESULT']).write_text(json.dumps(self.results), encoding='utf-8')
 
 
 def tlc(module, cfg, fault='none', rule=None, *, coverage=None):
@@ -242,20 +254,23 @@ def tlc(module, cfg, fault='none', rule=None, *, coverage=None):
     (folder / module.with_suffix('.cfg').name).write_text(
         config.replace('Break = "none"', f'Break = "{fault}"'), encoding='utf-8')
     with tempfile.TemporaryDirectory(dir=folder) as temp:
+        measure = coverage is not None and not rule
         result = subprocess.run([JAVA, '-XX:+UseParallelGC', *(['-XX:TieredStopAtLevel=1'] if rule else []),
                                  '-Xmx' + ('4g' if name == 'Full' else '512m'),
-                                 '-Djava.io.tmpdir=.', '-cp', str(JAR), 'tlc2.TLC', '-workers',
+                                 '-Djava.io.tmpdir=.', '-Duser.home=.', '-cp', str(JAR), 'tlc2.TLC',
+                                 *(['-tool', '-coverage', '0'] if measure else []), '-fp', '0', '-workers',
                                  'auto' if name == 'Full' else '1', '-metadir', temp, module.name],
                                 cwd=folder, capture_output=True, encoding='utf-8', errors='replace')
     log = result.stdout + result.stderr
     (folder / 'tlc.log').write_text(log, encoding='utf-8')
     violation = re.search(r'(?:Invariant|property) (\w+) is violated', log)
-    count = re.search(r'(\d+) distinct states found, 0 states left on queue', log)
-    ok = (result.returncode == 0 and count and not violation) if not rule else (violation and violation[1] == rule)
+    count = re.search(r'([\d,]+) distinct states found, 0 states left on queue', log)
+    ok = (result.returncode == 0 and count and not violation) if not rule else (
+        result.returncode in (11, 12, 13) and violation and violation[1] == rule)
     if isinstance(coverage, SelectedRun):
         coverage.parsed(module, cfg, log)
     if coverage is not None and rule is None:
-        coverage.record(slug, cfg, folder / 'tlc.log', ok, violation[1] if violation else '')
+        coverage.record(cfg, log, ok, violation[1] if violation and result.returncode in (11, 12, 13) else '', count)
     if not ok:
         print(f'  {name} 실패 (기대: {rule or "위반 없음"}): {folder / "tlc.log"}\n{log[-1200:] if not violation else log[log.find("Error:"):][:400]}')
         return False
@@ -297,12 +312,8 @@ def main():
     parser.add_argument('systems', nargs='*', help='서브시스템 이름. 생략하면 전체')
     parser.add_argument('--full', action='store_true', help='매칭의 연결 5개 범위 포함')
     parser.add_argument('--scratch', action='store_true', help='실제 소스 사본 변형·원복 후 각각 지정한 시험 실행')
-    parser.add_argument('--coverage-results', action='store_true', help='이번 정상 모델 실행 결과를 커버리지 집계용 JSON으로 저장')
     options = parser.parse_args()
-    try:
-        options.coverage = Coverage() if options.coverage_results else None
-    except (OSError, ValueError, KeyError) as error:
-        parser.error(str(error))
+    options.coverage = None
     skills = {p.name[7:]: p for p in sorted(SKILLS.glob('verify-*')) if (p / 'SKILL.md').is_file()}
     systems = options.systems or list(skills)
     if not systems or set(systems) - skills.keys():
@@ -310,15 +321,21 @@ def main():
     if not JAVA:
         parser.error('Java 11 이상 필요')
     if trace := os.environ.get('FORMAL_READS'):
-        if len(systems) != 1 or options.scratch or options.coverage or options.full:
+        if len(systems) != 1 or options.scratch or options.full:
             parser.error('선택 실행은 스킬 하나의 기본 검사만 지원합니다')
         options.coverage = SelectedRun(skills[systems[0]], Path(trace))
         WORK = Path(trace).parent / 'tlc'
     WORK.mkdir(parents=True, exist_ok=True)
     if not JAR.exists():
         JAR.parent.mkdir(parents=True, exist_ok=True)
-        with urllib.request.urlopen(URL, timeout=60) as response:
-            JAR.write_bytes(response.read())
+        with tempfile.TemporaryDirectory(dir=JAR.parent) as tmp:
+            download = Path(tmp) / JAR.name
+            with urllib.request.urlopen(URL, timeout=60) as response:
+                download.write_bytes(response.read())
+            if hashlib.sha256(download.read_bytes()).hexdigest() != SHA256:
+                sys.exit(f'{URL}: SHA-256 불일치')
+            if not JAR.exists():
+                download.replace(JAR)
     if hashlib.sha256(JAR.read_bytes()).hexdigest() != SHA256:
         sys.exit(f'{JAR}: SHA-256 불일치')
     statuses = []

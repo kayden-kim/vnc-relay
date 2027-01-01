@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "inputs": [
+    ".cargo/config.toml",
+    "Cargo.lock",
+    "Cargo.toml",
+    "crates/domain",
+    "docs/contracts/repeater-handshake-v1.md",
+    "rust-toolchain.toml",
+    "scripts/formal_contract.py",
+    "scripts/formal_native.py",
+    "tests/properties/relay-stream/.gitignore",
+    "tests/properties/relay-stream/Cargo.lock",
+    "tests/properties/relay-stream/Cargo.toml",
+    "tests/properties/relay-stream/handshake_split.rs"
+  ],
+  "env": [
+    "CARGO_HOME",
+    "RUSTUP_HOME",
+    "RUSTUP_TOOLCHAIN",
+    "ProgramData",
+    "ProgramFiles",
+    "ProgramFiles(x86)",
+    "SystemDrive",
+    "LOCALAPPDATA",
+    "APPDATA"
+  ],
+  "tools": ["cargo", "rustc"],
+  "commands": {
+    "relay-stream/handshake-split": [
+      "python", "scripts/formal_native.py", "rust", "--",
+      "cargo", "test", "--locked", "--offline",
+      "--manifest-path", "tests/properties/relay-stream/Cargo.toml",
+      "--target-dir", "target/properties/relay-stream"
+    ]
+  }
+}

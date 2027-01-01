@@ -1,21 +1,10 @@
 {
   "schema_version": 1,
   "inputs": [
-    "crates/adapters/src/management_http/config_api.rs",
-    "crates/adapters/src/management_http/logs_api.rs",
-    "crates/adapters/src/management_http/metrics_api.rs",
-    "crates/adapters/src/management_http/query_api.rs",
-    "crates/adapters/src/management_http/session_api.rs",
-    "crates/adapters/src/management_http/sources_api.rs",
-    "crates/adapters/src/management_http/terminate_api.rs",
-    "crates/app/src/management.rs",
-    "crates/app/src/management/login.rs",
-    "crates/app/src/management/session.rs",
-    "crates/app/src/management/terminate.rs",
-    "crates/domain/src/admin_session.rs",
-    "crates/domain/src/login_limit.rs",
-    "scripts/formal_tlc.py",
-    "scripts/formal_coverage.py"
+    "docs/specs/management.md",
+    "docs/specs/operations.md",
+    "scripts/formal_contract.py",
+    "scripts/formal_tlc.py"
   ],
   "env": [],
   "tools": ["git", "java"],

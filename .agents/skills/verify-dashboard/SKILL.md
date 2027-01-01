@@ -54,7 +54,7 @@ uv run --script scripts/formal_tlc.py dashboard
 | `logs` | `ShownLogsMatchFilter` (`stale_logs_applied`) | 완성된 목록은 현재 필터의 것이다 | 다른 조건의 로그를 결과로 읽는다 |
 | `logs` | `NoMixedFilters` (`poll_ignores_snapshot`) | 다른 필터의 결과를 합치지 않는다 | 목록에 조건 밖 로그가 섞인다 |
 | `logs` | `LogsPollAlive` (`logs_no_reschedule_after_download`) | 자동 갱신이 켜져 있으면 조회나 타이머가 있다 | "켜짐"인데 갱신이 없다 |
-| `logs` | `PausedSendsNoPoll` (`toggle_keeps_polling`) | 끄면 자동 조회가 없다 | 끈 화면이 계속 요청한다 |
+| `logs` | `PausedSendsNoPoll` (`toggle_keeps_polling`, `restart_while_paused`) | 끄면 타이머가 울리거나 재시작을 감지해도 자동 조회를 시작하지 않는다 | 끈 화면이 계속 요청한다 |
 | `logs` | `DownloadUsesOneFilter` (`filters_enabled_during_download`) | 내려받기 중에는 필터가 그대로다 | 파일과 화면 조건이 다르다 |
 | `period` | `DataMatchesSelection` (`period_reply_applied`) | 기간을 바꾸기 전 요청의 응답은 버린다 | 1시간 값을 24시간으로 읽는다 |
 | `period` | `SinglePeriodRequest` (`period_no_inflight_guard`) | 요청은 하나다 | 응답 순서가 뒤바뀐다 |
@@ -78,7 +78,7 @@ uv run --script scripts/formal_tlc.py dashboard
 | `lang` | `SavedLanguageWins` (`preferences_override_saved`) | 저장한 언어가 브라우저 선호보다 앞선다 | 새로고침마다 언어가 돌아간다 |
 | `lang` | `LanguageChangeSendsNothing` (`language_change_refetches`) | 언어 변경은 요청을 만들지 않는다 | 언어만 바꿨는데 세션이 연장되고 입력이 바뀐다 |
 | `dialog` | `BusyDialogStaysOpen` (`escape_closes_busy`) | 요청 중 대화상자는 Escape로 닫히지 않는다 | 진행 중인 변경이 취소된 것처럼 보인다 |
-| `preview` | `PreviewPassOnlyClean` (`preview_ignores_failures`) | 실패가 있으면 `data-result`가 `pass`가 아니다 | 깨진 컴포넌트가 통과한다 |
+| `preview` | `PreviewPassOnlyClean` (`preview_ignores_failures`, `preview_stale_pass`) | 판정 전후에 확인된 실패가 있으면 `data-result`가 `pass`가 아니다 | 깨진 컴포넌트가 통과한다 |
 
 ## 차단·해제 한 건
 
@@ -120,9 +120,9 @@ uv run --script scripts/formal_tlc.py dashboard
 | `web/dashboard/app/language.js` | `chooseLanguage`, `saveLanguage` | `Choose`, `LangSwitch`, `LangReload` | 동기 코드 |
 | `web/dashboard/login/language.js` | `chooseLanguage` | `Choose` | 위 파일의 생성 사본 |
 | `web/dashboard/app/components/dialog.js` | `createDialog`, `setBusy` | `Dlg*` | DOM 이벤트 하나 |
-| `web/dashboard/preview/preview.js` | `run`, `finish`, `fail` | `PreviewFail`, `PreviewFinish` | 한 번 실행 |
+| `web/dashboard/preview/preview.js` | `run`, `finish`, `fail`, `publishResult` | `PreviewFail`, `PreviewFinish` | 렌더 한 번. 판정 뒤 도착한 CSP 위반도 실패로 반영(`preview_stale_pass`) |
 
-[실행 명세](manifest.json) · [입력 변경과 재사용](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사). `just formal --skill verify-dashboard`으로 강제 실행한다. [코드 대조 기록](coverage.json)의 `sources`는 이 문서의 전이 설명과 함께 관리한다. 코드와 대조한 뒤에만 `sync_commit`을 갱신한다.
+[실행 명세](manifest.json) · [입력 변경과 재사용](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사). `just formal --skill verify-dashboard`으로 강제 실행한다. [코드 대조 기록](coverage.json)의 `covers`는 이 문서의 전이 설명과 함께 관리한다. 코드와 대조한 뒤에만 `sync_commit`을 갱신한다.
 
 ## 범위와 빠진 것
 
@@ -130,7 +130,8 @@ uv run --script scripts/formal_tlc.py dashboard
 - `denyEdit`은 편집 허용·로컬 여부와 단일 주소·CIDR·하이픈 범위의 모든 조합을 보고, 한 행에서 확인 한 번과 설정 GET 한 번을 다룬다. 현재 목록은 단일 주소와 CIDR의 조합이다. 설정 GET 실패·편집 꺼짐·파일 부적합·키 편집 불가·차단 키 대기·다른 키 대기·정상, PATCH 적용·충돌·편집 꺼짐·결과 불명을 대표로 쓴다. 재조회 완료는 성공·실패를 합치며, 응답 도착 자체나 결과 불명 시 서버가 적용했는지는 보장하지 않는다.
 - `deny`는 변경 간 경합에 집중한다. 행 자격을 다시 계산하지 않고 허용된 행동을 입력으로 보며 설정 결과와 `finishDeny`를 합친다. 두 모델 모두 기간 고정, 화면과 인증 유지가 전제다. 주소 문자열 파싱·중복·정렬, 실제 HTTP 헤더, 401·개별 진단, 재조회한 표의 내용과 DOM은 검사하지 않는다.
 - 로그·메트릭·접속 출처의 첫 세션 조회는 성공한 것으로 본다. 그 조회가 실패하면 폴링 간격이 없어 자동 재시도 없이 새로고침을 기다린다.
-- 로그의 버퍼 유실 감지(`gapNotice`), 순번 되돌림 뒤 다시 읽기, 여러 페이지 `after` 읽기, 내려받기의 페이지 반복은 값 계산이라 넣지 않았다.
+- `LogRestart`는 순번 되돌림이 확인된 응답에서 재조회를 시작할지 검사한다. 순번 비교, 버퍼 유실 감지(`gapNotice`), 여러 페이지 `after` 읽기와 내려받기 반복은 넣지 않았다.
+- 운영 현황과 상세의 늦은 응답은 효과만 모델링한다. 화면 이탈 시 읽기 중단과 타이머 해제는 `navigation/generated`, 로그의 초점·첫 성공 전 표시는 `logs/generated`에서 실제 브라우저로 검사한다.
 - 조회 중 배지의 1초 지연, 연속 차단의 초점 대상 외의 초점·접근성, 문구, 서식, `parse*` 형태 검사, 상태 없는 컴포넌트(`badge`, `alert`, `card`, `stat`, `gauge`, `data-table`, `navbar`, `link`, `button`, `text-field`, `language-select`)는 넣지 않았다.
 - 브라우저의 강제 대화상자 닫기(연속 Escape), bfcache, 여러 탭, 서버의 동작은 가정 밖이다.
 - 도움말 사이트(`web/help`)와 시험 코드(`web/dashboard/tests`)는 대상이 아니다.

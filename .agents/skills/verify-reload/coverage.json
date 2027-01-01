@@ -1,50 +1,77 @@
 {
   "sync_commit": "0bf36bc6690fe98990b5b790ddd092fdd546f582",
-  "sources": {
-    "src/serve.rs": [
-      "fn start",
-      "fn listen_until_shutdown"
-    ],
-    "crates/adapters/src/file_watch.rs": [
-      "fn register",
-      "fn into_watcher",
-      "fn held_or",
-      "fn on_wake",
-      "fn on_tick",
-      "fn read_poll",
-      "fn poll_check",
-      "fn episode",
-      "fn apply",
-      "ValidationFileStore::record",
-      "fn refresh_watch_set"
-    ],
-    "crates/adapters/src/file_watch/feed.rs": [
-      "fn offer_event"
-    ],
-    "crates/app/src/reload/service.rs": [
-      "fn prepare_candidate",
-      "fn prepare_from",
-      "fn patch_pending",
-      "fn handle_config_from",
-      "fn commit_prepared",
-      "fn acknowledge_patch",
-      "fn commit_if"
-    ],
-    "crates/app/src/reload/snapshot.rs": [
-      "fn publish_if"
-    ],
-    "crates/app/src/reload/ticket_keys.rs": [
-      "fn load"
-    ],
-    "crates/app/src/management/config.rs": [
-      "fn patch",
-      "fn get"
-    ],
-    "crates/adapters/src/config_edit.rs": [
-      "fn replace_file"
-    ],
-    "crates/adapters/src/tls.rs": [
-      "fn acceptor"
-    ]
-  }
+  "covers": [
+    {
+      "path": "src/serve.rs",
+      "symbols": [
+        "fn start",
+        "fn listen_until_shutdown"
+      ]
+    },
+    {
+      "path": "crates/adapters/src/file_watch.rs",
+      "symbols": [
+        "fn register",
+        "fn into_watcher",
+        "fn held_or",
+        "fn on_wake",
+        "fn on_tick",
+        "fn read_poll",
+        "fn poll_check",
+        "fn episode",
+        "fn apply",
+        "ValidationFileStore::record",
+        "fn refresh_watch_set"
+      ]
+    },
+    {
+      "path": "crates/adapters/src/file_watch/feed.rs",
+      "symbols": [
+        "fn offer_event"
+      ]
+    },
+    {
+      "path": "crates/app/src/reload/service.rs",
+      "symbols": [
+        "fn prepare_candidate",
+        "fn prepare_from",
+        "fn patch_pending",
+        "fn handle_config_from",
+        "fn commit_prepared",
+        "fn acknowledge_patch",
+        "fn commit_if"
+      ]
+    },
+    {
+      "path": "crates/app/src/reload/snapshot.rs",
+      "symbols": [
+        "fn publish_if"
+      ]
+    },
+    {
+      "path": "crates/app/src/reload/ticket_keys.rs",
+      "symbols": [
+        "fn load"
+      ]
+    },
+    {
+      "path": "crates/app/src/management/config.rs",
+      "symbols": [
+        "fn patch",
+        "fn get"
+      ]
+    },
+    {
+      "path": "crates/adapters/src/config_edit.rs",
+      "symbols": [
+        "fn replace_file"
+      ]
+    },
+    {
+      "path": "crates/adapters/src/tls.rs",
+      "symbols": [
+        "fn acceptor"
+      ]
+    }
+  ]
 }

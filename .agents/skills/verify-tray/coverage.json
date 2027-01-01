@@ -1,32 +1,54 @@
 {
   "sync_commit": "0bf36bc6690fe98990b5b790ddd092fdd546f582",
-  "sources": {
-    "crates/tray/src/main.rs": [
-      "run"
-    ],
-    "crates/tray/src/single_instance.rs": [
-      "acquire"
-    ],
-    "crates/tray/src/message_loop.rs": [
-      "run"
-    ],
-    "crates/tray/src/ui.rs": [
-      "run",
-      "Items"
-    ],
-    "crates/tray/src/worker.rs": [
-      "spawn",
-      "perform",
-      "refresh",
-      "probe_readyz"
-    ],
-    "crates/tray/src/rules.rs": [
-      "split_command, config_path",
-      "Pending",
-      "State"
-    ],
-    "crates/tray/src/registry.rs": [
-      "set_sign_in"
-    ]
-  }
+  "covers": [
+    {
+      "path": "crates/tray/src/main.rs",
+      "symbols": [
+        "run"
+      ]
+    },
+    {
+      "path": "crates/tray/src/single_instance.rs",
+      "symbols": [
+        "acquire"
+      ]
+    },
+    {
+      "path": "crates/tray/src/message_loop.rs",
+      "symbols": [
+        "run"
+      ]
+    },
+    {
+      "path": "crates/tray/src/ui.rs",
+      "symbols": [
+        "run",
+        "Items"
+      ]
+    },
+    {
+      "path": "crates/tray/src/worker.rs",
+      "symbols": [
+        "spawn",
+        "perform",
+        "refresh",
+        "probe_readyz"
+      ]
+    },
+    {
+      "path": "crates/tray/src/rules.rs",
+      "symbols": [
+        "split_command",
+        "config_path",
+        "Pending",
+        "State"
+      ]
+    },
+    {
+      "path": "crates/tray/src/registry.rs",
+      "symbols": [
+        "set_sign_in"
+      ]
+    }
+  ]
 }

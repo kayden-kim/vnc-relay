@@ -1,0 +1,801 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["jsonschema==4.25.1"]
+# ///
+"""Measure input scans, fingerprint methods, dependencies and saved receipts without executing or writing
+anything in the target."""
+
+import argparse
+from collections import defaultdict
+from contextlib import chdir
+from datetime import datetime
+import hashlib
+import heapq
+import json
+import math
+import os
+from pathlib import Path
+import platform
+import re
+from statistics import median
+import subprocess
+import sys
+from time import perf_counter_ns
+
+sys.dont_write_bytecode = True
+import formal
+from formal_contract import MINIMUM_FIELDS, STATUSES, fields, runner_batch, text, unique_ids, validate_scenario_run
+
+
+SERIES = ('full', 'unchanged', 'private', 'shared')
+# Runner reasons for running a group again although no input changed. Other reasons list what changed.
+RERUNS = {'유효한 결과 없음', '공통 입력 지문 누락 또는 손상', '검사 결과 누락', '실행 입력 지문 불일치',
+          '검증 규칙 목록 버전 변경', '입력 관찰 불완전', '실행 근거 누락 또는 손상', '이전 검사 실패 또는 미실행'}
+# Changes of the measuring setup rather than of the product.
+SETUP = {'실행기', '환경', '도구'}
+# Files whose bytes decide what a fingerprint measurement means.
+MEASURED = ('formal.py', 'formal_workspace.py', 'formal_contract.py', 'formal_bench.py')
+# Runner stages recorded in every receipt. Workload sizes exclude timings and random discard counts.
+STAGES = ('collect_ms', 'plan_ms', 'execute_ms', 'recheck_ms')
+SIZES = MINIMUM_FIELDS | {'bounds', 'checked_predicates', 'proofs', 'states', 'test_cases'}
+
+
+def scan(step, sample, serial=False):
+    """List the work tree once and fingerprint it by `prefetch`, or by one access per path."""
+    print(f'{step} 경로 열거 시작', file=sys.stderr, flush=True)
+    start = perf_counter_ns()
+    tree = formal.Workspace()
+    listed = perf_counter_ns()
+    count = len(tree.names)
+    if not count:
+        raise ValueError('측정할 파일이 없습니다')
+    paths = sorted(tree.names)
+    if sample and sample < count:
+        # Pick the middle of each equal-sized interval, not just the first directory.
+        paths = [paths[(2 * n + 1) * count // (2 * sample)] for n in range(sample)]
+    print(f'{step} 전체 {count}개 중 {len(paths)}개 지문 계산 시작', file=sys.stderr, flush=True)
+    chosen = perf_counter_ns()
+    if serial:
+        for path in paths:
+            tree[path]
+    else:
+        tree.prefetch(paths)
+    done = perf_counter_ns()
+    print(f'{step} 지문 계산 완료', file=sys.stderr, flush=True)
+    return tree, paths, {'list_ms': formal.milliseconds(listed - start), 'hash_ms': formal.milliseconds(done - chosen),
+                         'total_ms': formal.milliseconds(done - start), 'files': count,
+                         'hashed_files': tree.hashed, 'hashed_bytes': tree.bytes_hashed}
+
+
+def head_revision():
+    head = subprocess.run(['git', 'rev-parse', '--verify', '--quiet', 'HEAD'], capture_output=True, text=True)
+    return head.stdout.strip() or None
+
+
+def environment():
+    git = subprocess.run(['git', '--version'], capture_output=True, text=True)
+    return {'runner': {name: formal.file_hash(Path(__file__).with_name(name)) for name in MEASURED},
+            'python': f'{platform.python_implementation()} {platform.python_version()}',
+            'git': git.stdout.strip(), 'platform': platform.platform(), 'cpu_count': os.cpu_count()}
+
+
+def compare_hashing(root, pairs, sample=None):
+    """Alternate one access per path with `prefetch` over one unchanged work tree."""
+    if pairs < 1:
+        raise ValueError('--pairs에는 양의 정수가 필요합니다')
+    if sample is not None and sample < 1:
+        raise ValueError('--sample에는 양의 정수가 필요합니다')
+    setup = environment()
+    with chdir(root):
+        if not Path('.git').exists():
+            raise ValueError('Git 작업 트리 루트가 필요합니다')
+        head = head_revision()
+        reference = None
+
+        def run(step, method):
+            nonlocal reference
+            tree, paths, cost = scan(step, sample, method == 'serial')
+            # Already hashed: comparing reads nothing again.
+            identity = sorted(tree.names), {path: tree[path] for path in paths}, cost['hashed_bytes']
+            if reference is None:
+                reference = identity
+            elif identity != reference:
+                raise ValueError('측정 중 경로 목록 또는 측정 대상의 내용이 바뀌었습니다')
+            return {'method': method, **cost}
+
+        # The first read may come from disk. It is reported apart and not part of the medians.
+        warmup = run('준비', 'current')
+        runs = []
+        for pair in range(1, pairs + 1):
+            order = ('serial', 'current') if pair % 2 else ('current', 'serial')
+            runs.extend({'pair': pair, **run(f'{pair}/{pairs} {method}', method)} for method in order)
+        if head_revision() != head:
+            raise ValueError('측정 중 HEAD가 바뀌었습니다')
+    names, fingerprints, _ = reference
+    return {'head': head, 'sample': sample, 'pairs': pairs,
+            'measures': '파일 열거와 지문 계산만. 검증 명령, 재대조와 전체 실행 시간은 포함하지 않음',
+            'identity': {'files': len(names), 'paths_sha256': formal.digest(names),
+                         'hashed_files': len(fingerprints), 'fingerprints_sha256': formal.digest(fingerprints),
+                         'hashed_bytes': warmup['hashed_bytes']},
+            'environment': setup, 'warmup': warmup, 'runs': runs,
+            'median': {method: {key: round(median(row[key] for row in runs if row['method'] == method), 3)
+                                for key in ('list_ms', 'hash_ms', 'total_ms')}
+                       for method in ('serial', 'current')}}
+
+
+def load_report(path, *, expected_hash=None):
+    """Read one receipt that the runner wrote for a single `formal` or `properties` batch."""
+    batch = formal.read(path, expected_hash=expected_hash)
+    if not isinstance(batch, dict):
+        raise ValueError(f'{path}: 실행 결과 객체가 필요합니다')
+    scope = 'properties' if 'selection' in batch else 'formal'
+    items = runner_batch(batch, scope, path)
+    metrics = batch['metrics']
+    if 'input_cost' in metrics:
+        cost = metrics['input_cost']
+        where = f'{path}: metrics.input_cost'
+        fields(cost, {'collect', 'recheck', 'unclassified'}, set(), where)
+        fields(cost['unclassified'], {'files', 'bytes', 'changed', 'rerun', 'paths', 'omitted'}, set(),
+               f'{where}.unclassified')
+        for stage, prefix in (('collect', ''), ('recheck', 'recheck_')):
+            if stage == 'recheck' and cost[stage] is None:
+                if metrics['executed']:
+                    raise ValueError(f'{where}: 실행 후 재대조 비용 누락')
+                continue
+            row = cost[stage]
+            fields(row, {'list_ms', 'read_wall_ms', 'unclassified', 'other'}, set(), f'{where}.{stage}')
+            for group in ('unclassified', 'other'):
+                fields(row[group], {'files', 'bytes', 'work_ms'}, set(), f'{where}.{stage}.{group}')
+            for key in ('files', 'bytes'):
+                counts = [row[group][key] for group in ('unclassified', 'other')]
+                if (any(type(n) is not int or n < 0 for n in counts)
+                        or sum(counts) != metrics.get(f'{prefix}hashed_{key}')):
+                    raise ValueError(f'{where}.{stage}: 지문 계산 {key} 합계 불일치')
+            times = [row['list_ms'], row['read_wall_ms'], row['unclassified']['work_ms'], row['other']['work_ms']]
+            if any(type(n) not in (int, float) or n < 0 or not math.isfinite(n) for n in times):
+                raise ValueError(f'{where}.{stage}: 잘못된 작업 시간')
+    for check, item in items.items():
+        if item['run']['origin'] == 'executed' and 'duration_ms' not in item['run']:
+            raise ValueError(f'{path}: {check} 실행 시간 누락')
+    return scope, batch, items
+
+
+def check_costs(items, unmatched=()):
+    """One row per executed implementation check, not per input path or unittest method."""
+    return {check: {'status': item['status'], 'duration_ms': item['run']['duration_ms'],
+                    **formal.case_cost(item['run'].get('workload', {}))}
+            for check, item in items.items() if check not in unmatched}
+
+
+def costs(tree, groups, report):
+    """Attribute measured time only to checks whose execution record and inputs still match this tree."""
+    scope, batch, items = report
+    selection = batch.get('selection', {})
+    ran = set(selection.get('groups', ()))
+    partial = selection.get('mode') in ('changed', 'no_changes')
+    summaries, unmatched, known = [], {}, set()
+    matched = matched_ms = 0
+    for name, implementation, commands, selected in groups:
+        summary = {'measured': 0, 'ms': 0, 'reused': 0, 'unmatched': 0, 'excluded': 0, 'absent': 0}
+        summaries.append(summary)
+        in_scope = implementation == (scope == 'properties')
+        record = stale = None
+        for check in commands:
+            item = items.get(check) if in_scope else None
+            if item is None:
+                summary['excluded' if in_scope and partial and name not in ran else 'absent'] += 1
+                continue
+            known.add(check)
+            if item['run']['origin'] == 'reused':
+                summary['reused'] += 1
+                continue
+            if record is None:
+                record = formal.previous(name) or {'results': {}}
+            if record['results'].get(check) != item:
+                problem = '이 작업 트리의 마지막 실행 기록과 다름'
+            else:
+                if stale is None:
+                    files = record['inputs']['files']
+                    stale = files.keys() != selected or any(tree[path] != files[path] for path in selected)
+                problem = '실행 뒤 입력 변경' if stale else ''
+            if problem:
+                unmatched[check] = problem
+                summary['unmatched'] += 1
+            else:
+                duration = item['run']['duration_ms']
+                summary['measured'] += 1
+                summary['ms'] += duration
+                matched += 1
+                matched_ms += duration
+    executed = {check: item['run']['duration_ms'] for check, item in items.items()
+                if item['run']['origin'] == 'executed'}
+    unmatched.update({check: '현재 기본 명세에 없는 검사' for check in executed.keys() - known})
+    total = {'scope': scope, **{key: batch['metrics'][key] for key in ('executed', 'reused', 'excluded')},
+             **{key: batch['metrics'].get(key) for key in
+                ('target', 'selection_percent', 'reuse_percent', 'elapsed_ms', 'input_cost')},
+             'measured_ms': round(sum(executed.values()), 3) if executed else None,
+             'matched': {'checks': matched, 'ms': round(matched_ms, 3) if matched else None},
+             'unmatched': dict(sorted(unmatched.items()))}
+    if scope == 'properties':
+        total['checks'] = check_costs(items, unmatched)
+    return total, summaries
+
+
+def impact(tree, paths, validator, top=10, report=None):
+    """Count explicit input owners, not predicted passes, cache hits or wall time."""
+    unknown = set(paths) - tree.names
+    if unknown:
+        raise ValueError(f'측정 범위에 없는 파일: {sorted(unknown)}')
+    groups, owners = [], defaultdict(lambda: [0, 0])
+    group_count = total_commands = 0
+    checks, commands = {}, {}
+    folders = [p.parent for p in formal.SKILLS.glob('verify-*/manifest.json')]
+    for folder in [*folders, *formal.property_folders()]:
+        data = formal.manifest(folder, validator)
+        selected = formal.inputs(folder, data, tree)
+        implementation = folder.is_relative_to(formal.PROPERTIES)
+        name = folder.name
+        if implementation:
+            name = (Path('properties') / folder.relative_to(formal.PROPERTIES)).as_posix()
+        formal.register_commands(data, name, implementation, checks, commands)
+        group_count += 1
+        total_commands += len(data['commands'])
+        if report:
+            groups.append((name, implementation, data['commands'].keys(), selected))
+        for path in selected:
+            counts = owners[path]
+            counts[0] += 1
+            counts[1] += len(data['commands'])
+    if not group_count:
+        raise ValueError('의존성 분석에는 v1 기본 실행 명세가 필요합니다')
+    ranked = heapq.nsmallest(top, owners, key=lambda path: (-owners[path][1], -owners[path][0], path))
+    result = {'groups': group_count, 'commands': total_commands}
+    summaries = []
+    if report:
+        result['cost'], summaries = costs(tree, groups, report)
+
+    def describe(path):
+        count, commands = owners.get(path, (0, 0))
+        row = {'groups': count, 'group_percent': round(100 * count / group_count, 2),
+               'commands': commands, 'command_percent': round(100 * commands / total_commands, 2)}
+        if report:
+            cost = dict.fromkeys(('measured', 'ms', 'reused', 'unmatched', 'excluded', 'absent'), 0)
+            for (_, _, _, selected), summary in zip(groups, summaries):
+                if path in selected:
+                    for key, value in summary.items():
+                        cost[key] += value
+            cost['ms'] = round(cost['ms'], 3) if cost['measured'] else None
+            row['cost'] = cost
+        return row
+
+    result['owners'] = {path: describe(path) for path in paths}
+    result['top'] = [{'file': path, **describe(path)} for path in ranked]
+    return result
+
+
+def changes(reason):
+    """Split one selection reason into the recorded changes and the number the runner left out."""
+    if reason in RERUNS or reason.startswith('검사 규칙 또는 조건 변경'):
+        return [], 0
+    omitted = re.fullmatch(r'(.*) 외 (\d+)개', reason)
+    head, count = (omitted[1], int(omitted[2])) if omitted else (reason, 0)
+    return head.split(', '), count
+
+
+def recorded(metrics, key, path):
+    """A missing measurement stays unknown; it is not zero."""
+    value = metrics.get(key)
+    if value is not None and (type(value) not in (int, float) or value < 0 or not math.isfinite(value)):
+        raise ValueError(f'{path}: metrics.{key} 오류')
+    return value
+
+
+def input_totals(metrics):
+    """Input cost without the per-directory rows. Receipts that predate it stay unmeasured, not zero."""
+    if (cost := metrics.get('input_cost')) is None:
+        return None
+    return dict(cost, unclassified={key: value for key, value in cost['unclassified'].items()
+                                    if key not in ('paths', 'omitted')})
+
+
+def measured_run(path, *, expected_hash=None):
+    """Accept a receipt of an untargeted batch that records what it cost."""
+    scope, batch, items = load_report(path, expected_hash=expected_hash)
+    metrics, selection = batch['metrics'], batch.get('selection')
+    reasons = metrics.get('reasons')
+    if not isinstance(reasons, dict) or not all(isinstance(why, str) and why for why in reasons.values()):
+        raise ValueError(f'{path}: 선택 이유 기록(metrics.reasons)이 없습니다')
+    if type(metrics.get('jobs')) is not int or not 0 <= metrics['jobs'] <= 32:
+        raise ValueError(f'{path}: 동시 실행 상한 기록 오류')
+    if not isinstance(batch.get('ci', {}), dict):
+        raise ValueError(f'{path}: CI 식별 정보 오류')
+    if 'target' not in metrics or metrics['target'] is not None or selection and selection['mode'] == 'subsystem':
+        raise ValueError(f'{path}: 대상을 지정한 실행은 비교할 수 없습니다')
+    status = dict.fromkeys(STATUSES, 0)
+    for item in items.values():
+        status[item['status']] += 1
+    elapsed, files = recorded(metrics, 'elapsed_ms', path), metrics.get('files')
+    if not elapsed or type(files) is not int or files < 1:
+        raise ValueError(f'{path}: 전체 시간(metrics.elapsed_ms) 또는 파일 수(metrics.files)가 없습니다')
+    return scope, batch, items, status
+
+
+def series_run(label, path):
+    """Accept a receipt only for the role it has in the series."""
+    scope, batch, items, status = measured_run(path)
+    metrics = batch['metrics']
+    reasons, mode = metrics['reasons'], batch.get('selection', {}).get('mode')
+    if label == 'full':
+        if metrics['reused'] or metrics['excluded'] or not metrics['executed'] or not reasons:
+            raise ValueError(f'{path}: FULL은 재사용·제외 없이 전체를 실행한 보고서여야 합니다')
+    elif '강제 실행' in reasons.values() or mode == 'all':
+        raise ValueError(f'{path}: {label.upper()}는 --fresh 없는 설계 검사 또는 --changed 구현 검사여야 합니다')
+    return scope, batch, items, status
+
+
+def compare_series(paths):
+    """Compare saved full, unchanged, private-change and shared-change receipts of one checkout and catalog."""
+    runs = [series_run(label, path) for label, path in zip(SERIES, paths, strict=True)]
+    scope, first, checks, first_status = runs[0]
+    base = first['metrics']
+    groups = base['reasons'].keys()
+    commands = base['executed']
+    # The runner records min(--jobs, scheduled), so a smaller batch may legitimately report fewer workers.
+    jobs = [batch['metrics'].get('jobs') for _, batch, _, _ in runs]
+    peak = max(jobs)
+    seen_runs, previous, result = set(), [], {}
+    for label, path, (kind, batch, items, status), workers in zip(SERIES, paths, runs, jobs):
+        metrics, reasons = batch['metrics'], batch['metrics']['reasons']
+        if kind != scope:
+            raise ValueError(f'{path}: 검사 범위가 FULL({scope})과 다릅니다')
+        if (batch['revision'], batch['inventory_hash']) != (first['revision'], first['inventory_hash']):
+            raise ValueError(f'{path}: 규칙 목록 버전 또는 지문이 FULL과 다릅니다')
+        for key in ('files', 'shared_snapshot', 'serial'):
+            if metrics.get(key) != base.get(key):
+                raise ValueError(f'{path}: metrics.{key}가 FULL과 다릅니다')
+        if batch.get('ci', {}).get('commit') != first.get('ci', {}).get('commit'):
+            raise ValueError(f'{path}: CI 대상 커밋이 FULL과 다릅니다')
+        if not peak or workers != min(peak, metrics['executed']):
+            raise ValueError(f'{path}: 동시 실행 상한이 다른 보고서와 다릅니다')
+        if (sum(metrics[key] for key in ('executed', 'reused', 'excluded')) != commands
+                or not reasons.keys() <= groups
+                or not (items.keys() == checks.keys() if scope == 'formal' else items.keys() <= checks.keys())):
+            raise ValueError(f'{path}: 검사 또는 묶음 구성이 FULL과 다릅니다')
+        # Two no-change receipts carry no run of their own, so equal content alone is not a copy there.
+        if items and batch in previous:
+            raise ValueError(f'{path}: 같은 보고서를 두 번 지정했습니다')
+        executed = {item['run']['id'] for item in items.values() if item['run']['origin'] == 'executed'}
+        if executed & seen_runs:
+            raise ValueError(f'{path}: 같은 실행의 보고서를 두 번 지정했습니다')
+        outside = sorted(check for check, item in items.items()
+                         if item['run']['origin'] == 'reused' and item['run'].get('id') not in seen_runs)
+        seen_runs |= executed
+        previous.append(batch)
+
+        parsed = {name: changes(why) for name, why in reasons.items()} if label != 'full' else {}
+        named = sorted({entry for entries, _ in parsed.values() for entry in entries})
+        unclassified = metrics.get('unclassified_changes')
+        unexpected, blocked = {}, []
+        if status['failed'] or status['not_run']:
+            blocked.append('실패 또는 미실행 검사 있음')
+        if label != 'full':
+            if first_status['failed'] or first_status['not_run']:
+                blocked.append('FULL에 실패 또는 미실행 검사 있음')
+            if SETUP.intersection(named):
+                blocked.append('실행기·환경·도구 변경')
+            unexpected = {name: why for name, why in reasons.items() if label == 'unchanged' or not parsed[name][0]}
+            if unexpected:
+                blocked.append('예상하지 않은 재선택')
+            if label == 'unchanged':
+                if named or unclassified:
+                    blocked.append('무변경 표본에서 입력 변경 발견')
+            elif unclassified:
+                blocked.append('미분류 경로 변경: 모든 묶음에 영향')
+            elif not set(named) - SETUP:
+                blocked.append('입력 변경으로 선택한 묶음 없음')
+            elif len(named) != 1 or any(count for _, count in parsed.values()):
+                blocked.append('변경한 입력을 하나로 한정할 수 없음')
+            else:
+                affected = sum(bool(entries) for entries, _ in parsed.values())
+                if label == 'private' and affected != 1:
+                    blocked.append('단독 입력 변경이 여러 묶음을 선택')
+                if label == 'shared' and affected < 2:
+                    blocked.append('공유 입력 변경이 두 묶음 이상에서 확인되지 않음')
+            if outside:
+                blocked.append('이 시리즈 밖 실행 결과 재사용: ' + ', '.join(outside))
+        row = {'report': Path(path).as_posix(), 'mode': batch.get('selection', {}).get('mode'),
+               'commands': {key: metrics[key] for key in ('executed', 'reused', 'excluded')},
+               'groups': {'selected': len(reasons), 'unselected': len(groups) - len(reasons)},
+               'status': status,
+               **{key: metrics.get(key) for key in ('selection_percent', 'reuse_percent', 'jobs')},
+               **{key: recorded(metrics, key, path) for key in
+                  ('elapsed_ms', 'collect_ms', 'plan_ms', 'execute_ms', 'hashed_files', 'hashed_bytes')},
+               # Without a selected group the runner performs no recheck and records placeholders.
+               'recheck': {key: recorded(metrics, key, path) for key in
+                           ('recheck_ms', 'recheck_collect_ms', 'recheck_hashed_files', 'recheck_hashed_bytes')}
+                          if reasons else None,
+               'reasons': reasons, 'changed': named,
+               'omitted_changes': sum(count for _, count in parsed.values()),
+               'unclassified_changes': unclassified, 'unexpected_reselection': unexpected,
+               'input_cost': metrics.get('input_cost'), 'flags': blocked}
+        if scope == 'properties':
+            row['checks'] = check_costs(items)
+        if label != 'full':
+            full = base['elapsed_ms']
+            row['vs_full'] = None if blocked else {
+                'elapsed_ms_delta': round(metrics['elapsed_ms'] - full, 3),
+                'elapsed_percent': round(100 * metrics['elapsed_ms'] / full, 2)}
+        result[label] = row
+    return {'scope': scope, 'revision': first['revision'], 'inventory_hash': first['inventory_hash'],
+            'files': base['files'], 'groups': len(groups), 'commands': commands, 'runs': result}
+
+
+def trend_entries(paths):
+    """Receipts in time order, or one JSON array adding the identity that receipts do not record."""
+    if len(paths) == 1 and isinstance(index := formal.read(paths[0]), list):
+        entries = []
+        for number, entry in enumerate(index):
+            where = f'{paths[0]}[{number}]'
+            fields(entry, {'report'}, {'product', 'environment', 'commit', 'at', 'completion', 'builds'}, where)
+            for key in entry.keys() - {'completion', 'builds'}:
+                text(entry[key], f'{where}.{key}')
+            if type(entry.get('completion', False)) is not bool:
+                raise ValueError(f'{where}.completion: true 또는 false가 필요합니다')
+            if 'builds' in entry and not entry.get('completion'):
+                raise ValueError(f'{where}.builds: 완료 기록(completion)이 필요합니다')
+            entries.append(dict(entry, report=paths[0].parent / entry['report']))
+    else:
+        entries = [{'report': path} for path in paths]
+    if len(entries) < 2:
+        raise ValueError('--trend에는 시간 순서의 실행 보고서 또는 색인 항목이 2개 이상 필요합니다')
+    return entries
+
+
+def timestamp(value, where):
+    at = datetime.fromisoformat(text(value, where))
+    if at.tzinfo is None:
+        raise ValueError(f'{where}: 시간대가 있는 시각이 필요합니다')
+    return at
+
+
+def spread(values):
+    return {'first': values[0], 'last': values[-1], 'min': min(values), 'median': round(median(values), 3),
+            'max': max(values)}
+
+
+def _completed_run(path):
+    """Bind both axes and the aggregate to one successful formal-verify, not to today's checkout."""
+    root = path.parent
+    receipt = formal.read(root / 'completion.json')
+    fields(receipt, {'attempt', 'at', 'reports', 'summary_hash', 'jobs', 'producers', 'verify_ms', 'coverage_ms'},
+           set(), 'completion')
+    attempt = text(receipt['attempt'], 'completion.attempt')
+    timestamp(receipt['at'], 'completion.at')
+    fields(receipt['producers'], set(), {'scenarios', 'mutations'}, 'completion.producers')
+    for target in receipt['producers'].values():
+        text(target, 'completion.producers')
+    jobs = receipt['jobs']
+    if type(jobs) is not int or not 1 <= jobs <= 32:
+        raise ValueError(f'{path}: 완료 검사 동시 실행 상한 오류')
+    elapsed, coverage = (recorded(receipt, key, path) for key in ('verify_ms', 'coverage_ms'))
+    if not elapsed or coverage is None or coverage > elapsed:
+        raise ValueError(f'{path}: 완료 검사·집계 시간 오류')
+
+    summary = formal.read(root.parent / 'formal-coverage/summary.json',
+                          expected_hash=text(receipt['summary_hash'], 'completion.summary_hash'))
+    if not isinstance(summary, dict) or not isinstance(summary.get('properties'), dict):
+        raise ValueError(f'{path}: 완료 집계 보고서가 필요합니다')
+    axes = {'formal': summary, 'properties': summary['properties']}
+    required = {name for name, axis in axes.items() if axis.get('results')}
+    fields(receipt['reports'], required, set(), 'completion.reports')
+    if path.stem not in required or path.suffix != '.json':
+        raise ValueError(f'{path}: 이 완료 검사에 포함되지 않은 원본입니다')
+    tests = summary.get('test_results')
+    if 'scenarios' in receipt['producers']:
+        if not isinstance(tests, dict) or not tests or any(
+                not isinstance(test, dict) or test.get('status') != 'passed' for test in tests.values()):
+            raise ValueError(f'{path}: 이번 실행의 일반 시험 통과 근거가 필요합니다')
+        validate_scenario_run(summary, attempt)
+    elif tests is not None or summary.get('scenario_run') is not None:
+        raise ValueError(f'{path}: 완료 기록에 없는 일반 시험 결과입니다')
+    if (summary.get('mutation_run') != (attempt if 'mutations' in receipt['producers'] else None)
+            or summary.get('regressions') or summary.get('scenario_summary', {}).get('unreviewed')
+            or summary.get('mutations', {}).get('unmet')):
+        raise ValueError(f'{path}: 이번 실행의 완료 판정과 다릅니다')
+    counts, runs = {}, {}
+    for name, digest in receipt['reports'].items():
+        run = measured_run(root / f'{name}.json', expected_hash=text(digest, name))
+        scope, batch, items, status = run
+        metrics = batch['metrics']
+        if (scope != name or batch['inventory_hash'] != summary.get('inventory_hash')
+                or batch['revision'] != summary.get('revision') or items != axes[name]['results']
+                or axes[name].get('missing_results') != [] or status['failed'] or status['not_run']
+                or metrics['excluded'] or metrics['jobs'] != min(jobs, metrics['executed'])
+                or name == 'properties' and (batch['selection']['mode'] != 'all' or metrics['reused'])):
+            raise ValueError(f'{path}: {name} 전체 필수 검사와 완료 판정이 다릅니다')
+        counts[name] = {key: metrics[key] for key in ('executed', 'reused')}
+        runs[name] = run
+    selected = runs[path.stem]
+    if any(row[1].get('ci') != selected[1].get('ci') for row in runs.values()):
+        raise ValueError(f'{path}: 서로 다른 CI 실행이 섞였습니다')
+    return selected, dict(receipt, counts=counts), runs
+
+
+def _builds(profiles, path, runs):
+    """Match each implementation check to exactly one build and to its archived runner log."""
+    if not isinstance(profiles, list) or not profiles or 'properties' not in runs:
+        raise ValueError(f'{path}: builds에는 구현 검사와 빌드 조건 목록이 필요합니다')
+    items = runs['properties'][2]
+    owners = {}
+    archive = path.parent.resolve()
+    for profile in profiles:
+        fields(profile, {'language', 'toolchain', 'command', 'cache', 'jobs', 'checks'}, set(), 'builds')
+        for key in ('language', 'toolchain', 'command'):
+            text(profile[key], f'builds.{key}')
+        if profile['cache'] not in ('cold', 'warm', 'disabled'):
+            raise ValueError('builds.cache: cold, warm, disabled 중 하나가 필요합니다')
+        if type(profile['jobs']) is not int or profile['jobs'] < 1:
+            raise ValueError('builds.jobs: 빌드 동시 실행 상한은 양의 정수입니다')
+        checks = set(unique_ids(profile['checks'], 'builds.checks'))
+        if not checks or not checks.isdisjoint(owners) or not checks <= items.keys():
+            raise ValueError(f'{path}: builds.checks에 비어 있거나 중복·미등록인 검사가 있습니다')
+        settings = {key: value for key, value in profile.items() if key != 'checks'}
+        for check in checks:
+            item = items[check]
+            log = (archive / Path(item['evidence']).relative_to(formal.OUTPUT)).resolve()
+            if (not log.is_relative_to(archive) or not log.is_file() or not log.stat().st_size
+                    or formal.file_hash(log) != item['run']['log_hash']):
+                raise ValueError(f'{path}: {check} 실행 로그 누락 또는 지문 불일치')
+            owners[check] = settings
+    if missing := items.keys() - owners.keys():
+        raise ValueError(f'{path}: 빌드 조건 누락: {sorted(missing)}')
+    return owners
+
+
+def _workload(items):
+    result = {}
+    for check, item in items.items():
+        run = item['run']
+        sizes = {key: value for key, value in run.get('workload', {}).items() if key in SIZES}
+        if 'checked_predicates' in sizes:
+            sizes['checked_predicates'] = frozenset(sizes['checked_predicates'])
+        result[check] = (run['origin'], item['status'], item['collected'], item['executed'], item['skipped'],
+                         frozenset(item.get('test_ids', ())), sizes)
+    return result
+
+
+def _selection(batch):
+    if 'selection' in batch:
+        selection = batch['selection']
+        return selection['mode'], frozenset(selection['groups'])
+    return None
+
+
+def _weeks(rows):
+    """Seven-day intervals from the first observation. Never fill a gap with zero cost."""
+    first = timestamp(rows[0]['at'], 'at')
+    buckets = defaultdict(list)
+    for row in rows:
+        days = (timestamp(row['at'], 'at') - first).days
+        buckets[days // 7].append(row)
+    observations = []
+    for number, members in buckets.items():
+        stages = {key: median(row['stages_ms'][key] for row in members) for key in STAGES}
+        observations.append({'week': number + 1, 'runs': len(members), 'median_ms': stages,
+                             'coverage_ms': median(row['completion']['coverage_ms'] for row in members)
+                             if 'completion' in members[0] else None})
+    gaps = days // 7 + 1 - len(buckets)
+    return {'span_days': days, 'missing_weeks': gaps, 'continuous_multiweek': days >= 14 and not gaps,
+            'observations': observations}
+
+
+def trend(paths):
+    """Follow saved receipts of one product over time. Times are summarized only under unchanged conditions."""
+    rows, idle_receipts, seen_runs, kinds, products = [], set(), set(), set(), set()
+    series = {kind: [] for kind in ('full', 'partial', 'none')}
+    previous_at, epoch = None, 0
+    for entry in trend_entries(paths):
+        path = entry['report']
+        completion = builds = None
+        declared = {}
+        if entry.get('completion'):
+            run, completion, runs = _completed_run(path)
+            scope, batch, items, status = run
+            if 'builds' in entry:
+                declared = _builds(entry['builds'], path, runs)
+        else:
+            scope, batch, items, status = measured_run(path)
+            runs = None
+        implementation = runs['properties'][2] if runs and 'properties' in runs else batch['properties']
+        if declared or any('tool_observations' in item for item in implementation.values()):
+            builds = {key: {'declared': declared.get(key), 'observed': item.get('tool_observations')}
+                      for key, item in implementation.items()}
+        metrics, ci = batch['metrics'], batch.get('ci', {})
+        kinds.add((scope, 'ci' if ci else 'local'))
+        if len(kinds) > 1:
+            raise ValueError(f'{path}: 설계·구현 범위 또는 CI·로컬 출처가 섞였습니다')
+        product, environment = entry.get('product'), entry.get('environment')
+        if product:
+            products.add(product)
+        if len(products) > 1:
+            raise ValueError(f'{path}: 서로 다른 제품이 섞였습니다')
+        executed = {check: item for check, item in items.items() if item['run']['origin'] == 'executed'}
+        ids = {item['run']['id'] for item in executed.values()}
+        if ids & seen_runs:
+            raise ValueError(f'{path}: 같은 실행의 보고서를 두 번 지정했습니다')
+        seen_runs.update(ids)
+        if not ids:
+            # No fresh ID on cache-only runs. Retain a digest rather than every historical receipt.
+            digest = hashlib.sha256(json.dumps(batch, sort_keys=True).encode()).digest()
+            if digest in idle_receipts:
+                raise ValueError(f'{path}: 같은 실행의 보고서를 두 번 지정했습니다')
+            idle_receipts.add(digest)
+
+        # A batch that executed nothing carries no time of its own; reused results keep the original one.
+        times = [timestamp(item['run']['at'], f'{path}: {check}.run.at') for check, item in executed.items()]
+        at, at_source = (min(times), 'receipt') if times else (None, None)
+        if completion and not times:
+            at, at_source = timestamp(completion['at'], 'completion.at'), 'completion'
+        if 'at' in entry:
+            indexed = timestamp(entry['at'], f'{path}: 색인 at')
+            if at and at != indexed:
+                raise ValueError(f'{path}: 색인 at과 실행 시각이 다릅니다')
+            at, at_source = indexed, at_source or 'index'
+        if at:
+            if previous_at and at <= previous_at:
+                raise ValueError(f'{path}: 보고서를 실행 시각 순서로 지정해야 합니다')
+            previous_at = at
+        if ci and entry.get('commit', ci.get('commit')) != ci.get('commit'):
+            raise ValueError(f'{path}: 색인 commit이 CI 대상 커밋과 다릅니다')
+
+        stages = {key: recorded(metrics, key, path) for key in STAGES}
+        if missing := [key for key, value in stages.items() if value is None]:
+            raise ValueError(f'{path}: 비용 기록 누락: {", ".join(missing)}')
+        # A runner, environment or tool change named by any group starts new windows in every series.
+        axes = (run[1]['metrics'] for run in runs.values()) if runs else (metrics,)
+        if any(SETUP.intersection(changes(why)[0]) for axis in axes for why in axis['reasons'].values()):
+            epoch += 1
+        commands = {key: metrics[key] for key in ('executed', 'reused', 'excluded')}
+        total = sum(commands.values())
+        kind = 'none' if not commands['executed'] else 'full' if commands['executed'] == total else 'partial'
+        durations = {check: item['run']['duration_ms'] for check, item in executed.items()}
+        bottleneck = max(stages, key=stages.get)
+        row = {'report': Path(path).as_posix(), 'at': at and at.isoformat(), 'at_source': at_source,
+               'commit': ci.get('commit', entry.get('commit')), 'environment': environment, 'kind': kind,
+               'files': metrics['files'], 'commands': commands, 'status': status,
+               'elapsed_ms': metrics['elapsed_ms'], 'stages_ms': stages,
+               'bottleneck': {'stage': bottleneck,
+                              'percent': round(100 * stages[bottleneck] / metrics['elapsed_ms'], 2)},
+               'checks_ms': durations, 'input_cost': input_totals(metrics),
+               **{key: metrics.get(key) for key in
+                  ('selection_percent', 'reuse_percent', 'jobs', 'hashed_files', 'hashed_bytes')}}
+        if completion:
+            row['completion'] = completion
+        if builds:
+            row['builds'] = builds
+        rows.append(row)
+
+        conditions = {
+            'product': product, 'environment': environment,
+            'completion': completion and (completion['jobs'], completion['producers'], completion['counts']),
+            'builds': builds,
+            'catalog': (batch['revision'], batch['inventory_hash'], total),
+            'selection': _selection(runs['properties'][1] if runs and 'properties' in runs else batch),
+            'setup': (epoch, metrics['jobs'], metrics.get('serial'), metrics.get('shared_snapshot')),
+            'workload': {name: _workload(run[2]) for name, run in runs.items()} if runs else _workload(items)}
+        windows = series[kind]
+        if not windows or windows[-1]['conditions'] != conditions:
+            changed = [name for name, value in conditions.items()
+                       if windows and windows[-1]['conditions'][name] != value]
+            windows.append({'conditions': conditions, 'changed': changed, 'rows': [], 'unmeasured': False,
+                            'unpassed': False})
+        window = windows[-1]
+        window['rows'].append(row)
+        measured = (run[2] for run in runs.values()) if runs else (executed,)
+        window['unmeasured'] |= any(not item['run'].get('workload') for group in measured for item in group.values()
+                                    if item['run']['origin'] == 'executed')
+        window['unpassed'] |= bool(status['failed'] or status['not_run'])
+
+    def describe(window):
+        members, conditions = window['rows'], window['conditions']
+        insufficient = [message for message, applies in (
+            ('비교 가능한 표본 2개 미만', len(members) < 2),
+            ('제품 식별 근거 없음', conditions['product'] is None),
+            ('환경 식별 근거 없음', conditions['environment'] is None),
+            ('실행 시각 근거 없음', any(row['at'] is None for row in members)),
+            ('작업량 통계 없는 검사 있음', window['unmeasured']),
+            ('실패 또는 미실행 검사 있음', window['unpassed'])) if applies]
+        result = {'runs': [row['report'] for row in members], 'changed_from_previous': window['changed'],
+                  'insufficient': insufficient,
+                  'files': {'first': members[0]['files'], 'last': members[-1]['files']},
+                  'elapsed_ms': None, 'stages_ms': None, 'checks_ms': None, 'weeks': None}
+        if not insufficient:
+            result.update(
+                weeks=_weeks(members),
+                elapsed_ms=spread([row['elapsed_ms'] for row in members]),
+                stages_ms={key: spread([row['stages_ms'][key] for row in members]) for key in STAGES},
+                checks_ms={check: spread([row['checks_ms'][check] for row in members])
+                           for check in members[0]['checks_ms']})
+        return result
+
+    summaries = {}
+    for kind, windows in series.items():
+        described = [describe(window) for window in windows]
+        comparable = any(not window['insufficient'] for window in described)
+        summaries[kind] = {'runs': sum(len(window['runs']) for window in described),
+                           'insufficient': None if comparable else '비교 가능한 구간 없음',
+                           'windows': described}
+    (scope, source), = kinds
+    return {'scope': scope, 'source': source, 'product': next(iter(products), None),
+            'growth': {'files': spread([row['files'] for row in rows]),
+                       'commands': spread([sum(row['commands'].values()) for row in rows])},
+            'runs': rows, 'series': summaries}
+
+
+def measure(root, paths, sample=None, top=None, report=None):
+    if sample is not None and sample < 1:
+        raise ValueError('--sample에는 양의 정수가 필요합니다')
+    if top is not None and top < 1:
+        raise ValueError('--top에는 양의 정수가 필요합니다')
+    if sample is not None and report is not None:
+        raise ValueError('--report는 입력 전체를 대조하므로 --sample과 함께 쓸 수 없습니다')
+    analyze = bool(paths) or top is not None or report is not None
+    # Validate manifests with the template's schema, not code or schemas loaded from the measured checkout.
+    validator = formal.manifest_validator() if analyze else None
+    # A relative report path belongs to the caller, not to the measured checkout.
+    loaded = load_report(Path(report)) if report is not None else None
+    with chdir(root):
+        if not Path('.git').exists():
+            raise ValueError('Git 작업 트리 루트가 필요합니다')
+        head = head_revision()
+        first, selected, initial = scan('1/2', sample)
+        second, _, repeated = scan('2/2', sample)
+        if first.names != second.names or any(first[name] != second[name] for name in selected):
+            raise ValueError('측정 중 경로 목록 또는 측정 대상의 내용이 바뀌었습니다')
+        result = {'head': head, 'sample': sample, 'initial': initial, 'repeat': repeated}
+        if analyze:
+            result['base_inputs'] = impact(second, paths, validator, top or 10, loaded)
+        return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('root', type=Path, nargs='?', help='측정할 Git 작업 트리 루트')
+    parser.add_argument('--series', type=Path, nargs=4, metavar=tuple(label.upper() for label in SERIES),
+                        help='따로 저장한 전체·무변경·비공유 입력 변경·공유 입력 변경 실행 보고서 비교 (root 불필요)')
+    parser.add_argument('--trend', type=Path, nargs='+', metavar='RUN',
+                        help='시간 순서로 보관한 실행 보고서들, 또는 제품·환경 식별 색인(JSON 배열) 하나로 장기 비용 추이 분석')
+    parser.add_argument('--change', action='append', default=[], metavar='FILE', help='해당 파일을 쓰는 기본 명세와 검사 수 (반복 가능)')
+    parser.add_argument('--sample', type=int, metavar='N', help='전체 경로 중 균등 간격으로 최대 N개만 지문 계산')
+    parser.add_argument('--pairs', type=int, metavar='N',
+                        help='경로별 직렬 접근과 현재 prefetch(32개 미만은 직렬)를 순서를 바꿔 N쌍 측정')
+    parser.add_argument('--top', type=int, metavar='N', help='기본 명세의 검사가 많이 의존하는 상위 N개 파일 (분석 시 기본 10)')
+    parser.add_argument('--report', type=Path, metavar='FILE',
+                        help='실행기가 저장한 formal.json 또는 properties.json의 실측 검사 시간 분석')
+    args = parser.parse_args()
+    if args.series or args.trend:
+        if args.series and args.trend or any(value not in (None, []) for value in
+                                             (args.root, args.change, args.sample, args.top, args.report, args.pairs)):
+            parser.error('--series와 --trend는 저장한 보고서만 읽으므로 다른 인수와 함께 쓸 수 없습니다')
+    elif args.root is None:
+        parser.error('측정할 Git 작업 트리 루트, --series 또는 --trend가 필요합니다')
+    elif args.pairs is not None and any(value not in (None, []) for value in (args.change, args.top, args.report)):
+        parser.error('--pairs는 지문 계산만 비교하므로 --sample 외의 분석 인수와 함께 쓸 수 없습니다')
+    try:
+        if args.series:
+            result = compare_series(args.series)
+        elif args.trend:
+            result = trend(args.trend)
+        elif args.pairs is not None:
+            result = compare_hashing(args.root, args.pairs, args.sample)
+        else:
+            result = measure(args.root, args.change, args.sample, args.top, args.report)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    except (OSError, ValueError) as error:
+        print(f'formal-bench: {error}', file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

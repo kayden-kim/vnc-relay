@@ -11,7 +11,7 @@ description: TlsIo의 수락·협상·오류 분류·재로드와 캡처 수명 
 
 ## 코드와 전이
 
-[실행 명세](manifest.json) · [입력 변경과 재사용](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사). `just formal --skill verify-tls`으로 강제 실행한다. [코드 대조 기록](coverage.json)의 `sources`는 이 문서의 전이 설명과 함께 관리한다. 코드와 대조한 뒤에만 `sync_commit`을 갱신한다.
+[실행 명세](manifest.json) · [입력 변경과 재사용](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사). `just formal --skill verify-tls`으로 강제 실행한다. [코드 대조 기록](coverage.json)의 `covers`는 이 문서의 전이 설명과 함께 관리한다. 코드와 대조한 뒤에만 `sync_commit`을 갱신한다.
 
 | 파일 | 함수 | 대응·원자성 |
 | --- | --- | --- |

@@ -277,7 +277,7 @@ impl RelayService {
             deadline,
             ticket.as_ref().and_then(|binding| binding.session_deadline),
             self.clock.as_ref(),
-            shutdown.clone(),
+            &shutdown,
         )
         .await;
         match result {

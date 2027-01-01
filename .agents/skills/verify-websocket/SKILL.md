@@ -106,4 +106,4 @@ uv run --script scripts/formal_tlc.py websocket
 3. 검사 명령을 실행해 통과와 모든 결함 위반을 확인한다.
 4. 모델이 새 코드를 설명한다고 확인한 뒤에만 동기화 커밋을 옮긴다.
 
-[실행 명세](manifest.json) · [입력 변경과 재사용](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사). `just formal --skill verify-websocket`으로 강제 실행한다. [코드 대조 기록](coverage.json)의 `sources`는 이 문서의 전이 설명과 함께 관리한다. 코드와 대조한 뒤에만 `sync_commit`을 갱신한다.
+[실행 명세](manifest.json) · [입력 변경과 재사용](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사). `just formal --skill verify-websocket`으로 강제 실행한다. [코드 대조 기록](coverage.json)의 `covers`는 이 문서의 전이 설명과 함께 관리한다. 코드와 대조한 뒤에만 `sync_commit`을 갱신한다.

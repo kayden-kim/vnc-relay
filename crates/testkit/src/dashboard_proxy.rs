@@ -416,19 +416,13 @@ fn forward(
         traffic[index].upstream_response_at = Some(Instant::now());
         traffic[index].stage = "downstream_write";
     }
-    let status = response
-        .split(|byte| *byte == b' ')
-        .nth(1)
-        .and_then(|value| std::str::from_utf8(value).ok())
-        .and_then(|value| value.parse::<u16>().ok());
+    let head = final_head(&response);
     {
         let mut traffic = state.traffic.lock().unwrap_or_else(PoisonError::into_inner);
-        traffic[index].status = status;
+        traffic[index].status = head.and_then(|(_, _, status)| status);
         if traffic[index].path.starts_with("/api/v1/") {
-            traffic[index].response_body = response
-                .windows(4)
-                .position(|part| part == b"\r\n\r\n")
-                .map(|end| String::from_utf8_lossy(&response[end + 4..]).into_owned())
+            traffic[index].response_body = head
+                .map(|(_, body, _)| String::from_utf8_lossy(&response[body..]).into_owned())
                 .unwrap_or_default();
         }
     }
@@ -457,6 +451,26 @@ fn forward(
     downstream.write_all(&response)
 }
 
+// Finds the head that follows any interim 1xx replies and returns its start,
+// its body start and its status. 101 ends HTTP on the connection, so it is final.
+fn final_head(bytes: &[u8]) -> Option<(usize, usize, Option<u16>)> {
+    let mut start = 0;
+    loop {
+        let end = start
+            + bytes[start..]
+                .windows(4)
+                .position(|part| part == b"\r\n\r\n")?;
+        let status = String::from_utf8_lossy(&bytes[start..end])
+            .split_whitespace()
+            .nth(1)
+            .and_then(|value| value.parse::<u16>().ok());
+        if status.is_none_or(|status| status == 101 || !(100..200).contains(&status)) {
+            return Some((start, end + 4, status));
+        }
+        start = end + 4;
+    }
+}
+
 // Completion is defined by HTTP framing, not by a later TCP FIN. In
 // particular, a reset after a complete response must not discard those bytes
 // and turn an ordinary successful login into a browser transport failure.
@@ -477,29 +491,26 @@ fn response_bytes(stream: &mut TcpStream, head_request: bool) -> io::Result<Vec<
             ));
         }
         if header_end.is_none()
-            && let Some(end) = bytes.windows(4).position(|part| part == b"\r\n\r\n")
+            && let Some((start, body, status)) = final_head(&bytes)
         {
-            let body = end + 4;
-            let headers = String::from_utf8_lossy(&bytes[..end]);
-            let status = headers
-                .split_whitespace()
-                .nth(1)
-                .and_then(|value| value.parse::<u16>().ok());
+            let headers = String::from_utf8_lossy(&bytes[start..body - 4]);
             let fields: Vec<_> = headers
                 .lines()
                 .filter_map(|line| line.split_once(':'))
                 .collect();
-            chunked = fields.iter().any(|(name, value)| {
-                name.eq_ignore_ascii_case("transfer-encoding")
-                    && value
-                        .split(',')
-                        .any(|value| value.trim().eq_ignore_ascii_case("chunked"))
-            });
-            expected = if head_request
-                || status.is_some_and(|status| {
-                    status == 204 || status == 304 || (100..200).contains(&status)
-                }) {
+            let coding = fields
+                .iter()
+                .filter(|(name, _)| name.eq_ignore_ascii_case("transfer-encoding"))
+                .flat_map(|(_, value)| value.split(','))
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .next_back();
+            chunked = coding.is_some_and(|value| value.eq_ignore_ascii_case("chunked"));
+            expected = if head_request || matches!(status, Some(101 | 204 | 304)) {
                 Some(body)
+            } else if coding.is_some() {
+                // RFC 9112 6.3: Transfer-Encoding overrides Content-Length.
+                None
             } else {
                 fields
                     .iter()

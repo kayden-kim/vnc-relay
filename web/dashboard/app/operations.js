@@ -1,6 +1,7 @@
 // Operations overview (SCR-001). Builds the page, polls the management API, and runs sign-out.
 // Each query polls P seconds after its previous response settles, so one query never overlaps itself.
-// A response that arrives after a sign-out or a 401 is dropped (epoch check).
+// A response that arrives after a sign-out, a 401, or a dispose is dropped (epoch check).
+// Ending or disposing the page also aborts its running reads. Sign-out requests are never aborted.
 
 import { createButton } from './components/button.js';
 import { BOOTSTRAP_TIMEOUT_MS, QUERY_PATHS, getQuery, getSession, isUnauthorized } from './api.js';
@@ -26,10 +27,12 @@ import {
 import { LOGIN_URL, buildNavbar, defaultStorage, signOutUrl } from './shell.js';
 
 export function mountOperations(root, deps = {}) {
-  const request = deps.request ?? ((path, init) => globalThis.fetch(path, init));
+  const rawRequest = deps.request ?? ((path, init) => globalThis.fetch(path, init));
   const storage = deps.storage === undefined ? defaultStorage() : deps.storage;
   const preferred = deps.preferredLanguages ?? globalThis.navigator?.languages ?? [];
   const navigate = deps.navigate ?? ((url) => globalThis.location.assign(url));
+  const lifecycle = new AbortController();
+  const request = (path, init) => rawRequest(path, { ...init, signal: AbortSignal.any([lifecycle.signal, init.signal]) });
 
   const state = {
     lang: 'en',
@@ -168,24 +171,22 @@ export function mountOperations(root, deps = {}) {
     }
   }
 
-  // Ends the page: drops protected data, stops polling, and moves to the given URL.
+  // Ends the page: drops protected data, stops reads and polling, and moves to the given URL.
   function endSession(url) {
-    state.ended = true;
-    state.epoch += 1;
-    stopPolling();
+    dispose();
     for (const query of Object.values(queries)) {
       query.data = null;
       query.lastSuccessAt = null;
     }
     root.replaceChildren();
-    page = null;
     navigate(url);
   }
 
-  // Called by the router before another screen mounts. Drops late responses and stops polling.
+  // Called by the router before another screen mounts. Drops late responses, aborts reads, and stops polling.
   function dispose() {
     state.ended = true;
     state.epoch += 1;
+    lifecycle.abort();
     stopPolling();
     page = null;
   }
@@ -317,7 +318,7 @@ export function mountOperations(root, deps = {}) {
     state.epoch += 1;
     stopPolling();
     renderAll();
-    endSession(await signOutUrl(request, state.csrfToken));
+    endSession(await signOutUrl(rawRequest, state.csrfToken));
   }
 
   function onLanguageChange(lang) {

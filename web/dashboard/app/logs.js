@@ -150,6 +150,8 @@ export function mountLogs(root, deps = {}, { sessionId = null } = {}) {
     pausedNotice: false,
     pollTimer: null,
     inFlight: false,
+    // Whether the running read started by itself. Meaningful while inFlight.
+    automaticRead: false,
     // The busy state of an automatic poll shows only after BUSY_DELAY_MS (dashboard.md §4.1).
     busyShown: false,
     busyTimer: null,
@@ -166,7 +168,6 @@ export function mountLogs(root, deps = {}, { sessionId = null } = {}) {
     gapNotice: false,
     loadingOlder: false,
     // Alerts / Errors
-    initialLoading: true,
     queryFailed: false,
     lastError: null, // { status, code }
     // Download
@@ -275,6 +276,7 @@ export function mountLogs(root, deps = {}, { sessionId = null } = {}) {
     state.queryController = new AbortController();
     const epoch = ++state.epoch;
     beginQuery(state, !poll, renderIfLive);
+    state.automaticRead = poll;
     state.loadingOlder = false;
     state.hasMoreOlder = false;
     state.snapshotReady = false;
@@ -290,6 +292,12 @@ export function mountLogs(root, deps = {}, { sessionId = null } = {}) {
       if (state.timeoutMs === null) {
         await readSession();
         if (epoch !== state.epoch || state.ended) return;
+        // Paused while the session was read: the automatic log read does not start.
+        if (poll && !state.autoRefresh) {
+          endQuery(state);
+          render();
+          return;
+        }
       }
 
       const params = currentFilterParams();
@@ -298,7 +306,6 @@ export function mountLogs(root, deps = {}, { sessionId = null } = {}) {
       }));
       if (epoch !== state.epoch || state.ended) return;
 
-      state.initialLoading = false;
       endQuery(state);
       state.queryFailed = false;
       state.lastError = null;
@@ -325,7 +332,6 @@ export function mountLogs(root, deps = {}, { sessionId = null } = {}) {
       schedulePoll();
     } catch (err) {
       if (epoch !== state.epoch || state.ended) return;
-      state.initialLoading = false;
       endQuery(state);
       if (isUnauthorized(err)) {
         leave(LOGIN_URL);
@@ -357,6 +363,7 @@ export function mountLogs(root, deps = {}, { sessionId = null } = {}) {
     }
 
     beginQuery(state, false, renderIfLive);
+    state.automaticRead = true;
     state.queryController = new AbortController();
     const epoch = state.epoch;
     render();
@@ -388,7 +395,17 @@ export function mountLogs(root, deps = {}, { sessionId = null } = {}) {
           state.expandedSeqs.clear();
           state.lastSeenSeq = null;
           endQuery(state);
-          await fetchInitialLogs({ poll: true });
+          if (state.autoRefresh) {
+            await fetchInitialLogs({ poll: true });
+            return;
+          }
+          // Paused: no automatic read. Resuming or a user read loads the new process.
+          state.snapshotReady = false;
+          state.hasMoreOlder = false;
+          state.gapNotice = false;
+          state.queryFailed = false;
+          state.lastError = null;
+          render();
           return;
         }
 
@@ -463,6 +480,7 @@ export function mountLogs(root, deps = {}, { sessionId = null } = {}) {
 
     state.loadingOlder = true;
     beginQuery(state, true, renderIfLive);
+    state.automaticRead = false;
     clearTimeout(state.pollTimer);
     state.queryController = new AbortController();
     const epoch = state.epoch;
@@ -627,9 +645,9 @@ export function mountLogs(root, deps = {}, { sessionId = null } = {}) {
     const meta = el('p', 'log-meta');
 
     if (state.validSession && state.lastSuccessAt === null) {
-      const retainedBadge = state.initialLoading
-        ? statusBadge(copyObj, 'loading')
-        : createBadge({ tone: 'neutral', label: copyObj.unavailable });
+      const retainedBadge = state.queryFailed
+        ? createBadge({ tone: 'neutral', label: copyObj.unavailable })
+        : statusBadge(copyObj, 'loading');
       meta.append(
         retainedBadge,
         el('span', 'num muted', fill(copyObj.lastSuccess, { time: copyObj.unavailable })),
@@ -689,7 +707,7 @@ export function mountLogs(root, deps = {}, { sessionId = null } = {}) {
 
     const refreshBtn = createButton({
       variant: 'outline',
-      label: busy ? (state.initialLoading ? copyObj.loading : copyObj.refreshing) : copyObj.refresh,
+      label: busy ? (state.lastSuccessAt === null ? copyObj.loading : copyObj.refreshing) : copyObj.refresh,
       icon: 'refresh',
       disabled: !state.validSession || state.levelError || busy || state.downloading,
     });
@@ -947,19 +965,20 @@ export function mountLogs(root, deps = {}, { sessionId = null } = {}) {
       } else if (state.lastSuccessAt !== null) {
         message = copyObj.staleMessage;
       }
-      const failAlert = createAlert({
+      const retryBtn = createButton({
+        variant: 'outline',
+        label: copyObj.refresh,
+        icon: 'refresh',
+        disabled: busy || state.downloading,
+      });
+      retryBtn.id = 'logs-retry';
+      retryBtn.addEventListener('click', onRefresh);
+      main.append(createAlert({
         tone: 'destructive',
         title: copyObj.failed,
         message,
-        action: createButton({
-          variant: 'outline',
-          label: copyObj.refresh,
-          icon: 'refresh',
-          disabled: busy || state.downloading,
-        }),
-      });
-      failAlert.querySelector('button')?.addEventListener('click', onRefresh);
-      main.append(failAlert);
+        action: retryBtn,
+      }));
     }
 
     // List card
@@ -979,7 +998,7 @@ export function mountLogs(root, deps = {}, { sessionId = null } = {}) {
       label: copyObj.downloadJsonLines,
       icon: 'download',
       disabled: state.downloading || state.inFlight || state.levelError || state.maxEntries === null ||
-        state.maxEntries === 0 || state.initialLoading,
+        state.maxEntries === 0,
     });
     dlBtn.id = 'logs-download';
     dlBtn.addEventListener('click', () => {
@@ -1029,9 +1048,12 @@ export function mountLogs(root, deps = {}, { sessionId = null } = {}) {
           const disabledGuide = el('div', 'logs-disabled');
           disabledGuide.append(disabledMsg, settingsLink);
           tdEmpty.append(disabledGuide);
-        } else if (state.initialLoading) tdEmpty.append(statusBadge(copyObj, 'loading'));
-        else if (!state.queryFailed) tdEmpty.textContent = copyObj.logsEmpty;
-        else tdEmpty.append(createBadge({ tone: 'neutral', label: copyObj.unavailable }));
+        } else if (!state.queryFailed && state.lastSeenSeq !== null) {
+          // Only a successful read that still stands can say that nothing matched.
+          tdEmpty.textContent = copyObj.logsEmpty;
+        } else if (!state.queryFailed && (state.lastSuccessAt === null || state.inFlight)) {
+          tdEmpty.append(statusBadge(copyObj, 'loading'));
+        } else tdEmpty.append(createBadge({ tone: 'neutral', label: copyObj.unavailable }));
         trEmpty.append(tdEmpty);
         tbody.append(trEmpty);
       } else {
@@ -1182,7 +1204,15 @@ export function mountLogs(root, deps = {}, { sessionId = null } = {}) {
     function attach() {
       root.append(navbar.navbar, main);
       if (focusId) {
-        const next = document.getElementById(focusId);
+        // A successful read removes the failure alert; its action continues on the header refresh button.
+        const retryGone = focusId === 'logs-retry' && !document.getElementById(focusId);
+        const next = document.getElementById(retryGone ? 'logs-refresh' : focusId);
+        // A focused action that an automatic read disables stays focusable and says it is disabled.
+        // Its handler already ignores a click while a read runs.
+        if (next?.disabled && (retryGone || (state.inFlight && state.automaticRead))) {
+          next.disabled = false;
+          next.setAttribute('aria-disabled', 'true');
+        }
         next?.focus();
         if (selection && next?.setSelectionRange) next.setSelectionRange(...selection);
       } else if (focusDetail) {

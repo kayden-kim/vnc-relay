@@ -93,7 +93,8 @@ vnc-relay-domain.workspace = true
 [dev-dependencies]
 aws-lc-rs.workspace = true
 rustls = { workspace = true }
-serde_json.workspace = true
+# Compare histogram sums from the JSON API and /metrics without rounding during test decoding.
+serde_json = { workspace = true, features = ["float_roundtrip"] }
 tokio = { workspace = true, features = ["macros", "net", "rt", "test-util"] }
 tokio-tungstenite.workspace = true
 vnc-relay-testkit.workspace = true

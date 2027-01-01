@@ -77,6 +77,16 @@ pub fn plain(text: &str) -> String {
                         escaped = code == '\u{1b}';
                     }
                 }
+                // ECMA-35: intermediates and one final byte, e.g. `ESC ( B`.
+                Some(' '..='/') => {
+                    let rest = chars
+                        .as_str()
+                        .trim_start_matches(|code| matches!(code, ' '..='/'));
+                    chars = rest
+                        .strip_prefix(|code| matches!(code, '0'..='~'))
+                        .unwrap_or(rest)
+                        .chars();
+                }
                 _ => {}
             }
         } else {

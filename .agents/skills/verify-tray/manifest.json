@@ -1,15 +1,9 @@
 {
   "schema_version": 1,
   "inputs": [
-    "crates/tray/src/main.rs",
-    "crates/tray/src/message_loop.rs",
-    "crates/tray/src/registry.rs",
-    "crates/tray/src/rules.rs",
-    "crates/tray/src/single_instance.rs",
-    "crates/tray/src/ui.rs",
-    "crates/tray/src/worker.rs",
-    "scripts/formal_tlc.py",
-    "scripts/formal_coverage.py"
+    "docs/specs/windows-tray.md",
+    "scripts/formal_contract.py",
+    "scripts/formal_tlc.py"
   ],
   "env": [],
   "tools": ["git", "java"],

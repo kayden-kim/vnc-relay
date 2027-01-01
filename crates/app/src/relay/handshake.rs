@@ -28,7 +28,7 @@ pub(super) async fn exchange<S>(
     deadline: Duration,
     session_deadline: Option<Duration>,
     clock: &dyn Clock,
-    mut shutdown: watch::Receiver<RelayLifecycle>,
+    shutdown: &watch::Receiver<RelayLifecycle>,
 ) -> Result<(HandshakeRequest, Vec<u8>), RelayError>
 where
     S: AsyncRead + AsyncWrite + Unpin,
@@ -37,7 +37,8 @@ where
         Some(end) => (end, AbortReason::SessionExpired),
         None => (deadline, AbortReason::HandshakeTimeout),
     };
-    let mut stopped = pin!(shutdown.wait_for(|phase| *phase != RelayLifecycle::Running));
+    let mut changes = shutdown.clone();
+    let mut stopped = pin!(changes.wait_for(|phase| *phase != RelayLifecycle::Running));
     let mut timeout = pin!(tokio::time::sleep(
         deadline.saturating_sub(clock.monotonic()),
     ));
@@ -51,7 +52,9 @@ where
         }
         let result = exchange.as_mut().poll(cx);
         if result.is_ready() {
-            if stopped.as_mut().poll(cx).is_ready() {
+            // The read may exhaust Tokio's cooperative budget. A pending
+            // notification is not evidence that the relay is still running.
+            if shutdown.has_changed().is_err() || *shutdown.borrow() != RelayLifecycle::Running {
                 return Poll::Ready(Err(RelayError::Aborted(AbortReason::ServerShutdown)));
             }
             if clock.monotonic() >= deadline || timeout.as_mut().poll(cx).is_ready() {

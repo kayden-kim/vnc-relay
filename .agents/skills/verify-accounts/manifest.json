@@ -1,12 +1,9 @@
 {
   "schema_version": 1,
   "inputs": [
-    "crates/adapters/src/accounts_file/store.rs",
-    "crates/adapters/src/terminal.rs",
-    "crates/adapters/src/terminal/windows_console.rs",
-    "crates/app/src/accounts.rs",
-    "scripts/formal_tlc.py",
-    "scripts/formal_coverage.py"
+    "docs/specs/operations.md",
+    "scripts/formal_contract.py",
+    "scripts/formal_tlc.py"
   ],
   "env": [],
   "tools": ["git", "java"],

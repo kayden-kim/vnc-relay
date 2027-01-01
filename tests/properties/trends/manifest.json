@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "inputs": [
+    "scripts/property_browser.py",
+    "scripts/property_suite.py",
+    "tests/properties/trends/suite.js",
+    "web/dashboard"
+  ],
+  "commands": {
+    "trends/generated": [
+      "python",
+      "scripts/property_suite.py",
+      "trends"
+    ]
+  },
+  "env": [
+    "ProgramData",
+    "ProgramFiles",
+    "ProgramFiles(x86)",
+    "SystemDrive",
+    "LOCALAPPDATA",
+    "APPDATA",
+    "DASHBOARD_BROWSER",
+    "WINDIR"
+  ]
+}

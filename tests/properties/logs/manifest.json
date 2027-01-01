@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "inputs": [
+    "scripts/property_browser.py",
+    "scripts/property_suite.py",
+    "tests/properties/logs/suite.js",
+    "web/dashboard"
+  ],
+  "commands": {
+    "logs/generated": [
+      "python",
+      "scripts/property_suite.py",
+      "logs"
+    ]
+  },
+  "env": [
+    "ProgramData",
+    "ProgramFiles",
+    "ProgramFiles(x86)",
+    "SystemDrive",
+    "LOCALAPPDATA",
+    "APPDATA",
+    "DASHBOARD_BROWSER",
+    "WINDIR"
+  ]
+}

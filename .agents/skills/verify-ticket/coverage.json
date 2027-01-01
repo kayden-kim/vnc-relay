@@ -1,17 +1,31 @@
 {
   "sync_commit": "cfe8c8b1bb9cf1f7deaebb2954b91c88782c1b9b",
-  "sources": {
-    "crates/adapters/src/upgrade.rs": [
-      "check"
-    ],
-    "crates/adapters/src/ticket/jws.rs": [
-      "verify, duplicate_members"
-    ],
-    "crates/domain/src/ticket.rs": [
-      "Policy::check, UseTable::try_record"
-    ],
-    "crates/adapters/src/websocket.rs": [
-      "check_upgrade"
-    ]
-  }
+  "covers": [
+    {
+      "path": "crates/adapters/src/upgrade.rs",
+      "symbols": [
+        "check"
+      ]
+    },
+    {
+      "path": "crates/adapters/src/ticket/jws.rs",
+      "symbols": [
+        "verify",
+        "duplicate_members"
+      ]
+    },
+    {
+      "path": "crates/domain/src/ticket.rs",
+      "symbols": [
+        "Policy::check",
+        "UseTable::try_record"
+      ]
+    },
+    {
+      "path": "crates/adapters/src/websocket.rs",
+      "symbols": [
+        "check_upgrade"
+      ]
+    }
+  ]
 }

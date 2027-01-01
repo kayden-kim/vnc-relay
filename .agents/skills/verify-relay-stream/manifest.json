@@ -1,22 +1,11 @@
 {
   "schema_version": 1,
   "inputs": [
-    "crates/adapters/src/clock.rs",
-    "crates/adapters/src/net.rs",
-    "crates/adapters/src/target.rs",
-    "crates/adapters/src/websocket_stream.rs",
-    "crates/app/src/ports.rs",
-    "crates/app/src/relay.rs",
-    "crates/app/src/relay/handshake.rs",
-    "crates/app/src/relay/matching.rs",
-    "crates/app/src/relay/session.rs",
-    "crates/app/src/relay/target.rs",
-    "crates/domain/src/handshake.rs",
-    "crates/domain/src/matching.rs",
-    "crates/domain/src/relay_id.rs",
-    "crates/domain/src/session.rs",
-    "scripts/formal_tlc.py",
-    "scripts/formal_coverage.py"
+    "docs/contracts/repeater-handshake-v1.md",
+    "docs/specs/relay.md",
+    "docs/specs/websocket.md",
+    "scripts/formal_contract.py",
+    "scripts/formal_tlc.py"
   ],
   "env": [],
   "tools": ["git", "java"],

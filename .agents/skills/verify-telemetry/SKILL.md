@@ -7,7 +7,7 @@ description: 운영 로그·로그 파일 다시 열기·최근 로그 버퍼, �
 
 모델: `Telemetry.tla`, 설정: `Telemetry.cfg`. 시나리오 다섯 개(`log`, `src`, `closed`, `ipdb`, `hist`)는 서로 상태를 나누지 않고 `Init`에서 하나를 고른다.
 
-[실행 명세](manifest.json) · [입력 변경과 재사용](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사). `just formal --skill verify-telemetry`으로 강제 실행한다. [코드 대조 기록](coverage.json)의 `sources`는 이 문서의 전이 설명과 함께 관리한다. 코드와 대조한 뒤에만 `sync_commit`을 갱신한다.
+[실행 명세](manifest.json) · [입력 변경과 재사용](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사). `just formal --skill verify-telemetry`으로 강제 실행한다. [코드 대조 기록](coverage.json)의 `covers`는 이 문서의 전이 설명과 함께 관리한다. 코드와 대조한 뒤에만 `sync_commit`을 갱신한다.
 
 ## 실행
 

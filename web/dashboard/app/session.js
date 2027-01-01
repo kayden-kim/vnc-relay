@@ -1,6 +1,7 @@
 // Session detail (SCR-002). Reads one session by id, runs terminate after confirmation, and reports each outcome.
 // An invalid id sends no request. A terminate request is never resent. An unknown, failed, or rejected outcome is followed by a detail read.
 // A response that arrives after a sign-out, a 401, or a dispose is dropped (epoch check). A response from an older query run is dropped (generation check).
+// Ending or disposing the page also aborts its running reads. Sign-out and terminate requests are never aborted.
 
 import { createAlert } from './components/alert.js';
 import { createBadge } from './components/badge.js';
@@ -26,10 +27,13 @@ import { beginQuery, clearBusyTimer, clearTimer, contentKey, endQuery, newQuery,
 import { LOGIN_URL, buildNavbar, defaultStorage, signOutUrl } from './shell.js';
 
 export function mountSession(root, id, deps = {}) {
-  const request = deps.request ?? ((path, init) => globalThis.fetch(path, init));
+  const rawRequest = deps.request ?? ((path, init) => globalThis.fetch(path, init));
   const storage = deps.storage === undefined ? defaultStorage() : deps.storage;
   const preferred = deps.preferredLanguages ?? globalThis.navigator?.languages ?? [];
   const navigate = deps.navigate ?? ((url) => globalThis.location.assign(url));
+  const lifecycle = new AbortController();
+  // Reads only: sign-out and terminate use `rawRequest`.
+  const request = (path, init) => rawRequest(path, { ...init, signal: AbortSignal.any([lifecycle.signal, init.signal]) });
 
   const state = {
     id,
@@ -326,7 +330,7 @@ export function mountSession(root, id, deps = {}) {
     }
     try {
       parseTerminate(
-        await terminateSession(request, id, { csrfToken: state.csrfToken, timeoutMs: state.terminateTimeoutMs }),
+        await terminateSession(rawRequest, id, { csrfToken: state.csrfToken, timeoutMs: state.terminateTimeoutMs }),
       );
       return 'closed';
     } catch (error) {
@@ -414,7 +418,7 @@ export function mountSession(root, id, deps = {}) {
     endQuery(query);
     clearTimer(query);
     renderAll();
-    endSession(await signOutUrl(request, state.csrfToken));
+    endSession(await signOutUrl(rawRequest, state.csrfToken));
   }
 
   function onLanguageChange(lang) {
@@ -429,22 +433,20 @@ export function mountSession(root, id, deps = {}) {
     page.select.focus();
   }
 
-  // Ends the page: drops protected data, stops polling, and moves to the given URL.
+  // Ends the page: drops protected data, stops reads and polling, and moves to the given URL.
   function endSession(url) {
-    state.ended = true;
-    state.epoch += 1;
-    clearTimer(query);
+    dispose();
     query.data = null;
     query.lastSuccessAt = null;
     root.replaceChildren();
-    page = null;
     navigate(url);
   }
 
-  // Called by the router before another screen mounts. Drops late responses and stops polling.
+  // Called by the router before another screen mounts. Drops late responses, aborts reads, and stops polling.
   function dispose() {
     state.ended = true;
     state.epoch += 1;
+    lifecycle.abort();
     clearTimer(query);
     clearBusyTimer(query);
     page = null;

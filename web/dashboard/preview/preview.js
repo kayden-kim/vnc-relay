@@ -14,12 +14,6 @@ import { createLink } from "../app/components/link.js";
 import { createDialog } from "../app/components/dialog.js";
 import { COPY } from "../app/copy.js";
 
-// Counts CSP violations. Registered at module top so no early violation is missed.
-let cspViolations = 0;
-document.addEventListener("securitypolicyviolation", () => {
-  cspViolations += 1;
-});
-
 // ?lang=en selects English. Any other value, or none, selects Korean.
 const lang = new URLSearchParams(location.search).get("lang") === "en" ? "en" : "ko";
 document.documentElement.lang = lang;
@@ -676,20 +670,32 @@ function run() {
   if (missing.length > 0) fail("missing-sample");
 }
 
+let cspViolations = 0;
+function publishResult(main) {
+  main.dataset.cspViolations = String(cspViolations);
+  main.dataset.failures = failures.join(" ");
+  main.dataset.result = failures.length === 0 ? "pass" : "fail";
+}
+
+// Browsers may deliver violations after the rendering task or even after finish().
+document.addEventListener("securitypolicyviolation", () => {
+  cspViolations += 1;
+  fail("csp-violation");
+  const main = document.getElementById("result");
+  if (main.dataset.result !== "running") publishResult(main);
+});
+
 function finish() {
   const main = document.getElementById("result");
   const overflowX = document.documentElement.scrollWidth > document.documentElement.clientWidth;
-  if (cspViolations > 0) fail("csp-violation");
   if (overflowX) fail("overflow-x");
   // A closed dialog must stay hidden. A visible one would show as a stray panel.
   for (const dialog of document.querySelectorAll("dialog:not([open])")) {
     if (getComputedStyle(dialog).display !== "none") fail("closed-dialog-visible");
   }
   main.dataset.lang = lang;
-  main.dataset.cspViolations = String(cspViolations);
   main.dataset.overflowX = overflowX ? "1" : "0";
-  main.dataset.failures = failures.join(" ");
-  main.dataset.result = failures.length === 0 ? "pass" : "fail";
+  publishResult(main);
 }
 
 try {
@@ -697,5 +703,5 @@ try {
 } catch {
   fail("render-error");
 } finally {
-  finish();
+  setTimeout(finish, 0);
 }

@@ -171,6 +171,7 @@ flowchart LR
 ## 시험과 확인 범위
 
 - `tests/dashboard_browser.rs`는 Windows와 WSL Ubuntu의 실제 브라우저에서 컴포넌트와 미리보기를 연다. 브라우저가 없으면 실패하며 건너뛰지 않는다. 설치는 [개발 환경 how-to](../how-to/set-up-and-verify.md)를 따른다.
+- 미리보기는 렌더링 직후 다음 작업에서 `data-result`를 판정한다. 브라우저가 그 뒤에 CSP 위반을 알려도 위반 수와 실패 목록을 갱신하고 결과를 `fail`로 바꾼다.
 - 성능 예산은 두지 않는다([프런트엔드 컨벤션 4절](../conventions/frontend.md#4-접근성반응형성능-확인)).
 - 로그인 화면은 새로고침 뒤 계정명을 복원하지 않는다. 로그인 요청 제한 시간은 10초다. 안내는 별도 짧은 제목 없이 [화면 스펙 9절](../specs/dashboard.md#9-화면-문구)의 문장 하나를 쓴다.
 - 공개 함수 표의 문자열 필수 옵션(`button.label`, `badge.label`, `link.href`·`label`, `text-field.id`·`label`, `alert.title`)은 빈 값이면 `TypeError`다.

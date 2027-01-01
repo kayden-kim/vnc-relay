@@ -1,50 +1,126 @@
 {
   "sync_commit": "40e437552e6f05b3f28ea643df9a47dfb9ab2782",
-  "sources": {
-    "crates/domain/src/handshake.rs": [
-      "HandshakeParser (feed, is_complete, finish)"
-    ],
-    "crates/app/src/relay/handshake.rs": [
-      "exchange, read_request"
-    ],
-    "crates/app/src/relay.rs": [
-      "RelayService::prepare, close_bounded, started_greeting",
-      "RelayService::dispatch, RelayService::run_pair",
-      "RelayService::run_pair, ActiveGuard::drop, RelayRuntime::start_close_locked"
-    ],
-    "crates/domain/src/relay_id.rs": [
-      "RelayId::parse, PartialEq"
-    ],
-    "crates/app/src/relay/matching.rs": [
-      "dispatch, waiting_expiry, removal_reason, wait, register, cleanup"
-    ],
-    "crates/domain/src/matching.rs": [
-      "WaitingTable::arrive"
-    ],
-    "crates/adapters/src/clock.rs": [
-      "SystemClock::monotonic"
-    ],
-    "crates/app/src/relay/session.rs": [
-      "run_session_controlled, close_actions, close_once",
-      "run_session_controlled, close_once, SessionCommand::begin, BufferedDirection"
-    ],
-    "crates/adapters/src/websocket_stream.rs": [
-      "WsRelayStream::poll_close"
-    ],
-    "crates/app/src/relay/target.rs": [
-      "dispatch, connect, check, bounded"
-    ],
-    "crates/app/src/ports.rs": [
-      "TargetGateway, RelayStream, RelayLifecycle"
-    ],
-    "crates/adapters/src/target.rs": [
-      "TcpTargetGateway"
-    ],
-    "crates/adapters/src/net.rs": [
-      "TcpRelayStream, classify_socket_error"
-    ],
-    "crates/domain/src/session.rs": [
-      "Session (observe_eof, complete_direction, io_error, dead_connection, begin_admin_close, begin_session_expiry, begin_ip_denied_close, force_server_shutdown, expire_close, finish, finish_after_owner_loss)"
-    ]
-  }
+  "covers": [
+    {
+      "path": "crates/domain/src/handshake.rs",
+      "symbols": [
+        "HandshakeParser",
+        "feed",
+        "is_complete",
+        "finish"
+      ]
+    },
+    {
+      "path": "crates/app/src/relay/handshake.rs",
+      "symbols": [
+        "exchange",
+        "read_request"
+      ]
+    },
+    {
+      "path": "crates/app/src/relay.rs",
+      "symbols": [
+        "RelayService::prepare",
+        "close_bounded",
+        "started_greeting",
+        "RelayService::dispatch",
+        "RelayService::run_pair",
+        "ActiveGuard::drop",
+        "RelayRuntime::start_close_locked"
+      ]
+    },
+    {
+      "path": "crates/domain/src/relay_id.rs",
+      "symbols": [
+        "RelayId::parse",
+        "PartialEq"
+      ]
+    },
+    {
+      "path": "crates/app/src/relay/matching.rs",
+      "symbols": [
+        "dispatch",
+        "waiting_expiry",
+        "removal_reason",
+        "wait",
+        "register",
+        "cleanup"
+      ]
+    },
+    {
+      "path": "crates/domain/src/matching.rs",
+      "symbols": [
+        "WaitingTable::arrive"
+      ]
+    },
+    {
+      "path": "crates/adapters/src/clock.rs",
+      "symbols": [
+        "SystemClock::monotonic"
+      ]
+    },
+    {
+      "path": "crates/app/src/relay/session.rs",
+      "symbols": [
+        "run_session_controlled",
+        "close_actions",
+        "close_once",
+        "SessionCommand::begin",
+        "BufferedDirection"
+      ]
+    },
+    {
+      "path": "crates/adapters/src/websocket_stream.rs",
+      "symbols": [
+        "WsRelayStream::poll_close"
+      ]
+    },
+    {
+      "path": "crates/app/src/relay/target.rs",
+      "symbols": [
+        "dispatch",
+        "connect",
+        "check",
+        "bounded"
+      ]
+    },
+    {
+      "path": "crates/app/src/ports.rs",
+      "symbols": [
+        "TargetGateway",
+        "RelayStream",
+        "RelayLifecycle"
+      ]
+    },
+    {
+      "path": "crates/adapters/src/target.rs",
+      "symbols": [
+        "TcpTargetGateway"
+      ]
+    },
+    {
+      "path": "crates/adapters/src/net.rs",
+      "symbols": [
+        "TcpRelayStream",
+        "classify_socket_error"
+      ]
+    },
+    {
+      "path": "crates/domain/src/session.rs",
+      "symbols": [
+        "Session",
+        "observe_eof",
+        "complete_direction",
+        "io_error",
+        "dead_connection",
+        "begin_admin_close",
+        "begin_session_expiry",
+        "begin_ip_denied_close",
+        "force_server_shutdown",
+        "expire_close",
+        "finish",
+        "finish_after_owner_loss"
+      ]
+    }
+  ]
 }

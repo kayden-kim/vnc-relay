@@ -1,17 +1,10 @@
 {
   "schema_version": 1,
   "inputs": [
-    "crates/adapters/src/config_edit.rs",
-    "crates/adapters/src/file_watch.rs",
-    "crates/adapters/src/file_watch/feed.rs",
-    "crates/adapters/src/tls.rs",
-    "crates/app/src/management/config.rs",
-    "crates/app/src/reload/service.rs",
-    "crates/app/src/reload/snapshot.rs",
-    "crates/app/src/reload/ticket_keys.rs",
-    "src/serve.rs",
-    "scripts/formal_tlc.py",
-    "scripts/formal_coverage.py"
+    "docs/specs/management.md",
+    "docs/specs/operations.md",
+    "scripts/formal_contract.py",
+    "scripts/formal_tlc.py"
   ],
   "env": [],
   "tools": ["git", "java"],

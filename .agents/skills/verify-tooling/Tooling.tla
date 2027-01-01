@@ -32,7 +32,10 @@ CONSTANT Break
 \* fault: proxy_hold_ignored HeldResponseWaitsForRelease
 \* fault: proxy_no_join ShutdownJoinsProxyWorkers
 \* fault: framing_eof_is_success ProxyOkOnlyWhenComplete
+\* fault: framing_interim_is_final ProxyOkOnlyWhenComplete
+\* fault: framing_length_first ProxyOkOnlyWhenComplete
 \* fault: ansi_osc_ends_on_bel_only AnsiDropsOnlyControl
+\* fault: ansi_short_escape AnsiDropsOnlyControl
 \* fault: block_returns_first_archive ArchivedLogIsTheHeldFile
 \* fault: popup_recaptures_focus PopupReturnsFocus
 \* fault: help_reload_while_loading SearchLoadsOneAtATime
@@ -349,34 +352,43 @@ ShutdownJoinsProxyWorkers ==
   sc = "proxy" => (s.joined => \A w \in W : s.ph[w] \in {"idle", "done"})
 
 ----------------------------------------------------------------------------
-(* framing: dashboard_proxy.rs response_bytes(length, chunked, close)와
-   request_bytes(request). units는 본문 조각 둘까지. *)
-FrInit(m) == [mode |-> m, head |-> FALSE, units |-> 0, last |-> FALSE, eof |-> FALSE,
-              result |-> "none"]
+(* framing: final_head skips a provisional response (not 101). head marks
+   the final header. A transfer coding overrides Content-Length: 0. *)
+FrInit(m) == [mode |-> m, interim |-> FALSE, head |-> FALSE,
+              units |-> 0, last |-> FALSE, eof |-> FALSE, result |-> "none"]
+Chunked(m) == m \in {"chunked", "chunked+length"}
+CloseDelimited(m) == m \in {"close", "other-coding+length"}
 Complete(r) ==
   /\ r.head
   /\ \/ r.mode \in {"length", "request"} /\ r.units = 2
-     \/ r.mode = "chunked" /\ r.last
-     \/ r.mode = "close" /\ r.eof
+     \/ Chunked(r.mode) /\ r.last
+     \/ CloseDelimited(r.mode) /\ r.eof
 FrNext ==
   /\ s.result = "none"
-  /\ IF Complete(s) /\ s.mode # "close"
+  /\ IF Complete(s)
      THEN s' = [s EXCEPT !.result = "ok"]
-     ELSE \/ ~s.head /\ s' = [s EXCEPT !.head = TRUE]
+     ELSE \/ ~s.head /\ ~s.interim /\ s.mode # "request"
+             /\ s' = [s EXCEPT !.interim = TRUE,
+                      !.result = IF B("framing_interim_is_final") THEN "ok" ELSE "none"]
+          \/ ~s.head /\ s' = [s EXCEPT !.head = TRUE]
+          \/ s.head /\ s.mode \in {"chunked+length", "other-coding+length"}
+             /\ B("framing_length_first") /\ s' = [s EXCEPT !.result = "ok"]
           \/ s.head /\ s.units < 2 /\ ~s.last /\ s' = [s EXCEPT !.units = @ + 1]
-          \/ s.head /\ s.mode = "chunked" /\ ~s.last /\ s' = [s EXCEPT !.last = TRUE]
+          \/ s.head /\ Chunked(s.mode) /\ ~s.last /\ s' = [s EXCEPT !.last = TRUE]
           \/ s' = [s EXCEPT !.eof = TRUE,
-                   !.result = IF s.head /\ (s.mode = "close" \/ B("framing_eof_is_success"))
+                   !.result = IF s.head /\ (CloseDelimited(s.mode) \/ B("framing_eof_is_success"))
                               THEN "ok" ELSE "err"]
 FrDone == s.result # "none"
 ProxyOkOnlyWhenComplete == sc = "framing" => (s.result = "ok" => Complete(s))
 
 ----------------------------------------------------------------------------
-(* ansi: crates/testkit/src/log_reopen.rs plain. 입력은 잘 만든 조각(글자, CSI,
+(* ansi: crates/testkit/src/log_reopen.rs plain. 입력은 잘 만든 조각(글자, 문자 집합 지정, CSI,
    BEL로 끝나는 OSC, ESC \ 로 끝나는 OSC)의 열이다. 각 글자에는 출력해야 하는지(p)가 있다. *)
 C(c, p) == [c |-> c, p |-> p]
 Segments ==
   { <<C("t", TRUE)>>,
+    <<C("esc", FALSE), C("+", FALSE), C("0", FALSE)>>,
+    <<C("esc", FALSE), C("+", FALSE), C("+", FALSE), C("0", FALSE)>>,
     <<C("esc", FALSE), C("[", FALSE), C("1", FALSE), C("m", FALSE)>>,
     <<C("esc", FALSE), C("]", FALSE), C("t", FALSE), C("bel", FALSE)>>,
     <<C("esc", FALSE), C("]", FALSE), C("t", FALSE), C("esc", FALSE), C("\\", FALSE)>> }
@@ -386,7 +398,11 @@ AnsiStep(ch) ==
   LET c == ch.c
       emit == s.st = "text" /\ c # "esc"
       next == CASE s.st = "text" -> IF c = "esc" THEN "esc" ELSE "text"
-                [] s.st = "esc"  -> IF c = "[" THEN "csi" ELSE IF c = "]" THEN "osc" ELSE "text"
+                [] s.st = "esc"  -> (CASE c = "[" -> "csi"
+                                       [] c = "]" -> "osc"
+                                       [] c = "+" /\ ~B("ansi_short_escape") -> "intermediate"
+                                       [] OTHER -> "text")
+                [] s.st = "intermediate" -> IF c = "+" THEN "intermediate" ELSE "text"
                 [] s.st = "csi"  -> IF c = "m" THEN "text" ELSE "csi"
                 [] s.st = "osc"  ->
                      IF c = "bel" \/ (s.escaped /\ c = "\\" /\ ~B("ansi_osc_ends_on_bel_only"))
@@ -635,7 +651,8 @@ Init ==
   \/ sc = "browser" /\ s = BrInit
   \/ sc = "serve" /\ s = SrvInit
   \/ sc = "proxy" /\ \E k \in {"error", "hold"} : s = PxInit(k)
-  \/ sc = "framing" /\ \E m \in {"length", "chunked", "close", "request"} : s = FrInit(m)
+  \/ sc = "framing" /\ \E m \in {"length", "chunked", "close", "request",
+                                   "chunked+length", "other-coding+length"} : s = FrInit(m)
   \/ sc = "ansi" /\ s = AnsiInit
   \/ sc = "block" /\ s = BlkInit
   \/ sc = "popup" /\ s = PopInit

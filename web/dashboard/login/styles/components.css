@@ -108,7 +108,8 @@
 }
 
 /* Disabled comes last so it overrides the variant and hover colours. */
-.button:disabled {
+.button:disabled,
+.button[aria-disabled="true"] {
   background: var(--color-muted);
   border-color: var(--color-border);
   color: var(--color-muted-foreground);

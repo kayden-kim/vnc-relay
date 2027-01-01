@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "inputs": [],
+  "commands": {
+    "relay-stream/handshake-split": [
+      "python", "scripts/formal_native.py", "rust", "--",
+      "cargo", "test", "--locked", "--offline",
+      "--manifest-path", "tests/properties/relay-stream/Cargo.toml",
+      "--target-dir", "target/properties/relay-stream",
+      "--features", "extended"
+    ]
+  }
+}

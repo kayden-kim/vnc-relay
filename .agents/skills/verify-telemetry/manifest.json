@@ -1,17 +1,10 @@
 {
   "schema_version": 1,
   "inputs": [
-    "crates/adapters/src/file_watch.rs",
-    "crates/adapters/src/ip_db.rs",
-    "crates/adapters/src/ops_log.rs",
-    "crates/app/src/ip_info.rs",
-    "crates/app/src/metrics/history.rs",
-    "crates/app/src/metrics/service.rs",
-    "crates/app/src/relay.rs",
-    "crates/app/src/sources.rs",
-    "crates/domain/src/recent_closed.rs",
-    "scripts/formal_tlc.py",
-    "scripts/formal_coverage.py"
+    "docs/specs/management.md",
+    "docs/specs/operations.md",
+    "scripts/formal_contract.py",
+    "scripts/formal_tlc.py"
   ],
   "env": [],
   "tools": ["git", "java"],

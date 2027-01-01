@@ -101,6 +101,8 @@ Windows 11 x64와 Ubuntu 24.04 LTS x64용 배포 묶음을 만들고, 버전 태
 
 통과하면 실행 결과의 Artifacts에 `package-Windows`와 `package-Linux`가 생긴다. Artifacts는 GitHub의 보관 기간이 지나면 지워진다. 오래 둘 묶음은 3.3절의 Release로 낸다.
 
+별도 `formal` 작업은 서비스와 트레이 시험에 필요한 Windows에서 `cargo fetch --locked` 후 `just properties-check formal-verify`를 실행한다. 속성 시험의 서식, 독립 파서 시험의 린트, 설계 모델과 Rust·브라우저·Python 기본 속성 테스트, [규칙별 완료 판정](set-up-and-verify.md#형식-검증-커버리지)을 한 번 실행한다. `formal-verification`에는 실행 근거와 집계가 남는다. 실패하면 로그에서 중단된 단계를 확인한다.
+
 `ci`는 `cargo xtask scenarios`(전체 시험)를 실행하지 않는다. 한 번에 1시간쯤 걸리고 브라우저·`nftables` 같은 실행 환경이 필요하기 때문이다. xtask 단위 시험은 실행 환경을 타지 않아 함께 실행한다.
 
 전체 시험은 워크플로 `scenarios`(`.github/workflows/scenarios.yml`)를 직접 시작해 실행한다. push나 PR로는 시작하지 않는다.
@@ -119,6 +121,7 @@ gh workflow run scenarios.yml --ref main
 
    ```shell
    cargo build
+   cargo generate-lockfile --offline --manifest-path tests/properties/relay-stream/Cargo.toml
    cargo run --quiet -- --version
    ```
 
@@ -150,7 +153,7 @@ gh workflow run scenarios.yml --ref main
    git push origin v<버전>
    ```
 
-   기대 결과: 태그로 `ci`가 다시 실행된다. 두 OS의 `check`가 통과한 뒤 작업 `release`가 실행된다.
+   기대 결과: 태그로 `ci`가 다시 실행된다. 두 OS의 `check`와 `formal`이 통과한 뒤 작업 `release`가 실행된다.
 
 8. 작업 `release`의 결과를 확인한다. 이 작업은 다음을 차례로 한다.
    - 두 OS 묶음을 내려받는다.

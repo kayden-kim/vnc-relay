@@ -93,8 +93,8 @@ HsNext(r, n) ==
             IN n = [r EXCEPT !.filled = @ + c, !.recv = @ + k,
                              !.trail = IF Break = "drop_trailing" THEN 0 ELSE k - c,
                              !.pc = IF full THEN "parsed" ELSE "read"]
-    \* The future is ready: exchange() rechecks stop and deadline, then the
-    \* parser verdict (ok / rejected) is returned.
+    \* Once ready, exchange() reads the published phase directly: a pending
+    \* wake-up does not imply Running. The parser verdict comes last.
     \/ /\ r.pc = "parsed"
        /\ IF (r.due \/ r.stop) /\ Break # "no_result_recheck"
           THEN n = HsAbort(r)

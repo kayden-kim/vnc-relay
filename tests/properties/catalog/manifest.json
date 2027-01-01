@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "inputs": [
+    "scripts/catalog.css",
+    "scripts/catalog.html",
+    "scripts/catalog_compare.html",
+    "scripts/design_catalog.py",
+    "scripts/design_check.py",
+    "scripts/design_compare.py",
+    "scripts/design_sources.py",
+    "scripts/docs_check.py",
+    "scripts/property_suite.py",
+    "tests/properties/catalog/suite.py"
+  ],
+  "commands": {
+    "catalog/generated": [
+      "python",
+      "scripts/property_suite.py",
+      "catalog"
+    ]
+  },
+  "env": [
+    "ProgramData",
+    "ProgramFiles",
+    "ProgramFiles(x86)",
+    "SystemDrive",
+    "LOCALAPPDATA",
+    "APPDATA"
+  ],
+  "tools": [
+    "git"
+  ]
+}

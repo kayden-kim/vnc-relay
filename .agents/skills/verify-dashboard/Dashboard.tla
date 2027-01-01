@@ -35,6 +35,7 @@
 \* fault: poll_ignores_snapshot NoMixedFilters
 \* fault: logs_no_reschedule_after_download LogsPollAlive
 \* fault: toggle_keeps_polling PausedSendsNoPoll
+\* fault: restart_while_paused PausedSendsNoPoll
 \* fault: filters_enabled_during_download DownloadUsesOneFilter
 \* fault: period_reply_applied DataMatchesSelection
 \* fault: period_no_inflight_guard SinglePeriodRequest
@@ -63,6 +64,7 @@
 \* fault: language_change_refetches LanguageChangeSendsNothing
 \* fault: escape_closes_busy BusyDialogStaysOpen
 \* fault: preview_ignores_failures PreviewPassOnlyClean
+\* fault: preview_stale_pass PreviewPassOnlyClean
 EXTENDS Naturals, FiniteSets
 
 CONSTANT Break      \* "none", or a defect that the check must catch.
@@ -534,6 +536,15 @@ LogToggle ==
      m' = [x EXCEPT !.timer =
              IF x.auto THEN Sched(x) ELSE (Is("toggle_keeps_polling") /\ m.timer)]
 
+\* pollNewLogs(): a backwards cursor invalidates the previous process's
+\* snapshot. Pause may have happened while waiting for the response.
+LogRestart ==
+  /\ m.cur.k = "poll" /\ ~m.left
+  /\ LET retry == m.auto \/ Is("restart_while_paused")
+     IN m' = [m EXCEPT !.snap = FALSE, !.timer = FALSE,
+                       !.cur = IF retry THEN [k |-> "init", f |-> m.f] ELSE None,
+                       !.pausedPoll = @ \/ (retry /\ ~m.auto)]
+
 LogReply(ok) ==
   /\ m.cur # None
   /\ LET x == [m EXCEPT !.cur = None]
@@ -570,7 +581,7 @@ LogLeave ==
 
 LogNext ==
   \/ LogFilter \/ LogNoLevel \/ LogLevelBack \/ LogRefresh \/ LogTimer
-  \/ LogOlder \/ LogToggle \/ LogReply(TRUE) \/ LogReply(FALSE)
+  \/ LogOlder \/ LogToggle \/ LogRestart \/ LogReply(TRUE) \/ LogReply(FALSE)
   \/ \E r \in m.old : LogOldReply(r)
   \/ LogDownload \/ LogDownloadEnds \/ LogLeave
 
@@ -1003,15 +1014,16 @@ DlgNext == DlgShow \/ DlgConfirm \/ DlgCancel \/ DlgEscape \/ DlgDone
 BusyDialogStaysOpen == sc = "dialog" /\ m.busy => m.open
 
 ----------------------------------------------------------------------------
-(* "preview": web/dashboard/preview/preview.js. `data-result` goes once    *)
-(* from "running" to "pass" or "fail".                                     *)
+(* "preview": a queued CSP report can invalidate a published pass. *)
 
 PreviewInit == [result |-> "running", failures |-> {}]
 
 \* A failed sample, a missing sample, a CSP violation, or an overflow.
 PreviewFail(f) ==
-  /\ m.result = "running"
-  /\ m' = [m EXCEPT !.failures = @ \cup {f}]
+  /\ m.result = "running" \/ f = "csp-violation"
+  /\ m' = [m EXCEPT !.failures = @ \cup {f},
+                   !.result = IF m.result = "pass" /\ ~Is("preview_stale_pass")
+                              THEN "fail" ELSE @]
 
 PreviewFinish ==
   /\ m.result = "running"

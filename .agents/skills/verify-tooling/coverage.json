@@ -1,63 +1,144 @@
 {
   "sync_commit": "40e437552e6f05b3f28ea643df9a47dfb9ab2782",
-  "sources": {
-    "xtask/src/gate.rs": [
-      "run"
-    ],
-    "xtask/src/scenarios/test_run.rs": [
-      "OutputParser::feed"
-    ],
-    "xtask/src/scenarios/markers.rs": [
-      "scan, flush"
-    ],
-    "xtask/src/scenarios/spec.rs": [
-      "parse"
-    ],
-    "xtask/src/progress.rs": [
-      "Screen::frame, write_frame, StatusLine::end_tests"
-    ],
-    "xtask/src/ticket.rs": [
-      "write_keys, write_new, discard"
-    ],
-    "xtask/src/package.rs": [
-      "run"
-    ],
-    "crates/testkit/src/cdp.rs": [
-      "Browser::command",
-      "Browser::navigate, Browser::wait",
-      "Browser::start, StartingBrowser::take, Drop for StartingBrowser, Drop for Browser"
-    ],
-    "crates/testkit/src/dashboard_cdp.rs": [
-      "Browser::reload"
-    ],
-    "crates/testkit/src/live.rs": [
-      "Server::start_transformed, restart_on_fresh_ports, Drop for Server"
-    ],
-    "crates/testkit/src/dashboard_proxy.rs": [
-      "Proxy::start, exchange, forward, pause, Proxy::shutdown",
-      "response_bytes, request_bytes"
-    ],
-    "crates/testkit/src/log_reopen.rs": [
-      "plain",
-      "block_path"
-    ],
-    "web/help/theme/help.js": [
-      "setupShortcuts",
-      "setupSearch(load, render, openSearch, closeSearch)",
-      "setupLanguageLink, saveLanguage"
-    ],
-    "web/help/site/assets/lang.js": [
-      "savedLanguage, saveLanguage, languageFromPreferences"
-    ],
-    "scripts/design_check.py": [
-      "History.object, History.close, main",
-      "Scenes.handle_starttag, Scenes.handle_endtag"
-    ],
-    "scripts/design_catalog.py": [
-      "main, emit, check_output"
-    ],
-    "scripts/catalog_compare.html": [
-      "renderPane, loadPane"
-    ]
-  }
+  "covers": [
+    {
+      "path": "xtask/src/gate.rs",
+      "symbols": [
+        "run"
+      ]
+    },
+    {
+      "path": "xtask/src/scenarios/test_run.rs",
+      "symbols": [
+        "OutputParser::feed"
+      ]
+    },
+    {
+      "path": "xtask/src/scenarios/markers.rs",
+      "symbols": [
+        "scan",
+        "flush"
+      ]
+    },
+    {
+      "path": "xtask/src/scenarios/spec.rs",
+      "symbols": [
+        "parse"
+      ]
+    },
+    {
+      "path": "xtask/src/progress.rs",
+      "symbols": [
+        "Screen::frame",
+        "write_frame",
+        "StatusLine::end_tests"
+      ]
+    },
+    {
+      "path": "xtask/src/ticket.rs",
+      "symbols": [
+        "write_keys",
+        "write_new",
+        "discard"
+      ]
+    },
+    {
+      "path": "xtask/src/package.rs",
+      "symbols": [
+        "run"
+      ]
+    },
+    {
+      "path": "crates/testkit/src/cdp.rs",
+      "symbols": [
+        "Browser::command",
+        "Browser::navigate",
+        "Browser::wait",
+        "Browser::start",
+        "StartingBrowser::take",
+        "Drop for StartingBrowser",
+        "Drop for Browser"
+      ]
+    },
+    {
+      "path": "crates/testkit/src/dashboard_cdp.rs",
+      "symbols": [
+        "Browser::reload"
+      ]
+    },
+    {
+      "path": "crates/testkit/src/live.rs",
+      "symbols": [
+        "Server::start_transformed",
+        "restart_on_fresh_ports",
+        "Drop for Server"
+      ]
+    },
+    {
+      "path": "crates/testkit/src/dashboard_proxy.rs",
+      "symbols": [
+        "Proxy::start",
+        "exchange",
+        "forward",
+        "pause",
+        "Proxy::shutdown",
+        "response_bytes",
+        "final_head",
+        "request_bytes"
+      ]
+    },
+    {
+      "path": "crates/testkit/src/log_reopen.rs",
+      "symbols": [
+        "plain",
+        "block_path"
+      ]
+    },
+    {
+      "path": "web/help/theme/help.js",
+      "symbols": [
+        "setupShortcuts",
+        "setupSearch",
+        "load",
+        "render",
+        "openSearch",
+        "closeSearch",
+        "setupLanguageLink",
+        "saveLanguage"
+      ]
+    },
+    {
+      "path": "web/help/site/assets/lang.js",
+      "symbols": [
+        "savedLanguage",
+        "saveLanguage",
+        "languageFromPreferences"
+      ]
+    },
+    {
+      "path": "scripts/design_check.py",
+      "symbols": [
+        "History.object",
+        "History.close",
+        "main",
+        "Scenes.handle_starttag",
+        "Scenes.handle_endtag"
+      ]
+    },
+    {
+      "path": "scripts/design_catalog.py",
+      "symbols": [
+        "main",
+        "emit",
+        "check_output"
+      ]
+    },
+    {
+      "path": "scripts/catalog_compare.html",
+      "symbols": [
+        "renderPane",
+        "loadPane"
+      ]
+    }
+  ]
 }

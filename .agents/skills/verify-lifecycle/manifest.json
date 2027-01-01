@@ -1,20 +1,10 @@
 {
   "schema_version": 1,
   "inputs": [
-    "crates/adapters/src/admission.rs",
-    "crates/adapters/src/listener.rs",
-    "crates/adapters/src/net.rs",
-    "crates/adapters/src/websocket.rs",
-    "crates/adapters/src/windows_service.rs",
-    "crates/app/src/lifecycle.rs",
-    "crates/app/src/relay.rs",
-    "crates/app/src/relay/matching.rs",
-    "crates/domain/src/budget.rs",
-    "crates/domain/src/conn_id.rs",
-    "src/serve.rs",
-    "src/service.rs",
-    "scripts/formal_tlc.py",
-    "scripts/formal_coverage.py"
+    "docs/specs/operations.md",
+    "docs/specs/relay.md",
+    "scripts/formal_contract.py",
+    "scripts/formal_tlc.py"
   ],
   "env": [],
   "tools": ["git", "java"],

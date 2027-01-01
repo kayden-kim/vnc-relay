@@ -1,0 +1,126 @@
+{
+  "schema_version": 1,
+  "inputs": [],
+  "commands": {
+    "auth/generated": [
+      "python",
+      "scripts/property_suite.py",
+      "auth",
+      "--extended"
+    ],
+    "config/generated": [
+      "python",
+      "scripts/property_suite.py",
+      "config",
+      "--extended"
+    ],
+    "credentials/generated": [
+      "python",
+      "scripts/property_suite.py",
+      "credentials",
+      "--extended"
+    ],
+    "duplex/generated": [
+      "python",
+      "scripts/property_suite.py",
+      "duplex",
+      "--extended"
+    ],
+    "exchange/generated": [
+      "python",
+      "scripts/property_suite.py",
+      "exchange",
+      "--extended"
+    ],
+    "frames/generated": [
+      "python",
+      "scripts/property_suite.py",
+      "frames",
+      "--extended"
+    ],
+    "logging/generated": [
+      "python",
+      "scripts/property_suite.py",
+      "logging",
+      "--extended"
+    ],
+    "matching/generated": [
+      "python",
+      "scripts/property_suite.py",
+      "matching",
+      "--extended"
+    ],
+    "metrics/generated": [
+      "python",
+      "scripts/property_suite.py",
+      "metrics",
+      "--extended"
+    ],
+    "network/generated": [
+      "python",
+      "scripts/property_suite.py",
+      "network",
+      "--extended"
+    ],
+    "query/generated": [
+      "python",
+      "scripts/property_suite.py",
+      "query",
+      "--extended"
+    ],
+    "reload/generated": [
+      "python",
+      "scripts/property_suite.py",
+      "reload",
+      "--extended"
+    ],
+    "service/generated": [
+      "python",
+      "scripts/property_suite.py",
+      "service",
+      "--extended"
+    ],
+    "sources/generated": [
+      "python",
+      "scripts/property_suite.py",
+      "sources",
+      "--extended"
+    ],
+    "startup/generated": [
+      "python",
+      "scripts/property_suite.py",
+      "startup",
+      "--extended"
+    ],
+    "testkit/generated": [
+      "python",
+      "scripts/property_suite.py",
+      "testkit",
+      "--extended"
+    ],
+    "tls/generated": [
+      "python",
+      "scripts/property_suite.py",
+      "tls",
+      "--extended"
+    ],
+    "tray/generated": [
+      "python",
+      "scripts/property_suite.py",
+      "tray",
+      "--extended"
+    ],
+    "upgrade/generated": [
+      "python",
+      "scripts/property_suite.py",
+      "upgrade",
+      "--extended"
+    ],
+    "xtask/generated": [
+      "python",
+      "scripts/property_suite.py",
+      "xtask",
+      "--extended"
+    ]
+  }
+}

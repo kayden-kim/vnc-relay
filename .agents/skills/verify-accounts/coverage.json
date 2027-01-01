@@ -1,17 +1,37 @@
 {
   "sync_commit": "0bf36bc6690fe98990b5b790ddd092fdd546f582",
-  "sources": {
-    "crates/app/src/accounts.rs": [
-      "add, passwd, remove, new_hash, save"
-    ],
-    "crates/adapters/src/terminal.rs": [
-      "hidden, line, read_on_thread"
-    ],
-    "crates/adapters/src/terminal/windows_console.rs": [
-      "SavedInputMode::restore"
-    ],
-    "crates/adapters/src/accounts_file/store.rs": [
-      "update, replace, fill_and_check"
-    ]
-  }
+  "covers": [
+    {
+      "path": "crates/app/src/accounts.rs",
+      "symbols": [
+        "add",
+        "passwd",
+        "remove",
+        "new_hash",
+        "save"
+      ]
+    },
+    {
+      "path": "crates/adapters/src/terminal.rs",
+      "symbols": [
+        "hidden",
+        "line",
+        "read_on_thread"
+      ]
+    },
+    {
+      "path": "crates/adapters/src/terminal/windows_console.rs",
+      "symbols": [
+        "SavedInputMode::restore"
+      ]
+    },
+    {
+      "path": "crates/adapters/src/accounts_file/store.rs",
+      "symbols": [
+        "update",
+        "replace",
+        "fill_and_check"
+      ]
+    }
+  ]
 }

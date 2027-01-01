@@ -1,62 +1,173 @@
 {
   "sync_commit": "cfe8c8b1bb9cf1f7deaebb2954b91c88782c1b9b",
-  "sources": {
-    "web/dashboard/app/router.js": [
-      "mountRouter (show, navigate, holdLinks), routeOf"
-    ],
-    "web/dashboard/app/shell.js": [
-      "signOutUrl, isSigningOut"
-    ],
-    "web/dashboard/app/api.js": [
-      "exchange, isUnauthorized, getQuery, terminateSession"
-    ],
-    "web/dashboard/app/session.js": [
-      "bootstrap, runQuery, onRefresh, terminateSessionNow, sendTerminate, markGone, signOut, dispose"
-    ],
-    "web/dashboard/app/operations.js": [
-      "runQuery, schedule, refreshAll, bootstrap, endSession"
-    ],
-    "web/dashboard/app/query.js": [
-      "beginQuery, endQuery, showBusy"
-    ],
-    "web/dashboard/app/settings.js": [
-      "load, review, showReview, save, dispose"
-    ],
-    "web/dashboard/app/settings-model.js": [
-      "canEdit, inspectInputs"
-    ],
-    "web/dashboard/app/logs.js": [
-      "fetchInitialLogs, pollNewLogs, loadOlder, downloadJsonLines, schedulePoll, onRefresh"
-    ],
-    "web/dashboard/app/metrics.js": [
-      "load, schedulePoll, onRefresh, onPeriodChange"
-    ],
-    "web/dashboard/app/metrics-model.js": [
-      "isNewProcess, mergeHistory, historyAfter"
-    ],
-    "web/dashboard/app/sources.js": [
-      "load, onPeriodChange, denyStatusCell, openDeny, confirmDeny, finishDeny, settleDeny, focusDenyCaller"
-    ],
-    "web/dashboard/app/sources-deny.js": [
-      "changeDenyList, patchNotice"
-    ],
-    "web/dashboard/app/sources-model.js": [
-      "denyCell, isRangeEntry, listForBlock, listForUnblock"
-    ],
-    "web/dashboard/login/login.js": [
-      "mountLogin, submit, sendLogin"
-    ],
-    "web/dashboard/app/language.js": [
-      "chooseLanguage, saveLanguage"
-    ],
-    "web/dashboard/login/language.js": [
-      "chooseLanguage"
-    ],
-    "web/dashboard/app/components/dialog.js": [
-      "createDialog, setBusy"
-    ],
-    "web/dashboard/preview/preview.js": [
-      "run, finish, fail"
-    ]
-  }
+  "covers": [
+    {
+      "path": "web/dashboard/app/router.js",
+      "symbols": [
+        "mountRouter",
+        "show",
+        "navigate",
+        "holdLinks",
+        "routeOf"
+      ]
+    },
+    {
+      "path": "web/dashboard/app/shell.js",
+      "symbols": [
+        "signOutUrl",
+        "isSigningOut"
+      ]
+    },
+    {
+      "path": "web/dashboard/app/api.js",
+      "symbols": [
+        "exchange",
+        "isUnauthorized",
+        "getQuery",
+        "terminateSession"
+      ]
+    },
+    {
+      "path": "web/dashboard/app/session.js",
+      "symbols": [
+        "bootstrap",
+        "runQuery",
+        "onRefresh",
+        "terminateSessionNow",
+        "sendTerminate",
+        "markGone",
+        "signOut",
+        "dispose"
+      ]
+    },
+    {
+      "path": "web/dashboard/app/operations.js",
+      "symbols": [
+        "runQuery",
+        "schedule",
+        "refreshAll",
+        "bootstrap",
+        "endSession"
+      ]
+    },
+    {
+      "path": "web/dashboard/app/query.js",
+      "symbols": [
+        "beginQuery",
+        "endQuery",
+        "showBusy"
+      ]
+    },
+    {
+      "path": "web/dashboard/app/settings.js",
+      "symbols": [
+        "load",
+        "review",
+        "showReview",
+        "save",
+        "dispose"
+      ]
+    },
+    {
+      "path": "web/dashboard/app/settings-model.js",
+      "symbols": [
+        "canEdit",
+        "inspectInputs"
+      ]
+    },
+    {
+      "path": "web/dashboard/app/logs.js",
+      "symbols": [
+        "fetchInitialLogs",
+        "pollNewLogs",
+        "loadOlder",
+        "downloadJsonLines",
+        "schedulePoll",
+        "onRefresh"
+      ]
+    },
+    {
+      "path": "web/dashboard/app/metrics.js",
+      "symbols": [
+        "load",
+        "schedulePoll",
+        "onRefresh",
+        "onPeriodChange"
+      ]
+    },
+    {
+      "path": "web/dashboard/app/metrics-model.js",
+      "symbols": [
+        "isNewProcess",
+        "mergeHistory",
+        "historyAfter"
+      ]
+    },
+    {
+      "path": "web/dashboard/app/sources.js",
+      "symbols": [
+        "load",
+        "onPeriodChange",
+        "denyStatusCell",
+        "openDeny",
+        "confirmDeny",
+        "finishDeny",
+        "settleDeny",
+        "focusDenyCaller"
+      ]
+    },
+    {
+      "path": "web/dashboard/app/sources-deny.js",
+      "symbols": [
+        "changeDenyList",
+        "patchNotice"
+      ]
+    },
+    {
+      "path": "web/dashboard/app/sources-model.js",
+      "symbols": [
+        "denyCell",
+        "isRangeEntry",
+        "listForBlock",
+        "listForUnblock"
+      ]
+    },
+    {
+      "path": "web/dashboard/login/login.js",
+      "symbols": [
+        "mountLogin",
+        "submit",
+        "sendLogin"
+      ]
+    },
+    {
+      "path": "web/dashboard/app/language.js",
+      "symbols": [
+        "chooseLanguage",
+        "saveLanguage"
+      ]
+    },
+    {
+      "path": "web/dashboard/login/language.js",
+      "symbols": [
+        "chooseLanguage"
+      ]
+    },
+    {
+      "path": "web/dashboard/app/components/dialog.js",
+      "symbols": [
+        "createDialog",
+        "setBusy"
+      ]
+    },
+    {
+      "path": "web/dashboard/preview/preview.js",
+      "symbols": [
+        "run",
+        "finish",
+        "publishResult",
+        "fail"
+      ]
+    }
+  ]
 }
