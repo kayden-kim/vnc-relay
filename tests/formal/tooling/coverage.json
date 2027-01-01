@@ -1,5 +1,5 @@
 {
-  "sync_commit": "1844e114b0c4e67a33acb350e0ed30d93dfb9519",
+  "sync_commit": "51349363f7b24833685d9108e0c21b2f7450d118",
   "covers": [
     {
       "path": "xtask/src/gate.rs",
