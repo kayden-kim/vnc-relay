@@ -5,6 +5,7 @@
 // Every assertion message carries `group#iteration`; generators are seeded per iteration, so a failure replays.
 import { mountSettings } from '../../../web/dashboard/app/settings.js';
 import { mountRouter } from '../../../web/dashboard/app/router.js';
+import { createHistoryPacer } from '../../../web/dashboard/tests/history-fixture.js';
 
 // ---- deterministic generation -------------------------------------------------------------------------------
 
@@ -395,8 +396,8 @@ function comparison(card) {
 
 export async function run({ hit, assert, extended }) {
   const big = typeof extended === 'function' ? extended() : Boolean(extended);
-  // The browser runner stops after 90 s, so the extended profile doubles the generated cases.
   const rounds = (normal) => (big ? normal * 2 : normal);
+  const pace = createHistoryPacer();
   channel = new MessageChannel();
   channel.port1.onmessage = () => waiting.shift()?.();
   const originalUrl = location.href;
@@ -447,9 +448,13 @@ export async function run({ hit, assert, extended }) {
   }
 
   // Routed mount: the real hash router owns entry, leaving and re-entry.
-  function route(server, { edit = true, lang = 'ko' } = {}) {
+  async function route(server, { edit = true, lang = 'ko', historyChanges = 2 } = {}) {
     cleanup();
-    history.replaceState(null, '', edit ? '/#/settings/edit' : '/#/settings');
+    // Normally one replaceState and one navigation by the mounted screen.
+    await pace(historyChanges);
+    const hash = edit ? '#/settings/edit' : '#/settings';
+    history.replaceState(null, '', `/${hash}`);
+    check(location.hash === hash, `browser did not enter ${hash}`);
     const root = document.createElement('div');
     host().append(root);
     const navigations = [];
@@ -546,7 +551,7 @@ export async function run({ hit, assert, extended }) {
                 diagnostics: [] };
               const allowed = enabled && hasRevision && (state === 'in_effect' || state === 'pending');
               const server = makeServer(config);
-              const { root, navigations } = route(server, { edit, lang: r.pick(['ko', 'en']) });
+              const { root, navigations } = await route(server, { edit, lang: r.pick(['ko', 'en']) });
               await until(() => server.count('get') === 1, 'config read');
               await idle(root);
               if (edit) {
@@ -782,7 +787,10 @@ export async function run({ hit, assert, extended }) {
       const server = makeServer(config);
       const how = LEAVE[i % LEAVE.length];
       // `back` needs a previous entry, so it enters through the view screen's edit button.
-      const { root, navigations } = route(server, { edit: how !== 'back', lang: r.pick(['ko', 'en']) });
+      // Entry, optional edit, leave, re-entry and apply.
+      const { root, navigations } = await route(server, {
+        edit: how !== 'back', lang: r.pick(['ko', 'en']), historyChanges: 5,
+      });
       if (how === 'back') {
         await until(() => enabledButton(root, 'edit'), 'view loaded');
         button(root, 'edit').click();
@@ -1186,7 +1194,7 @@ export async function run({ hit, assert, extended }) {
       tag = `305#${i} leave=${how} reply=${followUp ? `follow-up ${reply}` : reply}`;
       const server = makeServer(randomConfig(r), { ignoreAbort: true });
       const direct = how === 'dispose';
-      const view = direct ? mount(server) : route(server, { lang: r.pick(['ko', 'en']) });
+      const view = direct ? mount(server) : await route(server, { lang: r.pick(['ko', 'en']) });
       const { root, navigations } = view;
       await loaded(root);
       typeAll(root, someEdits(r, server.config).raws);

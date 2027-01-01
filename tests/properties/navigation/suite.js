@@ -15,6 +15,7 @@ import {
 import { createDialog } from '../../../web/dashboard/app/components/dialog.js';
 import { formatBytes, formatBytesValue, formatTime } from '../../../web/dashboard/app/format.js';
 import { COPY } from '../../../web/dashboard/app/copy.js';
+import { createHistoryPacer } from '../../../web/dashboard/tests/history-fixture.js';
 import * as metricsFixture from '../../../web/dashboard/tests/metrics-fixture.js';
 import { sourcesBody, addressItems } from '../../../web/dashboard/tests/sources-fixture.js';
 
@@ -261,18 +262,8 @@ export async function run({ hit, assert, extended }) {
   const scale = extended ? 3 : 1;
   const originalUrl = location.href;
   const originalSaved = localStorage.getItem(LANGUAGE_KEY);
-  // Chrome ignores history changes and fragment navigations above 200 in 10 s, so the suite stays below that rate.
-  // The history-driven properties therefore keep their case counts in the extended profile.
-  const stamps = [];
-  async function pace(count = 1) {
-    for (;;) {
-      const now = performance.now();
-      while (stamps.length > 0 && now - stamps[0] > 10500) stamps.shift();
-      if (stamps.length + count <= 180) break;
-      await sleep(stamps[0] + 10500 - now + 5);
-    }
-    for (let i = 0; i < count; i += 1) stamps.push(performance.now());
-  }
+  // History-driven properties keep their case counts in the extended profile.
+  const pace = createHistoryPacer();
 
   const freshRoot = () => {
     const root = document.createElement('div');
