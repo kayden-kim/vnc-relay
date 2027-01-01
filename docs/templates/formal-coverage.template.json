@@ -1,9 +1,11 @@
 {
   "revision": "orders-v2",
   "check_policy": {
-    "cancel/concurrent/RefundOnce": {"kind": "model"},
+    "cancel/concurrent/RefundOnce": {"kind": "model", "required_predicates": ["RefundOnce"]},
     "cancel/retry/RefundOnce": {
       "kind": "model",
+      "timeout_seconds": 30,
+      "review_inputs": ["tests/formal/cancel/model/check.py"],
       "required_states": {"reply-lost": 1},
       "required_predicates": ["RefundOnce"]
     },
@@ -25,6 +27,7 @@
     "mutations": ["retry-without-history"]
   },
   "rule_reviews": {},
+  "scenario_reviews": {},
   "mutations": {
     "retry-without-history": {
       "axis": "design",
@@ -54,7 +57,11 @@
       "description": "같은 주문의 취소 요청이 겹쳐도 환불은 한 번만 한다.",
       "coverage": "direct",
       "checks": ["cancel/concurrent/RefundOnce", "cancel/retry/RefundOnce"],
-      "properties": {"coverage": "direct", "checks": ["orders/refund-once", "orders/refund-unit"]},
+      "properties": {
+        "coverage": "direct",
+        "checks": ["orders/refund-once", "orders/refund-unit"],
+        "bindings": {"orders/refund-once": ["Refund.test_once", "Refund.test_retry"]}
+      },
       "boundaries": [
         {
           "id": "lost-reply",

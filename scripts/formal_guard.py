@@ -5,13 +5,14 @@ import hashlib
 import json
 import os
 import re
+from pathlib import Path
 
 if __package__:
-    from .formal_contract import HIT_FIELDS, hit_counts, validate_minimums
-    from .formal_mutations import detection_problem, minimum_rounds
+    from .formal_contract import HIT_FIELDS, hit_counts, id_set as ids, minimum_rounds, mutation_changes, read, validate_minimums
+    from .formal_mutations import detection_problem
 else:
-    from formal_contract import HIT_FIELDS, hit_counts, validate_minimums
-    from formal_mutations import detection_problem, minimum_rounds
+    from formal_contract import HIT_FIELDS, hit_counts, id_set as ids, minimum_rounds, mutation_changes, read, validate_minimums
+    from formal_mutations import detection_problem
 
 
 # Gaps and not_applicable share the lowest rank: reviewing a gap as not applicable is not a loss.
@@ -56,7 +57,7 @@ class _EvidenceParser(argparse.ArgumentParser):
 def add_completion_options(parser):
     """The single definition of completion options, shared by formal_evidence and the formal-verify command line.
 
-    Omitted options are None so that the parser can tell a repeated option from a default.
+    Only --serial may repeat, for distinct checks validated against the adopted catalog.
     """
     target = _matching('[A-Za-z_][A-Za-z0-9_-]*', 'just 타깃 이름이 필요합니다')
     parser.add_argument('--guard', action=_Once, help='이전 채택본의 보호 기준 보고서',
@@ -67,6 +68,8 @@ def add_completion_options(parser):
                         help='결함을 주입해 지정한 경로에 결과를 쓰는 just 타깃')
     parser.add_argument('--jobs', action=_Once, metavar='N', help='독립 검사 동시 실행 상한 (1~32, 기본 1)',
                         type=_matching('[1-9]|[12][0-9]|3[0-2]', '1~32의 정수가 필요합니다', int))
+    parser.add_argument('--serial', action='append', metavar='ID', help='단독 실행할 필수 검사 ID (여러 ID는 반복)',
+                        type=_matching(r'[\w./][\w./:-]*', '검사 ID가 필요합니다'))
     return parser
 
 
@@ -79,13 +82,6 @@ def mapping(value, where):
     if not isinstance(value, dict):
         raise ValueError(f'{where}: 객체가 필요합니다')
     return value
-
-
-def ids(value, where):
-    if (not isinstance(value, list) or not all(isinstance(item, str) and item.strip() for item in value)
-            or len(set(value)) != len(value)):
-        raise ValueError(f'{where}: 중복 없는 ID 배열이 필요합니다')
-    return set(value)
 
 
 def load(report, where):
@@ -163,6 +159,11 @@ def rule_regressions(rule, old, new):
                     found.append(f'{name}: 대응 수준이 낮아졌습니다 ({previous_level} → {level})')
                 if lost := before[1] - checks:
                     found.append(f'{name}: 이전에 연결한 검사가 사라졌습니다: {", ".join(sorted(lost))}')
+                for check in sorted(before[1] & checks):
+                    prior = mapping(before[0].get('bindings', {}), f'previous {key}.bindings').get(check, [])
+                    latest = mapping(row.get('bindings', {}), f'current {key}.bindings').get(check, [])
+                    if lost := ids(prior, check) - ids(latest, check):
+                        found.append(f'{name}: {check}에서 연결한 시험·명제 삭제: {", ".join(sorted(lost))}')
                 if index == 0:
                     if lost := (linked_scenarios(old[0], key, 'previous')
                                 - linked_scenarios(new[0], key, 'current')):
@@ -172,7 +173,7 @@ def rule_regressions(rule, old, new):
                     found.append(f'{name}: not_applicable 사유(note)가 없습니다')
             elif level not in ('direct', 'partial') or not checks:
                 found.append(f'{name}: 연결한 검사가 없습니다 ({level})')
-            else:
+            elif 'results' in new[index]:  # Catalog preflight has mappings but no execution evidence yet.
                 states = {}
                 for check in checks:
                     item = mapping(new[index]['results'].get(check, {}), check)
@@ -203,8 +204,27 @@ def scenario_regressions(tag, old, new):
     return found
 
 
-def _rule_review(rule, previous, current, old, new):
-    """Compare business content, not test results, table order, or requirement links."""
+def _conditions(entry, tag):
+    spec = mapping(entry.get('spec'), f'{tag}.spec')
+    return {field: value for field, value in spec.items()
+            if field not in ('시나리오 ID', '요구사항 ID', '화면 ID')}
+
+
+def _review_result(review, payload, expected):
+    digest = hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+    if not review:
+        status = 'missing'
+    elif review['change_hash'] != digest:
+        status = 'stale'
+    elif any(set(review.get(axis, {})) != set(names) for axis, names in expected.items()):
+        status = 'incomplete'
+    else:
+        status = 'reviewed'
+    return {'change_hash': digest, 'status': status, **expected}
+
+
+def _rule_review(rule, previous, current, old, new, pending_tests):
+    """Compare business content and opted-in check inputs, never execution times or review notes."""
     if rule not in old[0]['rules'] or rule not in new[0]['rules']:
         return None
     keys = [rule, *sorted(key for key in old[0]['boundaries'].keys() | new[0]['boundaries'].keys()
@@ -222,36 +242,42 @@ def _rule_review(rule, previous, current, old, new):
         specs = {}
         for tag in {tag for row in rows.values() if row for tag in row['scenarios']}:
             entry = mapping(report['scenarios'].get(tag), f'{tag}: 연결된 시나리오')
-            spec = mapping(entry.get('spec'), f'{tag}.spec')
-            specs[tag] = {field: value for field, value in spec.items()
-                          if field not in ('시나리오 ID', '요구사항 ID', '화면 ID')}
+            specs[tag] = _conditions(entry, tag)
         return rows, specs
 
     before, old_specs = content(old, previous)
     after, new_specs = content(new, current)
     changed = [key for key in keys if before[key] != after[key]]
     tags = sorted(tag for tag in old_specs.keys() | new_specs.keys() if old_specs.get(tag) != new_specs.get(tag))
-    if not changed and not tags:
-        return None
-
-    checks = {}
-    for axis, table in zip(('design', 'properties'), new):
+    checks, inputs = {}, {}
+    for axis, prior, table in zip(('design', 'properties'), old, new):
         parent = mapping(table['rules'].get(rule), f'{rule}.{axis}')
-        rows = [parent, *(row for key, row in table['boundaries'].items() if key.startswith(f'{rule}/'))]
+        rows = [parent, *(table['boundaries'][key] for key in keys[1:] if key in table['boundaries'])]
         checks[axis] = sorted({check for row in rows for check in row.get('checks', [])})
-    # Exclude review notes and execution data: writing the review must not change its own fingerprint.
+        for check in checks[axis]:
+            paths = current['check_policy'][check].get('review_inputs')
+            if not paths:
+                continue
+            latest = table['results'].get(check, {}).get('run', {})
+            if not latest or latest['origin'] == 'previous':
+                continue  # A missing current pass already fails rule_regressions.
+            prior_hash = prior['results'].get(check, {}).get('run', {}).get('review_hash')
+            if prior_hash != latest.get('review_hash'):
+                inputs[check] = [sorted(paths), prior_hash, latest.get('review_hash')]
+    if not changed and not tags and not inputs:
+        return None
+    # The first protected rule for a shared change owns the ordinary test notes.
+    # Hash the individual links too: two scenarios could swap tests without changing the union.
+    linked_tests = {tag: pending_tests.pop(tag) for tag in tags if tag in pending_tests}
+    if linked_tests:
+        checks['tests'] = sorted({test for names in linked_tests.values() for test in names})
     payload = [rule, before, old_specs, after, new_specs, checks]
-    digest = hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
-    review = current.get('rule_reviews', {}).get(rule)
-    if not review:
-        status = 'missing'
-    elif review['change_hash'] != digest:
-        status = 'stale'
-    elif any(set(review[axis]) != set(ids) for axis, ids in checks.items()):
-        status = 'incomplete'
-    else:
-        status = 'reviewed'
-    return {'change_hash': digest, 'status': status, 'rows': changed, 'scenarios': tags, **checks}
+    if linked_tests:
+        payload.append(linked_tests)
+    if inputs:
+        payload.append(inputs)
+    review = _review_result(current.get('rule_reviews', {}).get(rule), payload, checks)
+    return {**review, 'rows': changed, 'scenarios': tags, 'inputs': sorted(inputs)}
 
 
 def _input_reviews(protected, old, new):
@@ -277,15 +303,12 @@ def _input_reviews(protected, old, new):
     return candidates
 
 
-def regressions(previous, current):
-    """List protected coverage losses from two `formal_coverage.report` outputs carrying `protection`.
-
-    IDs protected by either report are checked, so removing protection cannot hide a loss.
-    Record review requirements on the current report, always relative to this guard baseline.
-    Raises ValueError when a report is malformed or the baseline protects nothing or unknown IDs.
-    """
-    old_rules, old_tags, old_axes, old_scenarios, old_mutants = load(previous, 'previous')
-    new_rules, new_tags, new_axes, new_scenarios, new_mutants = load(current, 'current')
+def _structural_losses(previous, prior, current, new_axes):
+    """Compare what is knowable before the first product command. Final reports also verify each verdict."""
+    old_rules, old_tags, old_axes, old_scenarios, old_mutants = prior
+    protection = current.get('protection', {})
+    new_rules = set(protection.get('rules', ()))
+    new_tags = set(protection.get('scenarios', ()))
     if not (old_rules or old_tags or old_mutants):
         raise ValueError('previous: 비어 있지 않은 보호 범위(protection)가 필요합니다')
     unknown = sorted(name for name in old_rules if any(name not in axis['rules'] for axis in old_axes))
@@ -295,27 +318,15 @@ def regressions(previous, current):
 
     found = [f'규칙 {name}: 보호 목록(protection.rules)에서 제거되었습니다' for name in sorted(old_rules - new_rules)]
     found += [f'시나리오 {tag}: 보호 목록(protection.scenarios)에서 제거되었습니다' for tag in sorted(old_tags - new_tags)]
-    for key in sorted(old_mutants.keys() - new_mutants.keys()):
+    for key in sorted(old_mutants.keys() - set(protection.get('mutations', ()))):
         found.append(f'변형 {key}: 필수 검출 목록에서 제거되었습니다')
-    for key, item in new_mutants.items():
-        if key in old_mutants:
-            changed = [field for field in ('axis', 'target', 'check', 'expected', 'description')
-                       if old_mutants[key][field] != item[field]]
-            if changed:
-                found.append(f'변형 {key}: 필수 검출 조건 변경 ({", ".join(changed)})')
-            before, after = minimum_rounds(key, old_mutants[key]), minimum_rounds(key, item)
-            if after < before:
-                found.append(f'변형 {key}: min_rounds 하한 축소 ({before} → {after})')
-        if problem := detection_problem(item):
-            found.append(f'변형 {key}: {problem}')
-    current['review_changes'] = {}
+    original = {'protection': previous['protection'], 'mutations': old_mutants,
+                'check_policy': previous.get('check_policy', {})}
+    scopes = ('formal', 'properties')
+    for key, reason in mutation_changes(original, current, dict(zip(scopes, old_axes)), dict(zip(scopes, new_axes))):
+        found.append(f'변형 {key}: {reason}')
     for name in sorted(old_rules | new_rules):
         found += rule_regressions(name, old_axes, new_axes)
-        if change := _rule_review(name, previous, current, old_axes, new_axes):
-            current['review_changes'][name] = change
-            if change['status'] != 'reviewed':
-                found.append(f"규칙 {name}: 변경 전후 검사별 재검토 근거가 필요합니다 ({change['status']})")
-    current['review_candidates'] = _input_reviews(old_rules | new_rules, old_axes, new_axes)
     old_minimums = validate_minimums(previous.get('minimums', {}))
     new_minimums = validate_minimums(current.get('minimums', {}))
     old_policy = mapping(previous.get('check_policy', {}), 'previous.check_policy')
@@ -330,7 +341,7 @@ def regressions(previous, current):
             after = mapping(new_policy[check], check)
             if before.get('kind') != after.get('kind'):
                 found.append(f'{check}: 검사 종류 변경 ({before.get("kind")} → {after.get("kind")})')
-            for field, label in (('test_ids', '시험'), ('required_predicates', '명제')):
+            for field, label in (('test_ids', '시험'), ('required_predicates', '명제'), ('review_inputs', '검토 입력')):
                 if lost := ids(before.get(field, []), check) - ids(after.get(field, []), check):
                     found.append(f'{check}: 필수 {label} 삭제: {", ".join(sorted(lost))}')
             floors = [(field, before[field], after.get(field, {}))
@@ -350,6 +361,56 @@ def regressions(previous, current):
                 limit = new_minimums.get(check, {}).get(name)
                 if limit is None or limit < value:
                     found.append(f'{check}: {name} 최소 조건 축소 ({value} → {limit or "삭제"})')
+    return found
+
+
+def preflight(args, data, groups):
+    protection = data.get('protection', {})
+    pin = completion_pin(protection, args.guard)
+    if pin:
+        previous = read(Path(args.guard), expected_hash=pin)
+        prior = load(previous, 'previous')
+        problems = _structural_losses(previous, prior, data, (groups['formal'], groups['properties']))
+        if problems:
+            raise ValueError('보호 기준 사전 대조 실패:\n' + '\n'.join(problems))
+    if protection.get('scenarios') and not args.scenario_target:
+        raise ValueError('보호 시나리오에는 --scenario-target이 필요합니다')
+    if protection.get('mutations') and not args.mutation_target:
+        raise ValueError('보호 변형에는 --mutation-target이 필요합니다')
+
+
+def regressions(previous, current):
+    """Check both protected scopes, including reviews and outcomes unavailable at preflight."""
+    prior = load(previous, 'previous')
+    old_rules, old_tags, old_axes, old_scenarios, _ = prior
+    new_rules, new_tags, new_axes, new_scenarios, new_mutants = load(current, 'current')
+    catalog = {'protection': current.get('protection', {}), 'mutations': new_mutants,
+               'minimums': current.get('minimums', {}), 'check_policy': current.get('check_policy', {})}
+    found = _structural_losses(previous, prior, catalog, new_axes)
+    for key, item in new_mutants.items():
+        if problem := detection_problem(item):
+            found.append(f'변형 {key}: {problem}')
+    pending_tests = {}
+    for tag in sorted((old_tags | new_tags) & old_scenarios.keys() & new_scenarios.keys()):
+        before = scenario_entry(old_scenarios, tag, 'previous')
+        after = scenario_entry(new_scenarios, tag, 'current')
+        if _conditions(before, tag) != _conditions(after, tag):
+            pending_tests[tag] = sorted(after['tests'])
+    current['review_changes'] = {}
+    for name in sorted(old_rules | new_rules):
+        if change := _rule_review(name, previous, current, old_axes, new_axes, pending_tests):
+            current['review_changes'][name] = change
+            if change['status'] != 'reviewed':
+                found.append(f"규칙 {name}: 변경 전후 검사별 재검토 근거가 필요합니다 ({change['status']})")
+    current['review_candidates'] = _input_reviews(old_rules | new_rules, old_axes, new_axes)
+    current['scenario_review_changes'] = {}
     for tag in sorted(old_tags | new_tags):
         found += scenario_regressions(tag, old_scenarios, new_scenarios)
+    for tag, tests in pending_tests.items():
+        before, after = _conditions(old_scenarios[tag], tag), _conditions(new_scenarios[tag], tag)
+        review = _review_result(current.get('scenario_reviews', {}).get(tag),
+                                [tag, before, after, tests], {'tests': tests})
+        current['scenario_review_changes'][tag] = review
+        if review['status'] != 'reviewed':
+            found.append(f"시나리오 {tag}: 일반 시험별 재검토 근거가 필요합니다 ({review['status']})")
     return found

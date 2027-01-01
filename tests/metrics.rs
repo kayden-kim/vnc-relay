@@ -4,12 +4,13 @@
 
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpStream;
 use std::thread;
 use std::time::Duration;
 
 use serde_json::{Value, json};
 use vnc_relay_testkit::live::{self, Admin, LIMIT, PASSWORD, Reply, Server};
+use vnc_relay_testkit::loopback;
 
 const METRICS_ON: &str = "[metrics]\nenabled = true\n";
 /// Relay IDs chosen so that no metric value can contain them by chance.
@@ -206,7 +207,7 @@ fn metrics_equal_the_log_counts_and_the_management_api() {
         viewer
     });
     // A valid Mode I request for a closed loopback port.
-    let closed_port = live::must(live::must(TcpListener::bind("127.0.0.1:0")).local_addr()).port();
+    let closed_port = live::must(loopback::bind().local_addr()).port();
     close_after_reply({
         let mut viewer = server.handshaking();
         live::must(viewer.write_all(&live::initial(&format!("127.0.0.1:{closed_port}"))));

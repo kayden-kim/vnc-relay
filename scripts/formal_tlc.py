@@ -18,10 +18,9 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from pathlib import Path
 
-from formal_contract import fields, read, text, unique_ids
+from formal_contract import design_folders, fields, read, text, unique_ids
 
 ROOT = Path(__file__).resolve().parents[1]
-SKILLS = ROOT / '.agents/skills'
 WORK = ROOT / '.work/tmp/verification'
 JAR = ROOT / '.work/downloads/tla2tools-1.7.4.jar'
 URL = 'https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar'
@@ -29,21 +28,21 @@ SHA256 = '936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88'
 JAVA = os.environ.get('JAVA') or shutil.which('java')
 
 
-def baseline(skill, *, compare=True):
-    path = skill / 'coverage.json'
+def baseline(design, *, compare=True):
+    path = design / 'coverage.json'
     record = read(path)
     fields(record, {'sync_commit', 'covers'}, set(), path)
     revision = record['sync_commit']
     if not isinstance(revision, str) or not re.fullmatch('[0-9a-f]{40}', revision):
-        raise ValueError(f'{skill.name}: 잘못된 동기화 커밋')
+        raise ValueError(f'{design.name}: 잘못된 동기화 커밋')
     if not isinstance(record['covers'], list) or not record['covers']:
-        raise ValueError(f'{skill.name}: 코드 대조 대상 누락')
+        raise ValueError(f'{design.name}: 코드 대조 대상 누락')
     paths = set()
     for entry in record['covers']:
         fields(entry, {'path', 'symbols'}, {'checks', 'role'}, path)
         target = text(entry['path'], path)
         if target in paths or not unique_ids(entry['symbols'], path):
-            raise ValueError(f'{skill.name}: 중복 경로 또는 심볼 누락: {target}')
+            raise ValueError(f'{design.name}: 중복 경로 또는 심볼 누락: {target}')
         paths.add(target)
     if not compare:
         return dict.fromkeys(paths)
@@ -75,7 +74,7 @@ def copy_workspace(root):
     paths = subprocess.check_output([
         'git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard', '--',
         'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.cargo/config.toml',
-        'src', 'crates', 'xtask', 'tests', 'examples', 'web/dashboard',
+        'src', 'crates', 'xtask', 'tests', 'examples', 'web/dashboard', ':(exclude)tests/formal',
     ], cwd=ROOT)
     for name in paths.decode().split('\0'):
         if name and (ROOT / name).is_file():
@@ -111,19 +110,19 @@ def probe(root, case, log, broken):
     return ok
 
 
-def scratch(skill, root, expected, faults):
-    first = json.loads((skill / 'scratch.json').read_text(encoding='utf-8'))
+def scratch(design, root, expected, faults):
+    first = json.loads((design / 'scratch.json').read_text(encoding='utf-8'))
     results = []
     for case in [first, *first.get('additional', [])]:
         path, fault = case['file'], case['fault']
         if path not in expected or fault not in faults:
-            raise ValueError(f'{skill.name}: {path} 또는 {fault}가 대상 목록에 없음')
+            raise ValueError(f'{design.name}: {path} 또는 {fault}가 대상 목록에 없음')
         file = root / path
         original = file.read_bytes()
         source = original.decode().replace('\r\n', '\n')
         if source.count(case['before']) != 1 or case['before'] == case['after']:
             raise ValueError(f'{path}: {fault} 변형 위치 불일치')
-        folder = WORK / skill.name.removeprefix('verify-') / fault
+        folder = WORK / design.name / fault
         folder.mkdir(parents=True, exist_ok=True)
         try:
             file.write_text(source.replace(case['before'], case['after']), encoding='utf-8')
@@ -150,11 +149,15 @@ def java_binary():
     return binary.resolve()
 
 
+def configurations(folder, *, full=False):
+    return sorted(c for c in (folder / 'model').glob('*.cfg') if c.stem != 'Full' or full)
+
+
 def configured(configs):
     # Here the registry uses plural blocks; other models use one directive per line.
     keys = set()
     for cfg in configs:
-        prefix = f'{cfg.parent.name[7:]}/{cfg.stem}/'
+        prefix = f'{cfg.parent.parent.name}/{cfg.stem}/'
         block = False
         for line in cfg.read_text(encoding='utf-8').splitlines():
             line = line.partition('\\*')[0].strip()
@@ -206,9 +209,9 @@ def checked_predicates(log):
 class SelectedRun:
     """One isolated TLC batch. Keep property verdicts distinct from mutation failures."""
 
-    def __init__(self, skill, trace):
+    def __init__(self, trace):
         self.trace = trace
-        self.files = {Path(__file__).resolve(), ROOT / 'scripts/formal_contract.py', *skill.glob('*.tla')}
+        self.files = {Path(__file__).resolve(), ROOT / 'scripts/formal_contract.py'}
         self.results = {}
         self.complete = True
 
@@ -243,7 +246,7 @@ class SelectedRun:
 
 
 def tlc(module, cfg, fault='none', rule=None, *, coverage=None):
-    slug = module.parent.name.removeprefix('verify-')
+    slug = module.parent.parent.name
     name = cfg.stem if rule is None else fault
     folder = WORK / slug / name
     folder.mkdir(parents=True, exist_ok=True)
@@ -278,24 +281,25 @@ def tlc(module, cfg, fault='none', rule=None, *, coverage=None):
     return True
 
 
-def check(skill, options, root):
+def check(folder, options, root):
     # The selector checks source drift even for a reused pass.
     selected = isinstance(options.coverage, SelectedRun)
-    expected = {} if selected else baseline(skill)
+    expected = {} if selected else baseline(folder)
     drift = changes(expected)
     if drift:
         print('  동기화 필요:', ', '.join(drift))
-    module, = skill.glob('*.tla')
+    model = folder / 'model'
+    module, = model.glob('*.tla')
     text = module.read_text(encoding='utf-8')
     faults = {}
     for name, rule, config in re.findall(r'^\\\* fault: (\w+) (\w+)(?: (\w+))? *$', text, re.M):
-        faults[name] = (skill / f'{config or module.stem}.cfg', rule)
+        faults[name] = (model / f'{config or module.stem}.cfg', rule)
     if not faults:
         raise ValueError(f'{module}: 고장 목록 누락')
     results = []
     if root is not None:
-        results.append(scratch(skill, root, expected, faults))
-    configs = sorted(c for c in skill.glob('*.cfg') if c.stem != 'Full' or options.full)
+        results.append(scratch(folder, root, expected, faults))
+    configs = configurations(folder, full=options.full)
     if not configs:
         raise ValueError(f'{module}: 설정 누락')
     results.extend(tlc(module, cfg, coverage=options.coverage) for cfg in configs)
@@ -314,16 +318,16 @@ def main():
     parser.add_argument('--scratch', action='store_true', help='실제 소스 사본 변형·원복 후 각각 지정한 시험 실행')
     options = parser.parse_args()
     options.coverage = None
-    skills = {p.name[7:]: p for p in sorted(SKILLS.glob('verify-*')) if (p / 'SKILL.md').is_file()}
-    systems = options.systems or list(skills)
-    if not systems or set(systems) - skills.keys():
-        parser.error('대상: ' + ', '.join(skills))
+    folders = {key.removeprefix('verify-'): path for key, path in design_folders(ROOT).items()}
+    systems = options.systems or list(folders)
+    if not systems or set(systems) - folders.keys():
+        parser.error('대상: ' + ', '.join(folders))
     if not JAVA:
         parser.error('Java 11 이상 필요')
     if trace := os.environ.get('FORMAL_READS'):
         if len(systems) != 1 or options.scratch or options.full:
-            parser.error('선택 실행은 스킬 하나의 기본 검사만 지원합니다')
-        options.coverage = SelectedRun(skills[systems[0]], Path(trace))
+            parser.error('선택 실행은 설계 묶음 하나의 기본 검사만 지원합니다')
+        options.coverage = SelectedRun(Path(trace))
         WORK = Path(trace).parent / 'tlc'
     WORK.mkdir(parents=True, exist_ok=True)
     if not JAR.exists():
@@ -345,7 +349,7 @@ def main():
             copy_workspace(root)
         for i, name in enumerate(systems, 1):
             print(f'{i}/{len(systems)} {name} 시작', flush=True)
-            status = check(skills[name], options, root)
+            status = check(folders[name], options, root)
             statuses.append(status)
             print(f'{i}/{len(systems)} {name} ' + ['통과', '실패', '코드 대조 필요'][status], flush=True)
     if options.coverage is not None:

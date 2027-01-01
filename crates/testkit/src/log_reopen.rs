@@ -1,8 +1,9 @@
 //! Real-process failure diagnostics and recovery, shared by Unix and ConPTY.
 use std::io::ErrorKind;
-use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use crate::loopback;
 
 const LIMIT: Duration = Duration::from_secs(20);
 const PREFIX: &str = "warning[log_reopen_failed] key=log.output: ";
@@ -133,9 +134,7 @@ fn block_path<P: LogProcess>(process: &mut P, path: &Path, dir: &Path) -> PathBu
 }
 
 pub fn exercise_failure_and_recovery<P: LogProcess>() {
-    let holders: Vec<_> = (0..3)
-        .map(|_| TcpListener::bind("127.0.0.1:0").unwrap_or_else(|e| panic!("reserve port: {e}")))
-        .collect();
+    let holders: Vec<_> = (0..3).map(|_| loopback::bind()).collect();
     let ports: Vec<_> = holders
         .iter()
         .map(|listener| {
@@ -166,10 +165,9 @@ pub fn exercise_failure_and_recovery<P: LogProcess>() {
         !warning_lines(&p.output()).is_empty() && count(&archived, "log_reopen_failed") == 1
     });
     let failure_start = Instant::now();
-    let address = format!("127.0.0.1:{}", ports[2]);
     for n in 1..=5 {
         drop(
-            TcpStream::connect(&address)
+            loopback::connect_timeout(ports[2], LIMIT)
                 .unwrap_or_else(|e| panic!("connect while path blocked: {e}")),
         );
         wait(&mut process, |_| {
@@ -186,7 +184,8 @@ pub fn exercise_failure_and_recovery<P: LogProcess>() {
     wait(&mut process, |_| path.is_file());
     for n in 1..=3 {
         drop(
-            TcpStream::connect(&address).unwrap_or_else(|e| panic!("connect after recovery: {e}")),
+            loopback::connect_timeout(ports[2], LIMIT)
+                .unwrap_or_else(|e| panic!("connect after recovery: {e}")),
         );
         wait(&mut process, |_| count(&path, "connection_accepted") == n);
     }

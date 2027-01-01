@@ -328,11 +328,13 @@ PxNext ==
           /\ s' = [s EXCEPT !.got[w] = IF s.rule THEN s.kind ELSE "none",
                             !.rule = IF B("proxy_once_reused") THEN @ ELSE FALSE,
                             !.ph[w] = "forward"]
-       \/ /\ s.ph[w] = "forward"
+       \/ /\ s.ph[w] \in {"forward", "retry"}
           /\ IF s.got[w] = "error"
              THEN s' = [s EXCEPT !.wrote = @ \cup {w}, !.ph[w] = "done",
                                  !.fwd = IF B("proxy_forwards_injected") THEN @ \cup {w} ELSE @]
-             ELSE s' = [s EXCEPT !.fwd = @ \cup {w}, !.ph[w] = "respond"]
+             ELSE \/ s.ph[w] = "forward" /\ s' = [s EXCEPT !.ph[w] = "retry"]
+                  \/ s' = [s EXCEPT !.ph[w] = "done"]  \* 연결 실패: 이 요청만 끝낸다.
+                  \/ s' = [s EXCEPT !.fwd = @ \cup {w}, !.ph[w] = "respond"]
        \/ /\ s.ph[w] = "respond"
           /\ IF s.got[w] = "hold"
              THEN \/ (s.released \/ B("proxy_hold_ignored")) /\ PxWrite(w)

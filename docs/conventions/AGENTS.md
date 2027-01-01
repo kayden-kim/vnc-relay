@@ -56,10 +56,10 @@
 | `just design-implementation [화면 이름...]` | 수정 중에는 CSS 파일 이름에서 확장자를 뺀 `app`, `login`, `help`, `site`로 대상을 좁힌다. 완료 검증에서는 이름 없이 전체 CSS를 검사한다. 브라우저 시험은 `cargo xtask gate`에서 실행한다. | 기본 구현 검사를 채택한 프로젝트. 동등한 기존 검사도 사용 가능 |
 | `just scenarios-check`, `just report-scenarios`, `just coverage` | 각각 시나리오 연결 검사, 시나리오 보고서 생성, 코드 커버리지 측정에 쓴다. `coverage`는 시나리오 커버리지 보고에 쓰지 않는다. | 해당 검사나 보고가 있는 저장소 |
 | `just formal-manifest` | 설계·구현의 [실행 명세 생성과 대조](../how-to/AGENTS.md#실행-명세-자동-생성). `--check`는 명세를 쓰지 않는다. `--observe`를 지정할 때만 실제 검사를 실행해 입력을 모은다. | 실행 명세를 자동 생성하는 저장소 |
-| `just formal-sync` | [코드 대조](../how-to/AGENTS.md#형식-검증-선택-실행) 이후 검토 후보를 조회한다. `--skill <이름>`은 한 스킬만, `--json`은 대응 밖 변경까지 출력한다. 검증 통과 여부는 판정하지 않는다. | `coverage.json`으로 코드 대응을 관리하는 저장소 |
+| `just formal-sync` | [코드 대조](../how-to/AGENTS.md#형식-검증-선택-실행) 이후 검토 후보를 조회한다. `--subsystem <이름>`은 한 묶음만, `--json`은 대응 밖 변경까지 출력한다. 검증 통과 여부는 판정하지 않는다. | `coverage.json`으로 코드 대응을 관리하는 저장소 |
 | `just formal-impact` | [규칙 변경 영향](../how-to/AGENTS.md#규칙-변경-영향-조회)을 조회한다. 검증기를 실행하거나 검사 대상을 줄이지 않는다. | 규칙과 명세를 통합 조회하는 저장소 |
 | `just formal-kit-check` | 공통 검증 도구의 파일 목록과 지문을 고정한 버전에 대조한다. 설치·복구하지 않는다. | `formal-kit.lock.json`을 채택한 제품 저장소 |
-| `just formal` | [입력이 바뀌었거나 통과 근거가 없는 스킬](../how-to/AGENTS.md#형식-검증-선택-실행)을 실행한다. `--plan`은 선정 이유만 표시하고, `--fresh`는 전체, `--skill <이름>`은 지정한 스킬만 강제 실행한다. 일부 실행으로 전체 완료를 판정하지 않는다. | 형식 검증 스킬이 있는 저장소 |
+| `just formal` | [입력이 바뀌었거나 통과 근거가 없는 설계 검사](../how-to/AGENTS.md#형식-검증-선택-실행)를 실행한다. `--plan`은 선정 이유만 표시하고, `--fresh`는 전체, `--subsystem <이름>`은 지정한 묶음만 강제 실행한다. 일부 실행으로 전체 완료를 판정하지 않는다. | 모델이나 증명이 있는 저장소 |
 | `just properties` | 실제 구현의 [기본 속성 테스트](../how-to/AGENTS.md#설계-검증과-구현-속성-테스트)를 실행한다. 기본은 전체, `--changed`는 영향받은 묶음, `--subsystem <이름>`은 지정한 묶음, `--plan`은 계획 조회다. 기존 전체 시험과 중복 호출하지 않는다. | 구현 속성 테스트가 있는 저장소 |
 | `just properties-extended` | `properties`와 같은 방식으로 선택하되 더 많은 사례나 긴 동작 시퀀스 등 별도 정의한 확장 범위만 실행한다. 기본 검사를 대체하지 않는다. | 확장 범위를 정한 저장소 |
 | `just formal-verify` | [필수 정상 검사와 완료 판정](../how-to/AGENTS.md#규칙-목록을-채택한-프로젝트의-완료-검사)을 실행한다. 제품의 `verify`에 연결한다. 기존 시험이 정상 검사를 이미 실행하면 중복 실행하지 않고 `formal-coverage --complete`로 같은 판정을 적용한다. | 규칙 목록과 기본 실행기·집계기를 함께 쓰는 저장소 |
@@ -67,7 +67,7 @@
 | `just doctor`, `just setup`, `just dev`, `just build` | 각각 도구·환경 진단, 개발 의존성 설치, 로컬 실행, 빌드에 쓴다. `doctor`는 환경을 바꾸지 않는다. | 반복해서 쓰는 절차가 있는 저장소 |
 | `just smoke`, `just bench <대상>`, `just package`, `just verify-ci` | 각각 짧은 동작 확인, 성능 측정, 게시 없는 배포 묶음 생성, 별도 CI 검사 범위 실행에 쓴다. | 독립 실행할 절차가 있는 저장소 |
 
-`formal`, `properties`, `properties-extended`에서 [독립 검사 병렬 실행](../how-to/AGENTS.md#독립-검사-병렬-실행)을 지원하면 `--jobs N`으로 동시 실행 상한을 정하고 `--serial 검사ID`로 단독 실행할 검사를 지정한다. 기본은 순차 실행이다.
+[독립 검사 병렬 실행](../how-to/AGENTS.md#독립-검사-병렬-실행)을 지원하면 `--jobs N`으로 동시 실행 상한을 정하고 `--serial 검사ID`로 단독 실행할 검사를 지정한다. 기본은 순차 실행이다. `formal-verify`의 설정은 `formal_evidence`에 고정한다. `formal`, `properties`, `properties-extended`를 따로 실행할 때는 해당 범위의 ID만 지정한다.
 
 - `verify-scope`는 Git 변경 목록에서 범위를 추정하지 않는다. 범위별 검사만으로 완료를 판단할 수 있는 경우와 추가 수동·실환경 검증이 필요한 경우는 검증 how-to에서 구분한다.
 - 검증 타깃은 배포·릴리스 게시·클라우드 로그인·운영 데이터 변경을 호출하지 않는다. 외부 상태를 바꾸는 작업은 별도 타깃으로 둔다.

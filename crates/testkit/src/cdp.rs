@@ -5,7 +5,7 @@
 
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{SocketAddr, TcpStream};
+use std::net::TcpStream;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -23,13 +23,7 @@ fn must<T, E: std::fmt::Debug>(result: Result<T, E>) -> T {
 }
 
 fn connect(port: u16) -> TcpStream {
-    let stream = must(TcpStream::connect_timeout(
-        &SocketAddr::from(([127, 0, 0, 1], port)),
-        LIMIT,
-    ));
-    must(stream.set_read_timeout(Some(LIMIT)));
-    must(stream.set_write_timeout(Some(LIMIT)));
-    stream
+    must(crate::loopback::connect(port, LIMIT))
 }
 
 /// Page targets from the DevTools HTTP endpoint. The reply has a

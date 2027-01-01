@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "inputs": [],
+  "commands": {
+    "xtask/generated": [
+      "python",
+      "scripts/property_suite.py",
+      "xtask",
+      "--extended"
+    ]
+  }
+}

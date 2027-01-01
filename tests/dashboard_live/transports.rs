@@ -1,7 +1,7 @@
 //! Actual Mode I / Mode II TCP, WS and WSS streams and trusted-proxy clients.
 
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpStream;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -242,7 +242,7 @@ fn pair(
 /// Starts a relay with WS and WSS Viewer and Server listeners. `trust` turns on the trusted proxy for WS and for
 /// WSS. `extra` is appended to the configuration. Returns the server and the WSS port.
 fn start(name: &str, trust: [bool; 2], extra: &str) -> (Server, u16) {
-    let reservation = live::must(TcpListener::bind("127.0.0.1:0"));
+    let reservation = vnc_relay_testkit::loopback::bind();
     let wss = live::must(reservation.local_addr()).port();
     let server = Server::start_with_config_transform(name, Some(60), false, |config, _| {
         drop(reservation);

@@ -12,6 +12,8 @@ use vnc_relay_adapters::accounts_file::Argon2PasswordHashGateway;
 use vnc_relay_application::ports::PasswordHashGateway;
 use vnc_relay_domain::account::{Argon2Params, Password};
 
+use crate::loopback;
+
 const LIMIT: Duration = Duration::from_secs(20);
 const PASSWORD: &str = "correct-horse-battery";
 static NEXT_DIR: AtomicU64 = AtomicU64::new(0);
@@ -37,12 +39,7 @@ impl Fixture {
             NEXT_DIR.fetch_add(1, Ordering::Relaxed)
         ));
         fs::create_dir_all(&dir).unwrap_or_else(|error| panic!("create fixture: {error}"));
-        let holders: Vec<_> = (0..4)
-            .map(|_| {
-                TcpListener::bind("127.0.0.1:0")
-                    .unwrap_or_else(|error| panic!("reserve port: {error}"))
-            })
-            .collect();
+        let holders: Vec<_> = (0..4).map(|_| loopback::bind()).collect();
         let mut ports = [0; 4];
         for (port, listener) in ports.iter_mut().zip(&holders) {
             *port = listener
@@ -353,16 +350,8 @@ fn position(events: &[&str], wanted: &str) -> usize {
 }
 
 fn connect(port: u16) -> TcpStream {
-    let address = SocketAddr::from(([127, 0, 0, 1], port));
-    let stream = TcpStream::connect_timeout(&address, LIMIT)
-        .unwrap_or_else(|error| panic!("connect {address}: {error}"));
-    stream
-        .set_read_timeout(Some(LIMIT))
-        .unwrap_or_else(|error| panic!("read timeout: {error}"));
-    stream
-        .set_write_timeout(Some(LIMIT))
-        .unwrap_or_else(|error| panic!("write timeout: {error}"));
-    stream
+    loopback::connect(port, LIMIT)
+        .unwrap_or_else(|error| panic!("connect 127.0.0.1:{port}: {error}"))
 }
 
 fn viewer(fixture: &Fixture) -> TcpStream {
@@ -399,8 +388,7 @@ fn assert_closed(stream: &mut TcpStream) {
 /// After shutdown starts, a new relay connection may fail at TCP connect or
 /// close without a greeting. Either way it must not stay open as a relay.
 fn assert_relay_accept_stopped(port: u16, id: &str) {
-    let address = SocketAddr::from(([127, 0, 0, 1], port));
-    if let Ok(mut stream) = TcpStream::connect_timeout(&address, Duration::from_secs(1)) {
+    if let Ok(mut stream) = loopback::connect_timeout(port, Duration::from_secs(1)) {
         stream
             .set_read_timeout(Some(Duration::from_secs(2)))
             .unwrap_or_else(|error| panic!("new connection timeout: {error}"));
@@ -530,11 +518,12 @@ impl Backlog {
             .build()
             .unwrap_or_else(|error| panic!("backlog runtime: {error}"));
         let listener = runtime.block_on(async {
-            let socket = tokio::net::TcpSocket::new_v4()
-                .unwrap_or_else(|error| panic!("backlog socket: {error}"));
-            socket
-                .bind(SocketAddr::from(([127, 0, 0, 1], 0)))
-                .unwrap_or_else(|error| panic!("backlog bind: {error}"));
+            let socket = loopback::ephemeral(|| {
+                let socket = tokio::net::TcpSocket::new_v4()?;
+                socket.bind(SocketAddr::from(([127, 0, 0, 1], 0)))?;
+                Ok(socket)
+            })
+            .unwrap_or_else(|error| panic!("backlog bind: {error}"));
             socket
                 .listen(1)
                 .unwrap_or_else(|error| panic!("backlog listen: {error}"))
@@ -546,7 +535,7 @@ impl Backlog {
             .unwrap_or_else(|error| panic!("backlog address: {error}"));
         let mut fillers = Vec::new();
         for _ in 0..64 {
-            match TcpStream::connect_timeout(&address, Duration::from_millis(100)) {
+            match loopback::connect_timeout(address.port(), Duration::from_millis(100)) {
                 Ok(stream) => fillers.push(stream),
                 Err(error)
                     if matches!(error.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock) =>

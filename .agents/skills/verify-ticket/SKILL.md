@@ -11,7 +11,13 @@ description: 접속 ticket 검증·역할 구분·만료 경계와 사용 기록
 
 ## 코드와 전이
 
-[실행 명세](manifest.json) · [입력 변경과 재사용](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사). `just formal --skill verify-ticket`으로 강제 실행한다. [코드 대조 기록](coverage.json)의 `covers`는 이 문서의 전이 설명과 함께 관리한다. 코드와 대조한 뒤에만 `sync_commit`을 갱신한다.
+검증 원본은 `tests/formal/ticket/`에 있다.
+
+- 모델·설정: [`Ticket.tla`](../../../tests/formal/ticket/model/Ticket.tla), [`Ticket.cfg`](../../../tests/formal/ticket/model/Ticket.cfg), [`Policy.cfg`](../../../tests/formal/ticket/model/Policy.cfg)
+- 실행 명세 [`manifest.json`](../../../tests/formal/ticket/manifest.json), 코드 대조 기록 [`coverage.json`](../../../tests/formal/ticket/coverage.json), 제품 코드 변형 [`scratch.json`](../../../tests/formal/ticket/scratch.json)
+- [입력 변경과 재사용](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사)
+
+`just formal --subsystem ticket`으로 강제 실행하고 `just formal-sync --subsystem ticket`으로 동기화 커밋 이후의 코드를 대조한다. 코드 대조 기록의 `covers`는 이 문서의 전이 설명과 함께 관리한다. 코드와 대조한 뒤에만 `sync_commit`을 갱신한다.
 
 | 파일 | 함수 | 대응·원자성 |
 | --- | --- | --- |

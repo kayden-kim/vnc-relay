@@ -75,6 +75,14 @@
       ]
     },
     {
+      "path": "crates/testkit/src/lib.rs",
+      "symbols": [
+        "loopback::connect",
+        "loopback::connect_timeout",
+        "loopback::ephemeral"
+      ]
+    },
+    {
       "path": "crates/testkit/src/dashboard_proxy.rs",
       "symbols": [
         "Proxy::start",

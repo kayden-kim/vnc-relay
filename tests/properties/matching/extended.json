@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "inputs": [],
+  "commands": {
+    "matching/generated": [
+      "python",
+      "scripts/property_suite.py",
+      "matching",
+      "--extended"
+    ]
+  }
+}

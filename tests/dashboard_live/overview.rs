@@ -1,12 +1,14 @@
 use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::net::TcpStream;
+#[cfg(target_os = "linux")]
+use std::net::{SocketAddr, TcpListener};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
 use vnc_relay_testkit::cdp::Browser;
 use vnc_relay_testkit::dashboard_proxy::Fault;
-use vnc_relay_testkit::live::{self, Admin, LIMIT, Server};
+use vnc_relay_testkit::live::{self, Admin, LIMIT, Server, connect};
 use vnc_relay_testkit::ticket::Signer;
 
 const WAITING: &str = ".grid > .card:nth-child(4)";
@@ -45,16 +47,6 @@ fn initial(value: &str) -> [u8; 250] {
     let mut bytes = [0; 250];
     bytes[..value.len()].copy_from_slice(value.as_bytes());
     bytes
-}
-
-fn connect(port: u16) -> TcpStream {
-    let stream = live::must(TcpStream::connect_timeout(
-        &SocketAddr::from(([127, 0, 0, 1], port)),
-        LIMIT,
-    ));
-    live::must(stream.set_read_timeout(Some(LIMIT)));
-    live::must(stream.set_write_timeout(Some(LIMIT)));
-    stream
 }
 
 fn ready(browser: &mut Browser) {
@@ -672,7 +664,7 @@ pub fn overview_connection_counts() {
     #[cfg(target_os = "linux")]
     let target = live::must(backlog.listener.local_addr());
     #[cfg(not(target_os = "linux"))]
-    let target = live::must(live::must(TcpListener::bind("127.0.0.1:0")).local_addr());
+    let target = live::must(vnc_relay_testkit::loopback::bind().local_addr());
     let mut observed_in_browser = false;
     for _ in 0..5 {
         // Each attempt owns the whole raw-query and rendered-DOM observation.

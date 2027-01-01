@@ -11,6 +11,12 @@ description: 설정 자동 재로드와 설정 편집(파일 감시, 알림·deb
 
 ## 실행
 
+검증 원본은 `tests/formal/reload/`에 있다.
+
+- 모델·설정: [`ReloadConfig.tla`](../../../tests/formal/reload/model/ReloadConfig.tla), [`ReloadConfig.cfg`](../../../tests/formal/reload/model/ReloadConfig.cfg), [`Patch.cfg`](../../../tests/formal/reload/model/Patch.cfg), [`Files.cfg`](../../../tests/formal/reload/model/Files.cfg), [`view.mjs`](../../../tests/formal/reload/model/view.mjs)
+- 실행 명세 [`manifest.json`](../../../tests/formal/reload/manifest.json), 코드 대조 기록 [`coverage.json`](../../../tests/formal/reload/coverage.json), 제품 코드 변형 [`scratch.json`](../../../tests/formal/reload/scratch.json)
+- [입력 변경과 재사용](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사)
+
 저장소 루트에서 실행한다.
 
 ```shell
@@ -69,7 +75,7 @@ uv run --script scripts/formal_tlc.py reload
 
 ## 대상 코드와 모델
 
-[실행 명세](manifest.json) · [입력 변경과 재사용](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사). `just formal --skill verify-reload`으로 강제 실행한다. [코드 대조 기록](coverage.json)의 `covers`는 이 문서의 전이 설명과 함께 관리한다. 코드와 대조한 뒤에만 `sync_commit`을 갱신한다.
+`just formal --subsystem reload`로 강제 실행하고 `just formal-sync --subsystem reload`로 동기화 커밋 이후의 코드를 대조한다. 코드 대조 기록의 `covers`는 이 문서의 전이 설명과 함께 관리한다. 코드와 대조한 뒤에만 `sync_commit`을 갱신한다.
 
 `formal_tlc.py`는 `coverage.json`의 경로를 기준으로 코드를 비교한다.
 
@@ -126,7 +132,7 @@ uv run --script scripts/formal_tlc.py reload
 
 ## 실패를 읽는 법
 
-`statechart` 스킬로 실행이 남긴 모델·설정 결과를 빠짐없이 읽는다. 통과 결과와 고장별 반례 모두 해당한다. 사용법은 그 스킬을 따른다.
+`statechart` 스킬로 실행이 남긴 모델·설정 결과를 빠짐없이 읽는다. 통과 결과와 고장별 반례 모두 해당한다. 상태 이름은 `--view tests/formal/reload/model/view.mjs`로 표시한다. 사용법은 그 스킬을 따른다.
 
 그다음 반례의 단계를 대상 표를 따라 코드와 하나씩 맞춘다.
 

@@ -2,10 +2,12 @@
 
 use std::fs;
 use std::io::{Read, Write};
-use std::net::{Shutdown, TcpListener, TcpStream};
+use std::net::{Shutdown, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
+
+use crate::loopback;
 
 const LIMIT: Duration = Duration::from_secs(45);
 static NEXT_DIR: AtomicU64 = AtomicU64::new(0);
@@ -36,12 +38,7 @@ impl Fixture {
             fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))
                 .unwrap_or_else(|e| panic!("protect distribution fixture: {e}"));
         }
-        let holders: Vec<_> = (0..4)
-            .map(|_| {
-                TcpListener::bind("127.0.0.1:0")
-                    .unwrap_or_else(|e| panic!("reserve distribution port: {e}"))
-            })
-            .collect();
+        let holders: Vec<_> = (0..4).map(|_| loopback::bind()).collect();
         let mut ports = [0; 4];
         for (port, holder) in ports.iter_mut().zip(&holders) {
             *port = holder
@@ -99,16 +96,7 @@ impl Drop for Fixture {
 }
 
 fn connect(port: u16) -> TcpStream {
-    let address = ([127, 0, 0, 1], port).into();
-    let stream = TcpStream::connect_timeout(&address, LIMIT)
-        .unwrap_or_else(|e| panic!("distribution connection: {e}"));
-    stream
-        .set_read_timeout(Some(LIMIT))
-        .unwrap_or_else(|e| panic!("distribution read timeout: {e}"));
-    stream
-        .set_write_timeout(Some(LIMIT))
-        .unwrap_or_else(|e| panic!("distribution write timeout: {e}"));
-    stream
+    loopback::connect(port, LIMIT).unwrap_or_else(|e| panic!("distribution connection: {e}"))
 }
 
 struct RelayPair {

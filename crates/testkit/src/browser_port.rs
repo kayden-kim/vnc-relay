@@ -25,8 +25,7 @@ pub const KEEP_LOCAL_PORTS: &str = "--disable-features=TcpPortRandomizationWin";
 pub fn bind() -> TcpListener {
     let mut rejected = Vec::new();
     loop {
-        let listener = TcpListener::bind("127.0.0.1:0")
-            .unwrap_or_else(|error| panic!("bind 127.0.0.1: {error}"));
+        let listener = crate::loopback::bind();
         let port = listener
             .local_addr()
             .unwrap_or_else(|error| panic!("read the bound address: {error}"))

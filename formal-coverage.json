@@ -15791,7 +15791,7 @@
     },
     {
       "id": "FV-384",
-      "basis": "docs/specs/windows-tray.md 초안(미채택) TRAY-002와 .agents/skills/verify-tray 모델",
+      "basis": "docs/specs/windows-tray.md 초안(미채택) TRAY-002와 tests/formal/tray/model/Tray.tla",
       "scenarios": [],
       "source": "crates/tray/src/single_instance.rs:acquire",
       "description": "트레이 아이콘은 사용자에 하나이고 다른 프로세스가 잠금을 보유할 때만 두 번째 실행이 조용히 끝난다",
@@ -15810,7 +15810,7 @@
     },
     {
       "id": "FV-385",
-      "basis": "docs/specs/windows-tray.md 초안(미채택) TRAY-001와 .agents/skills/verify-tray 모델",
+      "basis": "docs/specs/windows-tray.md 초안(미채택) TRAY-001와 tests/formal/tray/model/Tray.tla",
       "scenarios": [],
       "source": "crates/tray/src/ui.rs:run",
       "description": "아이콘 이벤트 처리기를 아이콘보다 먼저 건다",
@@ -15827,7 +15827,7 @@
     },
     {
       "id": "FV-386",
-      "basis": "docs/specs/windows-tray.md 초안(미채택) TRAY-004·TRAY-005·TRAY-011와 .agents/skills/verify-tray 모델",
+      "basis": "docs/specs/windows-tray.md 초안(미채택) TRAY-004·TRAY-005·TRAY-011와 tests/formal/tray/model/Tray.tla",
       "scenarios": [],
       "source": "crates/tray/src/rules.rs:Pending",
       "description": "시작·중지와 로그인 시작 요청은 각각 하나만 처리 중이며 그 요청 뒤에 읽은 상태가 올 때까지 항목을 다시 켜지 않는다",
@@ -15847,7 +15847,7 @@
     },
     {
       "id": "FV-387",
-      "basis": "docs/specs/windows-tray.md 초안(미채택) TRAY-006와 .agents/skills/verify-tray 모델",
+      "basis": "docs/specs/windows-tray.md 초안(미채택) TRAY-006와 tests/formal/tray/model/Tray.tla",
       "scenarios": [],
       "source": "crates/tray/src/ui.rs:Items::show_failure",
       "description": "실패 줄은 마지막 선택의 실패만 보이고 다음 선택 전까지 남는다",
@@ -15867,7 +15867,7 @@
     },
     {
       "id": "FV-388",
-      "basis": "docs/specs/windows-tray.md 초안(미채택) TRAY-011와 .agents/skills/verify-tray 모델",
+      "basis": "docs/specs/windows-tray.md 초안(미채택) TRAY-011와 tests/formal/tray/model/Tray.tla",
       "scenarios": [],
       "source": "crates/tray/src/worker.rs:refresh",
       "description": "로그인할 때 시작의 체크 표시는 읽은 Run 값과 같다",
@@ -15885,7 +15885,7 @@
     },
     {
       "id": "FV-389",
-      "basis": "docs/specs/windows-tray.md 초안(미채택) TRAY-011와 .agents/skills/verify-tray 모델",
+      "basis": "docs/specs/windows-tray.md 초안(미채택) TRAY-011와 tests/formal/tray/model/Tray.tla",
       "scenarios": [],
       "source": "crates/tray/src/registry.rs:set_sign_in",
       "description": "Run 값은 사용자가 고른 켬·끔대로만 쓰고 조회와 시작은 쓰지 않는다",
@@ -15905,7 +15905,7 @@
     },
     {
       "id": "FV-390",
-      "basis": "docs/specs/windows-tray.md 초안(미채택) TRAY-013와 .agents/skills/verify-tray 모델",
+      "basis": "docs/specs/windows-tray.md 초안(미채택) TRAY-013와 tests/formal/tray/model/Tray.tla",
       "scenarios": [],
       "source": "crates/tray/src/ui.rs:run",
       "description": "트레이 끝내기는 서비스 요청과 Run 값 변경을 보내지 않는다",
@@ -15923,7 +15923,7 @@
     },
     {
       "id": "FV-391",
-      "basis": "docs/specs/windows-tray.md 초안(미채택) TRAY-003와 .agents/skills/verify-tray 모델",
+      "basis": "docs/specs/windows-tray.md 초안(미채택) TRAY-003와 tests/formal/tray/model/Tray.tla",
       "scenarios": [],
       "source": "crates/tray/src/worker.rs:probe_readyz",
       "description": "실행 중은 SCM 실행 중, 설정 읽힘, 완전한 /readyz 200 상태 줄을 모두 확인한 경우에만 보인다",
@@ -15943,7 +15943,7 @@
     },
     {
       "id": "FV-392",
-      "basis": "docs/specs/windows-tray.md 초안(미채택) TRAY-003·TRAY-007와 .agents/skills/verify-tray 모델",
+      "basis": "docs/specs/windows-tray.md 초안(미채택) TRAY-003·TRAY-007와 tests/formal/tray/model/Tray.tla",
       "scenarios": [],
       "source": "crates/tray/src/rules.rs:State::enabled",
       "description": "시작·중지·대시보드 열기의 활성 여부는 표시 상태 표를 따른다",
@@ -15960,7 +15960,7 @@
     },
     {
       "id": "FV-393",
-      "basis": "docs/specs/windows-tray.md 초안(미채택) TRAY-009와 .agents/skills/verify-tray 모델",
+      "basis": "docs/specs/windows-tray.md 초안(미채택) TRAY-009와 tests/formal/tray/model/Tray.tla",
       "scenarios": [],
       "source": "crates/tray/src/ui.rs:Items::apply",
       "description": "설정 오류 줄은 설정 오류가 있을 때 정확히 하나이며 실패 줄 위에 둔다",
@@ -15978,7 +15978,7 @@
     },
     {
       "id": "FV-394",
-      "basis": "docs/specs/windows-tray.md 초안(미채택) TRAY-010와 .agents/skills/verify-tray 모델",
+      "basis": "docs/specs/windows-tray.md 초안(미채택) TRAY-010와 tests/formal/tray/model/Tray.tla",
       "scenarios": [],
       "source": "crates/tray/src/rules.rs:config_path",
       "description": "등록 명령의 인용부를 해석하고 설정 경로가 하나로 정해질 때만 그 파일을 읽는다",

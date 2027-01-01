@@ -3,7 +3,7 @@
 
 use std::fs;
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
+use std::net::{Shutdown, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::LazyLock;
@@ -17,6 +17,7 @@ use vnc_relay_application::ports::PasswordHashGateway;
 use vnc_relay_domain::account::{Argon2Params, Password};
 
 use crate::dashboard_proxy::Proxy;
+use crate::loopback;
 
 pub const LIMIT: Duration = Duration::from_secs(20);
 pub const PASSWORD: &str = "dashboard-real-password";
@@ -51,13 +52,7 @@ pub fn wait_for(label: &str, limit: Duration, mut predicate: impl FnMut() -> boo
 }
 
 pub fn connect(port: u16) -> TcpStream {
-    let stream = must(TcpStream::connect_timeout(
-        &SocketAddr::from(([127, 0, 0, 1], port)),
-        LIMIT,
-    ));
-    must(stream.set_read_timeout(Some(LIMIT)));
-    must(stream.set_write_timeout(Some(LIMIT)));
-    stream
+    must(loopback::connect(port, LIMIT))
 }
 
 pub struct Reply {
@@ -299,10 +294,9 @@ enabled = true
                 }
                 panic!("serve exited {exit}: {stderr}");
             }
-            if let Ok(mut stream) = TcpStream::connect_timeout(
-                &SocketAddr::from(([127, 0, 0, 1], server.ports[1])),
-                Duration::from_millis(100),
-            ) {
+            if let Ok(mut stream) =
+                loopback::connect_timeout(server.ports[1], Duration::from_millis(100))
+            {
                 must(stream.set_read_timeout(Some(LIMIT)));
                 must(stream.set_write_timeout(Some(LIMIT)));
                 must(stream.write_all(
@@ -498,7 +492,7 @@ enabled = true
                 target
             }
             "I" => {
-                let listener = must(TcpListener::bind("127.0.0.1:0"));
+                let listener = loopback::bind();
                 must(listener.set_nonblocking(true));
                 must(viewer.write_all(&initial(&must(listener.local_addr()).to_string())));
                 let deadline = Instant::now() + LIMIT;
@@ -586,9 +580,7 @@ impl Pair {
 
 /// Holds five distinct loopback ports until the caller drops the listeners.
 fn reserve_ports() -> (Vec<TcpListener>, [u16; 5]) {
-    let holders: Vec<_> = (0..5)
-        .map(|_| must(TcpListener::bind("127.0.0.1:0")))
-        .collect();
+    let holders: Vec<_> = (0..5).map(|_| loopback::bind()).collect();
     let ports = std::array::from_fn(|i| must(holders[i].local_addr()).port());
     (holders, ports)
 }

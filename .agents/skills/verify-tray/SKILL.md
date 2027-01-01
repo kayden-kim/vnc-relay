@@ -5,7 +5,11 @@ description: "Windows 트레이 앱(crates/tray)의 상태 기계를 TLA+로 검
 
 # 트레이 앱 상태 검증
 
-모델은 [`Tray.tla`](Tray.tla), 설정은 [`Tray.cfg`](Tray.cfg)다. 제품 빌드 없이 설계의 순서를 유한 범위에서 전부 따라간다.
+제품 빌드 없이 설계의 순서를 유한 범위에서 전부 따라간다. 검증 원본은 `tests/formal/tray/`에 있다.
+
+- 모델·설정: [`Tray.tla`](../../../tests/formal/tray/model/Tray.tla), [`Tray.cfg`](../../../tests/formal/tray/model/Tray.cfg)
+- 실행 명세 [`manifest.json`](../../../tests/formal/tray/manifest.json), 코드 대조 기록 [`coverage.json`](../../../tests/formal/tray/coverage.json), 제품 코드 변형 [`scratch.json`](../../../tests/formal/tray/scratch.json)
+- [입력 변경과 재사용](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사)
 
 ## 실행
 
@@ -90,11 +94,11 @@ uv run --script scripts/formal_tlc.py tray
 
 `Tray.tla` 머리의 `\* fault:` 줄마다 `Break` 값 하나가 해당 invariant를 깨야 한다. 실행기가 이를 확인한다.
 
-`--scratch`는 [`scratch.json`](scratch.json)에 따라 `crates/tray/src/rules.rs` 사본에서 `State::enabled`의 중지 허용 상태에 `Starting`을 추가한다. 서비스가 시작 중인데 중지 메뉴가 켜져 `maps_states_and_enable_table`이 실패하고, 복원하면 통과해야 한다. 모델에서도 시작 중 상태를 표시할 때 `stop_while_starting`이 `MenuFollowsState`를 깨야 한다.
+`--scratch`는 `scratch.json`에 따라 `crates/tray/src/rules.rs` 사본에서 `State::enabled`의 중지 허용 상태에 `Starting`을 추가한다. 서비스가 시작 중인데 중지 메뉴가 켜져 `maps_states_and_enable_table`이 실패하고, 복원하면 통과해야 한다. 모델에서도 시작 중 상태를 표시할 때 `stop_while_starting`이 `MenuFollowsState`를 깨야 한다.
 
 ## 동기화
 
-[실행 명세](manifest.json) · [입력 변경과 재사용](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사). `just formal --skill verify-tray`으로 강제 실행한다. [코드 대조 기록](coverage.json)의 `covers`는 이 문서의 전이 설명과 함께 관리한다. 코드와 대조한 뒤에만 `sync_commit`을 갱신한다.
+`just formal --subsystem tray`로 강제 실행하고 `just formal-sync --subsystem tray`로 동기화 커밋 이후의 코드를 대조한다. 코드 대조 기록의 `covers`는 이 문서의 전이 설명과 함께 관리한다. 코드와 대조한 뒤에만 `sync_commit`을 갱신한다.
 
 코드 대응 표의 파일이 이 커밋 뒤에 바뀌면 `git diff <동기화 커밋> -- crates/tray/src`로 확인한다.
 

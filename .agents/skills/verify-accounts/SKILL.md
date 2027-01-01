@@ -7,11 +7,17 @@ description: admin add·passwd·remove의 입력 취소, 파일 잠금과 교체
 
 저장 직전 취소된 명령은 쓰지 않고(NoCanceledWrite), 잠금 안의 최신 계정으로 판단하며(CurrentAccount), 다시 읽어 확인한 임시 파일만 공개한다(CheckedBeforePublish). 깨지면 취소한 계정 변경이나 손상된 파일로 운영자가 로그인하지 못한다.
 
-저장소 루트에서 `uv run --script scripts/formal_tlc.py accounts`를 실행한다. Java 11 이상과 uv가 필요하다. 첫 실행은 SHA-256을 확인한 TLC 1.7.4를 사용한다. 기본 모델과 각 `fault:` 변형의 예상 위반을 검사한다. 0은 통과, 1은 검사 실패, 2는 대상 파일 변경이다. 성공과 실패 모두 `statechart` 스킬로 `.work/tmp/verification/accounts/` 아래 각 결과의 모델과 설정을 읽는다.
+저장소 루트에서 `uv run --script scripts/formal_tlc.py accounts`를 실행한다. Java 11 이상과 uv가 필요하다. 첫 실행은 SHA-256을 확인한 TLC 1.7.4를 사용한다. 기본 모델과 각 `fault:` 변형의 예상 위반을 검사한다. 0은 통과, 1은 검사 실패, 2는 대상 파일 변경이다. 성공과 실패 모두 `statechart` 스킬로 `.work/tmp/verification/accounts/` 아래 각 결과의 모델과 설정을 읽는다. 상태 이름은 `--view tests/formal/accounts/model/view.mjs`로 표시한다.
 
 ## 코드와 전이
 
-[실행 명세](manifest.json) · [입력 변경과 재사용](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사). `just formal --skill verify-accounts`으로 강제 실행한다. [코드 대조 기록](coverage.json)의 `covers`는 이 문서의 전이 설명과 함께 관리한다. 코드와 대조한 뒤에만 `sync_commit`을 갱신한다.
+검증 원본은 `tests/formal/accounts/`에 있다.
+
+- 모델·설정: [`Accounts.tla`](../../../tests/formal/accounts/model/Accounts.tla), [`Accounts.cfg`](../../../tests/formal/accounts/model/Accounts.cfg), [`view.mjs`](../../../tests/formal/accounts/model/view.mjs)
+- 실행 명세 [`manifest.json`](../../../tests/formal/accounts/manifest.json), 코드 대조 기록 [`coverage.json`](../../../tests/formal/accounts/coverage.json), 제품 코드 변형 [`scratch.json`](../../../tests/formal/accounts/scratch.json)
+- [입력 변경과 재사용](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사)
+
+`just formal --subsystem accounts`로 강제 실행하고 `just formal-sync --subsystem accounts`로 동기화 커밋 이후의 코드를 대조한다. 코드 대조 기록의 `covers`는 이 문서의 전이 설명과 함께 관리한다. 코드와 대조한 뒤에만 `sync_commit`을 갱신한다.
 
 | 파일 | 함수 | 대응·원자성 |
 | --- | --- | --- |

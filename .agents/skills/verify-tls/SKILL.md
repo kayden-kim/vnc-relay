@@ -7,11 +7,17 @@ description: TlsIo의 수락·협상·오류 분류·재로드와 캡처 수명 
 
 클라이언트 바이트는 한 레코드까지만 모으고(OneRecord) 협상 종료 뒤 보관하지 않는다(Released). 수락한 연결에는 당시 acceptor를 계속 사용한다(StableAcceptor). 불완전한 정보만으로 지원하지 않는 버전이라고 기록하지 않는다(Classification). 위반하면 메모리를 낭비하거나 기존 연결의 인증서 선택과 진단이 달라진다.
 
-저장소 루트에서 `uv run --script scripts/formal_tlc.py tls`를 실행한다. Java 11 이상과 uv가 필요하다. 첫 실행은 SHA-256을 확인한 TLC 1.7.4를 사용한다. 기본 모델과 각 `fault:` 변형의 예상 위반을 검사한다. 0은 통과, 1은 검사 실패, 2는 대상 파일 변경이다. 성공과 실패 모두 `statechart` 스킬로 `.work/tmp/verification/tls/` 아래 각 결과의 모델과 설정을 읽는다.
+저장소 루트에서 `uv run --script scripts/formal_tlc.py tls`를 실행한다. Java 11 이상과 uv가 필요하다. 첫 실행은 SHA-256을 확인한 TLC 1.7.4를 사용한다. 기본 모델과 각 `fault:` 변형의 예상 위반을 검사한다. 0은 통과, 1은 검사 실패, 2는 대상 파일 변경이다. 성공과 실패 모두 `statechart` 스킬로 `.work/tmp/verification/tls/` 아래 각 결과의 모델과 설정을 읽는다. 상태 이름은 `--view tests/formal/tls/model/view.mjs`로 표시한다.
 
 ## 코드와 전이
 
-[실행 명세](manifest.json) · [입력 변경과 재사용](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사). `just formal --skill verify-tls`으로 강제 실행한다. [코드 대조 기록](coverage.json)의 `covers`는 이 문서의 전이 설명과 함께 관리한다. 코드와 대조한 뒤에만 `sync_commit`을 갱신한다.
+검증 원본은 `tests/formal/tls/`에 있다.
+
+- 모델·설정: [`Tls.tla`](../../../tests/formal/tls/model/Tls.tla), [`Tls.cfg`](../../../tests/formal/tls/model/Tls.cfg), [`view.mjs`](../../../tests/formal/tls/model/view.mjs)
+- 실행 명세 [`manifest.json`](../../../tests/formal/tls/manifest.json), 코드 대조 기록 [`coverage.json`](../../../tests/formal/tls/coverage.json), 제품 코드 변형 [`scratch.json`](../../../tests/formal/tls/scratch.json)
+- [입력 변경과 재사용](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사)
+
+`just formal --subsystem tls`로 강제 실행하고 `just formal-sync --subsystem tls`로 동기화 커밋 이후의 코드를 대조한다. 코드 대조 기록의 `covers`는 이 문서의 전이 설명과 함께 관리한다. 코드와 대조한 뒤에만 `sync_commit`을 갱신한다.
 
 | 파일 | 함수 | 대응·원자성 |
 | --- | --- | --- |

@@ -33,7 +33,7 @@ Windows 11 x64 또는 Ubuntu 24.04 LTS x64에서 고정된 Rust 툴체인으로 
 
 - [ ] 운영체제가 Windows 11 x64 또는 Ubuntu 24.04 LTS x64다.
 - [ ] git이 설치되어 있고 저장소를 내려받았다.
-- [ ] 문서·웹 화면·설계 모델·구현 속성을 검사할 때는 두 OS 모두 `just`와 `uv`가 필요하다. `uv`가 Python 3.11 이상과 검사 패키지를 준비한다. `just design-check`에는 [CSS 기준 커밋](../../design-check.toml)까지의 Git 기록이, `just formal-verify`에는 Java 11 이상과 스킬별 `sync_commit`까지의 기록이 필요하다. `just verify`에는 두 조건이 모두 필요하다.
+- [ ] 문서·웹 화면·설계 모델·구현 속성을 검사할 때는 두 OS 모두 `just`와 `uv`가 필요하다. `uv`가 Python 3.11 이상과 검사 패키지를 준비한다. `just design-check`에는 [CSS 기준 커밋](../../design-check.toml)까지의 Git 기록이, `just formal-verify`에는 Java 11 이상과 설계 묶음별 `sync_commit`까지의 기록이 필요하다. `just verify`에는 두 조건이 모두 필요하다.
 - [ ] 인터넷에 연결되어 있다. rustup과 Cargo가 툴체인과 crate를 내려받는다.
 - [ ] Chromium(Chrome 또는 Edge)이 설치되어 있다. Windows와 Ubuntu 모두 필수이며, 브라우저 테스트에 쓴다. 실행 파일 경로는 환경 변수 `DASHBOARD_BROWSER`로 준다(이 문서의 기본값). Ubuntu에 없으면 Google Chrome 안정판 .deb를 설치한다.
 
@@ -202,7 +202,7 @@ Linux 전용 `tests/relay_dead_peer_linux.rs`는 사용자·네트워크 네임�
 
 저장소 루트에서 Java 11 이상, Git과 uv로 실행한다. 처음 실행할 때 TLC 1.7.4를 내려받아 SHA-256을 확인한다. 상태 전이의 순서가 달라져도 약속한 동작을 지키는지 유한한 범위에서 탐색한다.
 
-**일상적인 변경 검사**는 저장소 루트에서 다음 순서로 실행한다. 신뢰하는 변경에서만 실행한다. 첫 실행은 전부, 이후에는 입력이 달라졌거나 유효한 통과 기록이 없는 스킬만 검사한다.
+**일상적인 변경 검사**는 저장소 루트에서 다음 순서로 실행한다. 신뢰하는 변경에서만 실행한다. 첫 실행은 전부, 이후에는 입력이 달라졌거나 유효한 통과 기록이 없는 설계 묶음만 검사한다.
 
 ```shell
 just formal --plan
@@ -210,11 +210,12 @@ just properties --plan
 just formal-verify
 ```
 
-- `--plan`은 선정 이유만 표시한다. `just formal --fresh`는 모두, `just formal --skill verify-relay-stream`은 지정한 스킬만 강제 실행한다. 일부 실행으로 전체 통과를 판정하지 않는다.
-- 각 스킬의 `manifest.json`은 [공통 v1 양식](../templates/formal-manifest.template.json)을 따른다. `inputs`에는 관련 스펙·실행 코드 등 설계 입력을, `commands`에는 기본 설정의 정상 검사 ID(`영역/설정명/속성`)별 명령을 적는다. [스키마](../templates/formal-manifest.v1.schema.json), 설정의 속성 목록, 규칙의 `check_policy`와 대조한다. `just formal-manifest .agents/skills/verify-relay-stream/manifest.json --check`로 명세 변경 필요 여부를 확인한다.
-- 같은 스킬의 TLC 명령은 한 번만 실행한다. 속성별로 판정하되 같은 묶음이 공유하는 로그의 실행 시간은 한 번만 센다. `just formal-verify`는 스킬 두 개를 병렬로 실행하고, 스킬마다 결함 변형을 최대 세 개씩 검사한다. 기본 설정과 모델 결함 변형을 함께 검사하고, 정상 속성별 결과만 집계한다. `Full.cfg`와 실제 코드 변형은 아래 별도 명령으로 검사한다.
-- `coverage.json`의 `covers`에는 파일별 함수·타입을, `sync_commit`에는 모델과 일치함을 확인한 커밋을 기록한다. `just formal-sync --skill verify-relay-stream`으로 호출자 후보를 함께 검토한다. 제품 코드만 바뀌면 같은 모델을 다시 탐색하지 않지만, 마지막 대조 이후 코드 차이는 재사용해도 완료를 막는다. `SKILL.md`의 전이·잠금 경계와 코드를 대조한 뒤에만 커밋을 갱신한다. 검사기가 제품 파일을 직접 읽으면 명세의 `inputs`에도 넣는다.
-- [선택 기준](AGENTS.md#형식-검증-선택-실행)에 따라 스킬의 모델·설정·명세, 등록한 입력, 공통 스키마와 도구·환경을 비교한다. 어느 스킬에도 등록하지 않은 파일이 바뀌면 `미분류 <경로>`를 표시하고 전체를 실행한다. 내용은 그대로 두고 한 스킬의 `inputs`에 등록하면 그 스킬만 다시 실행한다. 공통 스키마가 바뀌면 전체를 실행한다.
+- `--plan`은 선정 이유만 표시한다. `just formal --fresh`는 모두, `just formal --subsystem relay-stream`은 지정한 서브시스템만 강제 실행한다. 일부 실행으로 전체 통과를 판정하지 않는다.
+- 설계 원본은 `tests/formal/<이름>/`에 둔다. `model/`에는 TLA+ 모델과 설정, 필요한 경우 표시용 `view.mjs`를 둔다. 상위에 `manifest.json`, `coverage.json`, `scratch.json`을 둔다. `.agents/skills/verify-<이름>/SKILL.md`는 판독 안내다. 실행기는 안내 문서가 없어도 모델을 찾는다.
+- 각 [실행 명세](../../tests/formal/relay-stream/manifest.json)는 [공통 v1 양식](../templates/formal-manifest.template.json)을 따른다. `inputs`에는 관련 스펙·실행 코드 등 설계 입력을, `commands`에는 기본 설정의 정상 검사 ID(`영역/설정명/속성`)별 명령을 적는다. [스키마](../templates/formal-manifest.v1.schema.json), 설정의 속성 목록, 규칙의 `check_policy`와 대조한다. `just formal-manifest tests/formal/relay-stream/manifest.json --check`로 명세 변경 필요 여부를 확인한다.
+- 같은 묶음의 TLC 명령은 한 번만 실행한다. 속성별로 판정하되 같은 묶음이 공유하는 로그의 실행 시간은 한 번만 센다. `just formal-verify`는 설계 묶음을 최대 두 개씩 병렬로 실행하고, 묶음마다 결함 변형을 최대 세 개씩 검사한다. 기본 설정과 모델 결함 변형을 함께 검사하고, 정상 속성별 결과만 집계한다. `Full.cfg`와 실제 코드 변형은 아래 별도 명령으로 검사한다.
+- `coverage.json`의 `covers`에는 파일별 함수·타입을, `sync_commit`에는 모델과 일치함을 확인한 커밋을 기록한다. `just formal-sync --subsystem relay-stream`으로 호출자 후보를 함께 검토한다. 제품 코드만 바뀌면 같은 모델을 다시 탐색하지 않지만, 마지막 대조 이후 코드 차이는 재사용해도 완료를 막는다. `SKILL.md`의 전이·잠금 경계와 코드를 대조한 뒤에만 커밋을 갱신한다. 검사기가 제품 파일을 직접 읽으면 명세의 `inputs`에도 넣는다.
+- [선택 기준](AGENTS.md#형식-검증-선택-실행)에 따라 묶음의 모델·설정·명세, 등록한 입력, 공통 스키마와 도구·환경을 비교한다. 어느 묶음에도 등록하지 않은 파일이 바뀌면 `미분류 <경로>`를 표시하고 전체를 실행한다. 내용은 그대로 두고 한 묶음의 `inputs`에 등록하면 그 묶음만 다시 실행한다. 공통 스키마가 바뀌면 전체를 실행한다.
 - `just formal`과 `just formal-coverage`는 같은 `uvx` 환경을 쓴다. 입력 디렉터리의 일부만 읽으면 해당 파일만 등록한다. 하위 프로세스가 쓰는 도구는 `tools`에 직접 적고, `.env`나 실제 DB 대신 [격리된 임시 설정과 데이터](AGENTS.md#검사를-만들-때)를 쓴다.
 - `.work/reports/formal/verify-이름/last.json`과 `1.log`가 근거다. TLC는 임시 폴더에서 복사한 모델과 설정으로 실행하고 파싱한 모듈을 확인한다. 불변식은 TLC가 평가한 명제 이름과 대조한다. 매칭의 동작 속성은 불변식별 평가 횟수가 나오지 않으므로 설정의 속성 목록과 탐색 결과로 판정한다. 읽은 입력이 불명확하면 재사용하지 않는다. 실패·중단·근거 손상 후에는 원인을 해결하고 `just formal`을 다시 실행한다.
 - 종료 코드 1은 검사 실패, 2는 입력 오류 또는 코드 대조 필요다. 동기화 커밋은 자동으로 옮기지 않는다. `--current`는 현재 지문에 맞는 결과만 집계하며 `--check`는 보고서를 덮어쓰지 않고 비교한다. 집계는 실행이나 코드 대조를 대신하지 않는다.
@@ -229,7 +230,7 @@ uv run --script scripts/formal_tlc.py
 
 **실제 코드의 결함 검출 확인**: 위 명령에 `--scratch`를 붙인다. Rust 빌드 환경이 필요하고 대시보드는 Chromium, 트레이는 Windows가 필요하다. 검사기는 현재 작업 파일을 임시 작업 공간에 복사한다. 각 `scratch.json`에 지정한 변경을 하나만 적용해 해당 Cargo 시험을 실행하고, 사본을 원복한 뒤 같은 시험을 다시 실행한다. 지정한 시험이 변형에서 실패하고 원복 뒤 통과해야 한다. 빌드 오류, 시간 초과, 시험 누락은 검출 성공이 아니다. 모델의 고장과 소스 변형은 사람이 대응시킨다. 모델을 소스에서 자동 생성하지 않는다.
 
-종료 코드 0은 해당 범위 통과, 1은 정상 모델의 위반 또는 검사 실패, 2는 검사에 통과했지만 동기화 커밋과 다른 파일이 있다는 뜻이다. 미커밋 변경도 대조 대상이다. `--scratch`는 차이가 있어도 실행한다. `.work/tmp/verification/<영역>/<고장>/`의 `mutant.log`, `restored.log`, `tlc.log`에서 각각 변형 시험, 원복 시험, 모델 반례를 확인한다. 검사 결과와 별도 Cargo 빌드 캐시 `target/verification/`는 검토 후 지워도 된다. `statechart`로 읽을 때 해당 스킬에 `view.mjs`가 있으면 한국어 상태·전이 이름을 사용한다. 이 파일은 정상 설정의 표시용이며 고장 변형에는 쓰지 않는다.
+종료 코드 0은 해당 범위 통과, 1은 정상 모델의 위반 또는 검사 실패, 2는 검사에 통과했지만 동기화 커밋과 다른 파일이 있다는 뜻이다. 미커밋 변경도 대조 대상이다. `--scratch`는 차이가 있어도 실행한다. `.work/tmp/verification/<영역>/<고장>/`의 `mutant.log`, `restored.log`, `tlc.log`에서 각각 변형 시험, 원복 시험, 모델 반례를 확인한다. 검사 결과와 별도 Cargo 빌드 캐시 `target/verification/`는 검토 후 지워도 된다. `statechart`로 읽을 때 해당 `model/`에 `view.mjs`가 있으면 한국어 상태·전이 이름을 사용한다. 이 파일은 정상 설정의 표시용이며 고장 변형에는 쓰지 않는다.
 
 | 이름 | 상태를 보존하는 동작 |
 | --- | --- |
@@ -253,11 +254,11 @@ uv run --script scripts/formal_tlc.py
 
 전체 기본 검사는 Windows에서 실행한다. 서비스와 트레이는 Windows 전용이다. 먼저 `cargo fetch --locked`로 의존성을 받고, Chrome이나 Edge와 [mdBook 0.5.4](publish-help.md#21-mdbook-054-설치)를 설치한다. 브라우저가 기본 설치 경로에 없으면 `DASHBOARD_BROWSER`에 실행 파일의 절대 경로를 지정한다. 운영 중인 서버나 관리자 계정, 평소 쓰는 브라우저 프로필은 필요하지 않다.
 
-[규칙 목록](../../formal-coverage.json)의 `properties.checks`에서 검사 ID를 찾는다. 예를 들어 `FV-220`은 `tls/generated`이므로 `just properties-dev tls`로 재현한다. `just formal-impact --rule FV-220`은 연결된 모델과 구현 검사를 함께 보여 준다. 한 번의 판정이 여러 규칙을 확인할 수 있으므로 분류별 건수는 더하지 않는다.
+[규칙 목록](../../formal-coverage.json)의 `properties.checks`에서 검사 ID를 찾는다. 예를 들어 `FV-220`은 `tls/generated`이므로 `just properties --subsystem tls`로 기본 검사를 실행하거나 `just properties-dev tls`로 시험만 재현한다. `tests/properties/<이름>/manifest.json`은 기본 명령과 입력을, 같은 폴더의 `extended.json`은 추가 입력과 확장 명령을 지정한다. `just formal-impact --rule FV-220`은 연결된 모델과 구현 검사를 함께 보여 준다. 한 번의 판정이 여러 규칙을 확인할 수 있으므로 분류별 건수는 더하지 않는다.
 
 Windows에서 계정 파일의 상속 ACL을 확인해도 Unix의 소유자 전용 권한을 확인한 것은 아니다. Linux에서는 `cargo fetch --locked` 뒤 `python3 -B scripts/property_suite.py credentials --test accounts_contract`로 생성·교체 후 권한이 `0600`인지 검사한다. 이 진단은 Linux CI에서도 실행하지만 Windows 기본 검사 기록을 대신하지 않는다.
 
-- [Rust](../../tests/properties/rust/manifest.json): [실행기](../../scripts/property_rust.py)가 작업 트리의 소스와 시험 자료를 `target/properties/`에 복사한다. 시험 첫 줄의 `// attach: 파일` 또는 `// attach: 파일::tests`가 가리키는 모듈에 자식 시험을 붙인다. 실제 비공개 함수와 상태를 검사하며 제품 소스나 배포 바이너리에 시험용 API를 넣지 않는다. Windows 서비스·트레이의 내부 판단을 검사해도 실제 서비스 등록이나 사용자 바탕 화면에서의 동작까지 보장하지는 않는다.
+- [Rust 속성 시험](../../tests/properties/tls/manifest.json): [실행기](../../scripts/property_rust.py)가 작업 트리의 소스와 시험 자료를 `target/properties/`에 복사한다. 시험 첫 줄의 `// attach: 파일` 또는 `// attach: 파일::tests`가 가리키는 모듈에 자식 시험을 붙인다. 실제 비공개 함수와 상태를 검사하며 제품 소스나 배포 바이너리에 시험용 API를 넣지 않는다. Windows 서비스·트레이의 내부 판단을 검사해도 실제 서비스 등록이나 사용자 바탕 화면에서의 동작까지 보장하지는 않는다.
 - `relay-stream`: [별도 파서 시험](../../tests/properties/relay-stream/handshake_split.rs)은 [초기 교환 계약](../contracts/repeater-handshake-v1.md)의 250바이트 요청에 대해 청크별 소비 길이·완료 여부와 불완전 요청의 거절, 후속 바이트 보존을 실제 `HandshakeParser`에서 확인한다. 이 시험 자체는 소켓 전달을 검사하지 않는다.
 - `navigation`, `overview`, `settings`, `logs`, `trends`, `origins`, `help`: [임시 브라우저](../../scripts/property_browser.py)에서 실제 화면 모듈에 입력·응답 순서를 바꿔 준다. 제어한 응답을 쓰므로 실제 관리 서버와의 상호 운용성은 시스템 시험에서 따로 확인한다.
 - `catalog`: [비교 도구 시험](../../tests/properties/catalog/suite.py)은 임시 Git 개체 저장소, 양쪽 파일을 쓰는 중의 오류, 검사 모드, 중첩 HTML을 검사한다. 진입 파일을 먼저 지워서 실패한 비교 화면으로 다시 들어가지 못하게 하고 양쪽을 다 쓴 뒤에만 새로 게시해야 한다.
@@ -265,9 +266,13 @@ Windows에서 계정 파일의 상속 ACL을 확인해도 Unix의 소유자 전�
 | 명령 | 범위 |
 | --- | --- |
 | `just properties-dev tls` | 지정한 시험 폴더만 실행한다. 이름을 생략하면 `relay-stream`이다. 완료 근거를 쓰지 않는다. |
-| `just properties` | 모든 기본 검사. `--subsystem rust`는 파서 외의 Rust 묶음만, `--subsystem logs`는 로그 화면만 실행한다. `--changed --plan`은 선정 사유만 본다. |
+| `just properties` | 모든 기본 검사. `--subsystem tls`는 TLS 묶음만, `--subsystem logs`는 로그 화면만 실행한다. `--changed --plan`은 선정 사유만 본다. |
 | `just properties-extended` | 기본 입력을 상속하고 확장 명령만 실행한다. 예를 들어 파서는 요청 8개와 추가 다분할 1,000건에서 요청 64개와 추가 다분할 20,000건으로 늘린다. 기본 결과를 대신하지 않는다. |
-| `just properties-check` | Rust 속성 시험 서식과 부착 위치, 독립 파서 시험의 린트를 검사한다. `cargo xtask gate`에서 이 시험들을 반복하지 않는다. |
+| `just properties-check` | Rust 속성 시험의 기본·확장 명세와 서식, 부착 위치, 독립 파서 시험의 린트를 검사한다. `cargo xtask gate`에서 이 시험들을 반복하지 않는다. |
+
+Rust 자식 시험은 `target/properties/suites/<이름>/`에 제품 소스와 해당 폴더의 시험만 복사해 실행한다. 외부 의존성의 빌드 캐시는 공유하지만, 사본에만 적용하는 Cargo 기능으로 묶음마다 로컬 crate를 구분한다. 예를 들어 `auth` 시험 소스만 바꾸면 `just properties --changed --plan`은 `auth`만 선택한다. 공통 제품 소스와 설정이 바뀌면 이를 쓰는 묶음을 모두 선택한다. Rust 시험 파일을 추가·이동·삭제하면 `python scripts/property_rust.py --write-manifests`로 자식 시험의 두 명세를 다시 만들고 `just properties-check`로 확인한다.
+
+완료 검사에서는 Chromium 프로세스 종료를 확인하는 `testkit/generated`와 미리보기 화면을 여는 `trends/generated`를 다른 검사와 겹치지 않게 실행한다. 같은 순서로 기본 검사만 실행하려면 `just properties --jobs 2 --serial testkit/generated --serial trends/generated`를 쓴다.
 
 실패하면 `.work/reports/formal/properties.json`의 `evidence`가 가리키는 로그에서 시험 이름과 실패 입력을 찾는다. 같은 명령으로 재현하고 실패가 유지되는 최소 입력을 회귀 시험으로 남긴다. 빌드 실패·브라우저 시작 실패·미도달은 규칙 위반과 구분한다. 확장 로그는 `properties-extended/`에 있다. 루트 `target/properties/`는 실행 중이 아닐 때 지워도 다시 만든다. 릴리스 버전을 올리면 별도 파서 잠금 파일도 [갱신](release.md)한다.
 
@@ -279,7 +284,7 @@ Windows에서 계정 파일의 상속 ACL을 확인해도 Unix의 소유자 전�
 - `just formal-verify`는 등록된 설계 검사와 전체 기본 구현 검사를 거쳐 `--complete`로 판정한다. `.work/reports/formal/`의 `formal.json`, `properties.json`에 실행 ID, 입력·목록·로그 지문, 탐색 상태 수 또는 시험별 판정 건수를 남긴다. 실패·미실행, 필수 검사 누락, 시나리오 미검토는 완료를 막는다. 검사가 없는 규칙은 별도로 표시한다. 새 보호 기준이나 결함 주입 보고서의 승인을 추정하지 않는다.
 - `just formal-coverage --complete --check`는 완료 보고서를 쓰지 않고 대조한다. `--current`는 입력 관찰이 완전한 결과만 연결한다. 기본 실행 원본을 다시 집계할 때는 `just formal-coverage --complete`를 쓴다. 확장 결과는 기본 검사 집계에 넣지 않는다.
 - 파서 시험은 `native_inputs: rust`를 요구한다. 시험에서 수집한 두 crate의 소스와 빌드 설정을 Cargo의 빌드 메시지·잠금 파일·rustc 의존 파일 목록과 대조한다. 실행 시 읽는 별도 데이터는 없다. 새 의존성·빌드 스크립트·실행 중 읽는 파일을 추가하면 `record_inputs`와 명세를 함께 갱신한다. 관찰 누락은 `not_run`이며 완료 검사에서도 통과할 수 없다. 입력이 같은지 `just properties --changed --plan`으로 확인해도 완료 시 기본 시험은 전부 다시 실행한다.
-- 공통 도구는 `../project-docs`의 `e2b6ffcf345067e354453e7439c595980c5da5e2`를 기준으로 수동 병합한다. 제품용 `scripts/formal.py`·`formal_manifest.py`는 `formal_tlc.py`의 스킬별 묶음 실행과 동기화 대조를 유지한다. `formal.py`와 `formal_contract.py`는 네이티브 입력 관찰을 요구한 검사의 불완전한 원본도 통과에서 제외한다. `docs_check.py`는 도움말 자산과 HTML 앵커도 확인한다. 이 차이 때문에 원본 그대로인 사본에만 적용하는 도구 잠금은 쓰지 않는다. 갱신 시 공통 계약·스키마·어댑터·집계기와 `justfile`의 환경을 함께 대조하고 회귀 시험을 실행한다.
+- 공통 도구는 `../project-docs`의 `265fe9da580cd99fe668bebd02339603e199cfc4`를 기준으로 수동 병합한다. 제품용 `scripts/formal.py`·`formal_manifest.py`는 `formal_tlc.py`의 서브시스템별 묶음 실행과 동기화 대조를 유지한다. `formal.py`와 `formal_contract.py`는 네이티브 입력 관찰을 요구한 검사의 불완전한 원본도 통과에서 제외한다. `docs_check.py`는 도움말 자산과 HTML 앵커도 확인한다. 이 차이 때문에 원본 그대로인 사본에만 적용하는 도구 잠금은 쓰지 않는다. 갱신 시 공통 계약·스키마·어댑터·집계기와 `justfile`의 환경을 함께 대조하고 회귀 시험을 실행한다.
 
 ### 3.3 변경 범위별 검증
 

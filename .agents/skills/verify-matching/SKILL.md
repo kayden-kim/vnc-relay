@@ -11,6 +11,12 @@ description: 중계 등록부(`RelayRuntime`)의 매칭·세션 활성화·차�
 
 ## 실행
 
+검증 원본은 `tests/formal/matching/`에 있다.
+
+- 모델·설정: [`RelayRegistry.tla`](../../../tests/formal/matching/model/RelayRegistry.tla), [`Matching.cfg`](../../../tests/formal/matching/model/Matching.cfg), [`Sessions.cfg`](../../../tests/formal/matching/model/Sessions.cfg), [`Isolation.cfg`](../../../tests/formal/matching/model/Isolation.cfg), [`Addresses.cfg`](../../../tests/formal/matching/model/Addresses.cfg), [`Full.cfg`](../../../tests/formal/matching/model/Full.cfg)
+- 실행 명세 [`manifest.json`](../../../tests/formal/matching/manifest.json), 코드 대조 기록 [`coverage.json`](../../../tests/formal/matching/coverage.json), 제품 코드 변형 [`scratch.json`](../../../tests/formal/matching/scratch.json)
+- [입력 변경과 재사용](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사)
+
 저장소 루트에서 실행한다. Java 11 이상과 `uv`가 필요하다. TLC 1.7.4는 처음 한 번 `.work/downloads/`에 내려받고 SHA-256을 확인한다.
 
 ```shell
@@ -51,7 +57,7 @@ uv run --script scripts/formal_tlc.py matching
 
 ## 대상 코드와 모델
 
-[실행 명세](manifest.json) · [입력 변경과 재사용](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사). `just formal --skill verify-matching`으로 강제 실행한다. [코드 대조 기록](coverage.json)의 `covers`는 이 문서의 전이 설명과 함께 관리한다. 코드와 대조한 뒤에만 `sync_commit`을 갱신한다.
+`just formal --subsystem matching`으로 강제 실행하고 `just formal-sync --subsystem matching`으로 동기화 커밋 이후의 코드를 대조한다. 코드 대조 기록의 `covers`는 이 문서의 전이 설명과 함께 관리한다. 코드와 대조한 뒤에만 `sync_commit`을 갱신한다.
 
 모델은 동기화 커밋의 아래 코드를 설명한다. `formal_tlc.py`는 `coverage.json`의 경로를 기준으로 코드를 비교한다.
 

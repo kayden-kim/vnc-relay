@@ -11,6 +11,12 @@ description: 대시보드 앱(`web/dashboard/app`), 로그인 화면(`web/dashbo
 
 ## 실행
 
+검증 원본은 `tests/formal/dashboard/`에 있다.
+
+- 모델·설정: [`Dashboard.tla`](../../../tests/formal/dashboard/model/Dashboard.tla), [`Dashboard.cfg`](../../../tests/formal/dashboard/model/Dashboard.cfg), [`DenyEdit.cfg`](../../../tests/formal/dashboard/model/DenyEdit.cfg), [`Focus.cfg`](../../../tests/formal/dashboard/model/Focus.cfg), [`view.mjs`](../../../tests/formal/dashboard/model/view.mjs)
+- 실행 명세 [`manifest.json`](../../../tests/formal/dashboard/manifest.json), 코드 대조 기록 [`coverage.json`](../../../tests/formal/dashboard/coverage.json), 제품 코드 변형 [`scratch.json`](../../../tests/formal/dashboard/scratch.json)
+- [입력 변경과 재사용](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사)
+
 저장소 루트에서 실행한다. Java 11 이상과 `uv`가 필요하다.
 
 ```shell
@@ -122,7 +128,7 @@ uv run --script scripts/formal_tlc.py dashboard
 | `web/dashboard/app/components/dialog.js` | `createDialog`, `setBusy` | `Dlg*` | DOM 이벤트 하나 |
 | `web/dashboard/preview/preview.js` | `run`, `finish`, `fail`, `publishResult` | `PreviewFail`, `PreviewFinish` | 렌더 한 번. 판정 뒤 도착한 CSP 위반도 실패로 반영(`preview_stale_pass`) |
 
-[실행 명세](manifest.json) · [입력 변경과 재사용](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사). `just formal --skill verify-dashboard`으로 강제 실행한다. [코드 대조 기록](coverage.json)의 `covers`는 이 문서의 전이 설명과 함께 관리한다. 코드와 대조한 뒤에만 `sync_commit`을 갱신한다.
+`just formal --subsystem dashboard`로 강제 실행하고 `just formal-sync --subsystem dashboard`로 동기화 커밋 이후의 코드를 대조한다. 코드 대조 기록의 `covers`는 이 문서의 전이 설명과 함께 관리한다. 코드와 대조한 뒤에만 `sync_commit`을 갱신한다.
 
 ## 범위와 빠진 것
 
@@ -139,7 +145,7 @@ uv run --script scripts/formal_tlc.py dashboard
 ## 실패를 읽는 법
 
 1. `statechart` 스킬로 가장 짧은 경로를 얻고 `sc`와 동작 이름을 위 표의 함수로 옮긴다.
-   - 한 행은 `Dashboard.tla --config DenyEdit.cfg --view view.mjs`, 연속 차단의 조기 초점 해제는 `Dashboard.tla --config Focus.cfg --view view.mjs`를 쓴다. 고장은 해당 설정 사본에서 `Break`를 표의 값으로 바꾼다. `denyEdit`은 `entries`(지난 행)와 `current`(GET), `reply`와 `notice`, `patches`, `src.deny`와 `pending`을 순서대로 비교한다. `deny`에서는 `ver`와 `src.v`가 다르면 앞선 조회다.
+   - 한 행은 `tests/formal/dashboard/model/Dashboard.tla --config tests/formal/dashboard/model/DenyEdit.cfg --view tests/formal/dashboard/model/view.mjs`를 쓴다. 연속 차단의 조기 초점 해제는 같은 명령에서 `--config`만 `tests/formal/dashboard/model/Focus.cfg`로 바꾼다. 고장은 해당 설정 사본에서 `Break`를 표의 값으로 바꾼다. `denyEdit`은 `entries`(지난 행)와 `current`(GET), `reply`와 `notice`, `patches`, `src.deny`와 `pending`을 순서대로 비교한다. `deny`에서는 `ver`와 `src.v`가 다르면 앞선 조회다.
 2. 각 단계를 코드에서 확인한다. 모든 `await` 뒤의 `epoch`·`ended`·`selection` 검사와 처리기를 막는 `disabled`를 먼저 본다.
 3. 코드에서 그 순서가 불가능하면 모델 오류다. 코드의 근거에 맞게 동작의 조건을 고친다. 속성을 약하게 만들지 않는다.
 4. 가능하면 코드 결함이다. 경로를 코드 용어로 보고하고, 제품 코드는 요청 없이 고치지 않는다.
@@ -148,7 +154,7 @@ uv run --script scripts/formal_tlc.py dashboard
 
 ## 코드가 바뀌었을 때
 
-1. 동기화 커밋 이후의 대상 파일 diff를 읽고, 위 표의 동작이 여전히 코드의 조건과 순서를 말하는지 대조한다. 새 상태, 새 요청, 새 타이머는 동작과 속성, 고장 줄(`\* fault: 이름 속성`)을 함께 추가한다. 자세한 절차는 `maintain-formal-verification-skill`을 따른다.
+1. 동기화 커밋 이후의 대상 파일 diff를 읽고, 위 표의 동작이 여전히 코드의 조건과 순서를 말하는지 대조한다. 새 상태, 새 요청, 새 타이머는 동작과 속성, 고장 줄(`\* fault: 이름 속성`)을 함께 추가한다. 자세한 절차는 `formal-verification` 스킬을 따른다.
 2. 위 명령을 실행하고 결과를 `statechart` 스킬로 읽는다.
 3. 모델이 새 코드를 설명한다고 확인한 뒤에만 동기화 커밋을 옮긴다.
 

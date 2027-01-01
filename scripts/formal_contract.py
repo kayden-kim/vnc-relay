@@ -6,17 +6,79 @@ import math
 import re
 from collections import Counter
 from datetime import datetime
+from pathlib import Path
 
 
 LEVELS = ('direct', 'partial', 'none', 'unclassified')
 STATUSES = ('passed', 'failed', 'not_run')
-RESULT_OPTIONS = {'reason', 'replay', 'test_ids', 'tool_observations'}
+RESULT_OPTIONS = {'reason', 'replay', 'test_ids', 'test_ns', 'tool_observations'}
 SUBSYSTEM = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]*')
+FORMAL = Path('tests/formal')
+PROJECT_SKILLS = Path('.agents/skills')
 REACH_FIELDS = {'depth': 'model', 'max_sequence': 'generated'}
 MINIMUM_FIELDS = {'cases', 'depth_limit', 'sequence_limit', 'concurrency', *REACH_FIELDS}
 CASE_TIMES = {'setup_ns', 'judge_ns'}
+# setup_ns never includes input generation. generation_ns, like build and wait times, is absent if unmeasured.
+WORK_TIMES = CASE_TIMES | {'generation_ns', 'build_ns', 'wait_ns'}
+# Named measurements inside one check. They are not collected tests, and concurrent ones overlap.
+CHILD_KINDS = ('test', 'scenario', 'build', 'wait')
 REQUIRED_STAT = {'generated': 'cases', 'model': 'states', 'proof': 'proofs'}
 HIT_FIELDS = {'generated': ('required_classes', 'class_hits'), 'model': ('required_states', 'state_hits')}
+
+
+def design_target(subsystem, skill):
+    """Group IDs, unlike paths, are shared by receipts, measurements and archived code reviews."""
+    if subsystem is not None:
+        if not SUBSYSTEM.fullmatch(subsystem):
+            raise ValueError(f'잘못된 서브시스템 이름: {subsystem}')
+        return f'verify-{subsystem}'
+    if skill is not None and not skill.startswith('verify-'):
+        raise ValueError(f'잘못된 설계 검증 묶음 ID: {skill}')
+    return skill
+
+
+def design_group(folder):
+    if folder.parent.parts[-2:] == FORMAL.parts:
+        return design_target(folder.name, None)
+    if folder.parent.parts[-2:] == PROJECT_SKILLS.parts and folder.name.startswith('verify-'):
+        return folder.name
+    raise ValueError(f'잘못된 설계 검증 경로: {folder}')
+
+
+def design_folders(root=Path('.'), *, registering=None, guides=None):
+    """Discover owners even when a manifest went missing. Never choose between two owners."""
+    base = root / FORMAL
+    if (base / 'manifest.json').exists() or (base / 'coverage.json').exists():
+        raise ValueError(f'{base}: manifest.json과 coverage.json은 서브시스템 폴더에 두세요')
+    owners = {}
+
+    def register(folder):
+        name = design_group(folder)
+        if name in owners and owners[name] != folder:
+            raise ValueError(f'설계 검증 묶음 중복 {name}: {owners[name]} / {folder}')
+        owners[name] = folder
+
+    if registering is not None:
+        register(registering)
+    for folder in base.glob('*'):
+        if folder.name in ('__pycache__', '.pytest_cache', '.mypy_cache', '.ruff_cache', '.hypothesis'):
+            if not any((folder / name).exists() for name in ('manifest.json', 'coverage.json')):
+                continue
+        if folder.is_dir():
+            register(folder)
+    for folder in (root / PROJECT_SKILLS).glob('verify-*'):
+        if not folder.is_dir() or folder == registering:
+            continue
+        # An optional guide may be removed locally, leaving an empty directory next to the model.
+        if not (folder / 'manifest.json').exists() and (
+                folder.name in owners or (folder / 'SKILL.md').is_file()):
+            if all(p.is_dir() or p.suffix == '.md' or p == folder / 'agents/openai.yaml'
+                   for p in folder.rglob('*')):
+                if guides is not None:
+                    guides.add(folder)
+                continue
+        register(folder)
+    return dict(sorted(owners.items()))
 
 
 def unique_keys(pairs):
@@ -63,19 +125,30 @@ def text(value, where):
     return value
 
 
-def unique_ids(values, where):
+def id_set(values, where):
     if not isinstance(values, list):
         raise ValueError(f'{where}: ID 배열이 필요합니다')
-    for value in values:
-        text(value, where)
-    if len(set(values)) != len(values):
+    ids = {text(value, where) for value in values}
+    if len(ids) != len(values):
         raise ValueError(f'{where}: 중복 ID')
-    return sorted(values)
+    return ids
+
+
+def unique_ids(values, where):
+    return sorted(id_set(values, where))
+
+
+def serial_checks(values, required):
+    """Validate against both axes before starting the first command of a completion run."""
+    requested = id_set(values or [], '--serial')
+    if unknown := requested.difference(*required.values()):
+        raise ValueError(f'--serial: 필수 검사 목록에 없는 검사: {sorted(unknown)}')
+    return requested
 
 
 def inventory(data, implementation=False):
     fields(data, {'revision', 'rules', 'check_policy'},
-           {'scenario_exclusions', 'protection', 'mutations', 'minimums', 'rule_reviews'}, '목록')
+           {'scenario_exclusions', 'protection', 'mutations', 'minimums', 'rule_reviews', 'scenario_reviews'}, '목록')
     text(data['revision'], 'revision')
     rows = {'rules': {}, 'boundaries': {}}
 
@@ -86,7 +159,7 @@ def inventory(data, implementation=False):
         for index, item in enumerate(items):
             where = f'{parent or group}[{index}]'
             required = {'id', 'description', 'coverage'}
-            optional = {'checks', 'note', 'properties', 'scenarios'}
+            optional = {'checks', 'bindings', 'note', 'properties', 'scenarios'}
             if parent is None:
                 required.add('source')
                 optional.update(('boundaries', 'basis'))
@@ -102,7 +175,7 @@ def inventory(data, implementation=False):
             original = item
             if implementation:
                 item = original.get('properties', {'coverage': 'unclassified', 'note': '구현 대응 미분류'})
-                fields(item, {'coverage'}, {'checks', 'note'}, f'{key}.properties')
+                fields(item, {'coverage'}, {'checks', 'bindings', 'note'}, f'{key}.properties')
             level = item['coverage']
             if level not in (*LEVELS, 'not_applicable'):
                 raise ValueError(f'{key}: 알 수 없는 대응 수준')
@@ -124,6 +197,15 @@ def inventory(data, implementation=False):
                     row['scenarios'] = refs
             if checks:
                 row['checks'] = checks
+            if 'bindings' in item:
+                bindings = item['bindings']
+                fields(bindings, set(), set(checks), f'{key}.bindings')
+                row['bindings'] = {}
+                for check, names in bindings.items():
+                    selected = unique_ids(names, f'{key}.bindings.{check}')
+                    if not selected:
+                        raise ValueError(f'{key}.bindings.{check}: 시험 또는 명제 ID가 필요합니다')
+                    row['bindings'][check] = selected
             rows[group][key] = row
             if parent is None:
                 collect(original.get('boundaries', []), key)
@@ -146,6 +228,68 @@ def _tool_observations(values, key):
     raise ValueError(f'{where}: 도구별 버전 또는 관측한 건수 쌍이 필요합니다')
 
 
+def all_passed(items):
+    """A submitted group is evidence only when nonempty and every member passed."""
+    return bool(items) and all(isinstance(item, dict) and item.get('status') == 'passed' for item in items.values())
+
+
+def checks_passed(summary):
+    """A submitted normal run, independently of any protection delta."""
+    tests = summary['test_results']
+    axes = (summary, summary['properties'])
+    return ((tests is None or all_passed(tests))
+            and any(axis['results'] for axis in axes)
+            and all(not axis['missing_results'] and (not axis['results'] or all_passed(axis['results']))
+                    for axis in axes))
+
+
+def normal_passed(summary):
+    return (checks_passed(summary) and not summary['scenario_summary']['unreviewed']
+            and not summary.get('mutations', {}).get('unmet'))
+
+
+def workload_ms(workload):
+    """Keep an unmeasured phase distinct from a measured zero."""
+    return {name[:-2] + 'ms': workload[name] / 1_000_000 if name in workload else None
+            for name in ('setup_ns', 'generation_ns', 'judge_ns', 'build_ns', 'wait_ns')}
+
+
+def child_costs(workload):
+    """Child measurements in milliseconds, or None when the check reported none."""
+    if 'children' not in workload:
+        return None
+    return [{'kind': child['kind'], 'id': child['id'], 'duration_ms': child['duration_ns'] / 1_000_000,
+             **({'count': child['count']} if 'count' in child else {})}
+            for child in workload['children']]
+
+
+def workload_volume(workload):
+    """The work a run did, for comparing runs: no times, and children in any reporting order."""
+    volume = {key: value for key, value in workload.items() if key not in WORK_TIMES}
+    if 'children' in volume:
+        volume['children'] = frozenset((child['kind'], child['id'], child.get('count'))
+                                       for child in volume['children'])
+    return volume
+
+
+def validate_children(values, where):
+    if not isinstance(values, list) or not values:
+        raise ValueError(f'{where}: 비어 있지 않은 하위 측정 배열이 필요합니다')
+    seen = set()
+    for index, child in enumerate(values):
+        place = f'{where}[{index}]'
+        fields(child, {'kind', 'id', 'duration_ns'}, {'count'}, place)
+        if child['kind'] not in CHILD_KINDS:
+            raise ValueError(f'{place}.kind: {CHILD_KINDS} 중 하나여야 합니다')
+        identity = child['kind'], text(child['id'], f'{place}.id')
+        if identity in seen:
+            raise ValueError(f'{place}: 중복된 하위 측정입니다: {identity[0]} {identity[1]}')
+        seen.add(identity)
+        for name in ('duration_ns', 'count'):
+            if name in child and (type(child[name]) is not int or child[name] < 0):
+                raise ValueError(f'{place}.{name}: 음수가 아닌 정수가 필요합니다')
+
+
 def validate_counts(item, key):
     status = item['status']
     if status not in STATUSES:
@@ -165,6 +309,11 @@ def validate_counts(item, key):
         unique_ids(item['test_ids'], f'{key}.test_ids')
         if len(item['test_ids']) != collected:
             raise ValueError(f'{key}: 시험 ID 수와 수집 건수가 다릅니다')
+    if 'test_ns' in item:
+        durations = item['test_ns']
+        if (not isinstance(durations, dict) or not durations or durations.keys() != set(item.get('test_ids', ()))
+                or executed != collected or any(type(n) is not int or not 0 <= n < 2**63 for n in durations.values())):
+            raise ValueError(f'{key}.test_ns: 실행한 모든 시험 ID와 음이 아닌 정수 나노초가 필요합니다')
 
 
 def validate_minimums(minimums):
@@ -188,6 +337,128 @@ def hit_counts(values, where, *, minimum, total=None):
     return values
 
 
+def _validate_reviews(data, section, allowed, axes):
+    reviews = data.get(section, {})
+    fields(reviews, set(), allowed, section)
+    for key, review in reviews.items():
+        where = f'{section}.{key}'
+        fields(review, {'change_hash', *axes}, {'tests'} if section == 'rule_reviews' else set(), where)
+        if not re.fullmatch('[0-9a-f]{64}', text(review['change_hash'], f'{where}.change_hash')):
+            raise ValueError(f'{where}: 소문자 SHA-256 지문이 필요합니다')
+        for axis in review.keys() - {'change_hash'}:
+            notes = review[axis]
+            if not isinstance(notes, dict):
+                raise ValueError(f'{where}.{axis}: ID별 대조 근거가 필요합니다')
+            for name, note in notes.items():
+                text(name, f'{where}.{axis}')
+                text(note, f'{where}.{axis}.{name}')
+
+
+def _bind_rows(groups, contracts, protected, mutation_checks, comparisons):
+    """Resolve singletons once. A command with many assertions cannot choose a rule's witnesses for us."""
+    for scope, tables in groups.items():
+        for rows in tables.values():
+            for key, row in rows.items():
+                rule_protected = key.partition('/')[0] in protected
+                targets = None if rule_protected else mutation_checks.get((scope, key))
+                if not rule_protected:
+                    if not targets and 'bindings' not in row:
+                        continue
+                    allowed = comparisons.get(key, set()) if scope == 'properties' else set()
+                    if row.get('bindings', {}).keys() - (targets or set()) - allowed:
+                        raise ValueError(f'{key}.bindings: 보호 규칙·경계조건, 필수 변형 또는 검출 비용 비교 검사에만 지정하세요')
+                for check in row.get('checks', ()):
+                    optional = not rule_protected and (not targets or check not in targets)
+                    if optional and check not in row.get('bindings', {}):
+                        continue
+                    contract = contracts[check]
+                    if rule_protected:
+                        contract['protected'] = True
+                    policy = contract['policy']
+                    field = 'required_predicates' if policy['kind'] in ('model', 'proof') else 'test_ids'
+                    names = policy.get(field, [])
+                    selected = row.get('bindings', {}).get(check)
+                    if selected:
+                        if unknown := set(selected).difference(names):
+                            raise ValueError(f'{key}.bindings.{check}: {field}에 없는 ID: {sorted(unknown)}')
+                    elif len(names) == 1:
+                        selected = row.setdefault('bindings', {})[check] = names
+                    else:
+                        contract.setdefault('unbound', []).append(key)
+                        continue
+                    if optional:
+                        continue  # A comparison may identify its witness without making it a required check.
+                    contract.setdefault('bindings', {})[key] = selected
+                    if required := policy.get('required_test_classes'):
+                        floors = {test: required[test] for test in selected if test in required}
+                        if floors:
+                            row.setdefault('binding_classes', {})[check] = floors
+
+
+def minimum_rounds(key, spec):
+    minimum = spec.get('min_rounds', 1)
+    if type(minimum) is not int or minimum < 1:
+        raise ValueError(f'{key}.min_rounds: 양의 정수가 필요합니다')
+    return minimum
+
+
+def validate_mutations(definitions, protected, axes, policy):
+    """Check the same rule/check relationships at planning time and for standalone mutation reports."""
+    if not isinstance(definitions, dict):
+        raise ValueError('변이 목록: 변이 ID별 객체가 필요합니다')
+    if missing := protected - definitions.keys():
+        raise ValueError(f'protection.mutations: 등록하지 않은 변형: {sorted(missing)}')
+    for key, spec in definitions.items():
+        text(key, '변이 ID')
+        fields(spec, {'axis', 'target', 'check', 'description', 'expected'}, {'unit_check', 'min_rounds'}, key)
+        for name, value in spec.items():
+            if name != 'min_rounds':
+                text(value, f'{key}.{name}')
+        if 'min_rounds' in spec:
+            if key not in protected:
+                raise ValueError(f'{key}.min_rounds: protection.mutations에 지정한 변형에만 사용할 수 있습니다')
+            minimum_rounds(key, spec)
+        axis, target, check = spec['axis'], spec['target'], spec['check']
+        if axis not in axes:
+            raise ValueError(f'{key}.axis: {tuple(axes)} 중 하나여야 합니다')
+        rows = axes[axis]['boundaries' if '/' in target else 'rules']
+        if target not in rows:
+            raise ValueError(f'{key}: {axis} 목록에 없는 대상: {target}')
+        if check not in rows[target].get('checks', ()):
+            raise ValueError(f'{key}: {axis}의 {target}에 연결한 검사가 아닙니다: {check}')
+        if 'unit_check' in spec:
+            unit = spec['unit_check']
+            if (axis != 'properties' or unit not in rows[target]['checks']
+                    or policy[check]['kind'] != 'generated' or policy[unit]['kind'] != 'test'):
+                raise ValueError(f'{key}: 같은 구현 대상에 연결한 generated 검사와 test 단위 검사가 필요합니다')
+
+
+def mutation_changes(before, after, old_axes, new_axes):
+    """Compare protected definitions and their resolved witnesses, even on otherwise unprotected rows."""
+    old = set(before.get('protection', {}).get('mutations', ()))
+    for key in sorted(old.intersection(after.get('protection', {}).get('mutations', ()))):
+        prior, latest = before['mutations'][key], after['mutations'][key]
+        changed = [field for field in ('axis', 'target', 'check', 'expected', 'description')
+                   if prior[field] != latest[field]]
+        if changed:
+            yield key, f"필수 검출 조건 변경: {', '.join(changed)}"
+        else:
+            scope = 'formal' if prior['axis'] == 'design' else 'properties'
+            target, check = prior['target'], prior['check']
+            table = 'boundaries' if '/' in target else 'rules'
+            old_row = old_axes[scope][table].get(target, {})
+            new_row = new_axes[scope][table].get(target, {})
+            witnesses = old_row.get('bindings', {}).get(check)
+            if witnesses and id_set(witnesses, key) != id_set(new_row.get('bindings', {}).get(check, []), key):
+                yield key, f'필수 검출 시험·명제 변경 ({check})'
+            kind = before.get('check_policy', {}).get(check, {}).get('kind')
+            if kind and kind != after.get('check_policy', {}).get(check, {}).get('kind'):
+                yield key, f'{check}: 필수 검출 검사 종류 변경 ({kind})'
+        high, low = minimum_rounds(key, prior), minimum_rounds(key, latest)
+        if low < high:
+            yield key, f'min_rounds 하한 축소 ({high} → {low})'
+
+
 def catalog(data):
     """Derive required IDs from the reviewed rows, never from discovered commands."""
     groups = {scope: inventory(data, scope == 'properties') for scope in ('formal', 'properties')}
@@ -200,7 +471,7 @@ def catalog(data):
     for check, entry in policy.items():
         where = f'check_policy.{check}'
         fields(entry, {'kind'}, {'test_ids', 'required_classes', 'required_test_classes', 'required_states',
-                                 'required_predicates', 'timeout_seconds', 'native_inputs'}, where)
+                                 'required_predicates', 'timeout_seconds', 'native_inputs', 'review_inputs'}, where)
         if 'timeout_seconds' in entry:
             limit = entry['timeout_seconds']
             if type(limit) is not int or not 1 <= limit <= 86400:
@@ -245,32 +516,36 @@ def catalog(data):
     protected = set(unique_ids(protection['rules'], 'protection.rules'))
     if missing := protected - groups['properties']['rules'].keys():
         raise ValueError(f'protection.rules: 현재 목록에 없는 보호 대상: {sorted(missing)}')
-    reviews = data.get('rule_reviews', {})
-    fields(reviews, set(), protected, 'rule_reviews')
-    for rule, review in reviews.items():
-        where = f'rule_reviews.{rule}'
-        fields(review, {'change_hash', 'design', 'properties'}, set(), where)
-        fingerprint = text(review['change_hash'], f'{where}.change_hash')
-        if len(fingerprint) != 64 or any(c not in '0123456789abcdef' for c in fingerprint):
-            raise ValueError(f'{where}.change_hash: 소문자 SHA-256 지문이 필요합니다')
-        for axis in ('design', 'properties'):
-            notes = review[axis]
-            if not isinstance(notes, dict):
-                raise ValueError(f'{where}.{axis}: 검사 ID별 대조 근거가 필요합니다')
-            for check, note in notes.items():
-                text(check, f'{where}.{axis}')
-                text(note, f'{where}.{axis}.{check}')
+    tags = set(unique_ids(protection['scenarios'], 'protection.scenarios'))
+    _validate_reviews(data, 'rule_reviews', protected, ('design', 'properties'))
+    _validate_reviews(data, 'scenario_reviews', tags, ('tests',))
     contracts = {check: {'policy': entry, 'minimums': minimums.get(check, {})}
                  for check, entry in policy.items()}
-    # Protection follows a rule to every boundary and to checks shared with other rules.
-    if protected:
-        for rows in groups['properties'].values():
-            for key, row in rows.items():
-                if key.partition('/')[0] not in protected:
-                    continue
-                for check in row.get('checks', []):
-                    if policy[check]['kind'] == 'test':
-                        contracts[check]['protected'] = True
+    # Mutation protection needs the target's witnesses, not every check on the parent rule.
+    definitions = data.get('mutations', {})
+    mandatory = id_set(protection.get('mutations', []), 'protection.mutations')
+    validate_mutations(definitions, mandatory, {'design': groups['formal'], 'properties': groups['properties']}, policy)
+    mutation_checks, comparisons = {}, {}
+    for name, spec in definitions.items():
+        scope = 'formal' if spec['axis'] == 'design' else 'properties'
+        target = spec['target']
+        linked = {spec['check']}
+        if 'unit_check' in spec:
+            linked.add(spec['unit_check'])
+            comparisons.setdefault(target, set()).update(linked)
+        if name in mandatory:
+            mutation_checks.setdefault((scope, target), set()).update(linked)
+    _bind_rows(groups, contracts, protected, mutation_checks, comparisons)
+    for check, entry in policy.items():
+        if 'review_inputs' in entry:
+            where = f'check_policy.{check}.review_inputs'
+            paths = id_set(entry['review_inputs'], where)
+            if not paths or not contracts[check].get('protected'):
+                raise ValueError(f'{where}: 보호 규칙에 연결한 검사의 파일을 하나 이상 지정하세요')
+            for path in paths:
+                if (path == 'formal-coverage.json' or '\\' in path or ':' in path
+                        or any(part in ('', '.', '..') for part in path.split('/'))):
+                    raise ValueError(f'{where}: 규칙 목록 이외의 저장소 상대 경로가 필요합니다: {path}')
     return groups, checks, contracts
 
 
@@ -281,6 +556,20 @@ def hit_shortfall(required, measured, where):
             return f'{where}.{key}: 필수 도달 건수 누락'
         if count < minimum:
             return f'{where}.{key}: 필수 도달 건수 미달 ({count} < {minimum})'
+    return ''
+
+
+def policy_problem(contract):
+    """Requirements knowable before execution; use the same verdict in migration and at runtime."""
+    policy = contract.get('policy', {})
+    kind = policy.get('kind')
+    protected = contract.get('protected') or contract.get('unbound')
+    if (kind == 'proof' or (kind == 'model' and protected)) and not policy.get('required_predicates'):
+        return '모든 증명과 보호 모델에는 required_predicates와 명제별 실행 근거가 필요합니다'
+    if protected and kind in ('test', 'generated') and not policy.get('test_ids'):
+        return '보호 규칙의 고정·생성 시험 또는 여러 생성 시험에는 전체 test_ids를 등록해야 합니다'
+    if contract.get('unbound'):
+        return f'bindings: 보호 규칙·경계조건별 시험 또는 명제 선택 누락: {sorted(contract["unbound"])}'
     return ''
 
 
@@ -303,8 +592,10 @@ def pass_problem(item, workload, contract):
         expected, found = set(policy['test_ids']), set(actual)
         if expected != found:
             return f'시험 ID 불일치: 누락 {sorted(expected - found)}, 미등록 {sorted(found - expected)}'
-    elif item['collected'] > 1 and (policy.get('kind') == 'generated' or contract.get('protected')):
-        return '여러 생성 시험 또는 보호된 고정 시험을 함께 실행하면 전체 test_ids를 등록해야 합니다'
+    elif policy.get('kind') == 'generated' and item['collected'] > 1:
+        return '여러 생성 시험에는 전체 test_ids를 등록해야 합니다'
+    if problem := policy_problem(contract):
+        return problem
     counts = workload.get('test_cases')
     if policy.get('kind') == 'generated' and item['collected'] > 1 and not counts:
         return 'test_cases: 필수 생성 시험별 판정 건수 누락'
@@ -329,9 +620,9 @@ def pass_problem(item, workload, contract):
 
 
 def validate_workload(data, key):
-    fields(data, set(), MINIMUM_FIELDS | CASE_TIMES | {
+    fields(data, set(), MINIMUM_FIELDS | WORK_TIMES | {
         'states', 'proofs', 'bounds', 'class_hits', 'state_hits',
-        'rejected', 'test_cases', 'test_class_hits', 'checked_predicates'}, f'{key}.workload')
+        'rejected', 'test_cases', 'test_class_hits', 'checked_predicates', 'children'}, f'{key}.workload')
     if not data:
         raise ValueError(f'{key}: 빈 탐색 통계입니다')
     for name, value in data.items():
@@ -355,6 +646,8 @@ def validate_workload(data, key):
             text(value, f'{key}.bounds')
         elif name == 'test_class_hits':
             continue  # Checked below, against the counts it must agree with.
+        elif name == 'children':
+            validate_children(value, f'{key}.workload.children')
         elif type(value) is not int or value < 0:
             raise ValueError(f'{key}.{name}: 음수가 아닌 정수가 필요합니다')
     if 'test_class_hits' in data:
@@ -369,7 +662,7 @@ def validate_workload(data, key):
             totals.update(classes)
         if totals != Counter(data['class_hits']):
             raise ValueError(f'{key}: test_class_hits의 분류별 합과 class_hits가 다릅니다')
-    if not CASE_TIMES.isdisjoint(data):
+    if not CASE_TIMES.isdisjoint(data) or 'generation_ns' in data:
         if not CASE_TIMES.issubset(data) or 'cases' not in data:
             raise ValueError(f'{key}: 시간 측정에는 cases, setup_ns, judge_ns가 모두 필요합니다')
         if data['cases'] == 0 and data['judge_ns']:
@@ -385,13 +678,26 @@ def validate_workload(data, key):
 def add_generated_workload(total, stats, source):
     """Combine disjoint batches of the same generated check, never their configured budgets."""
     validate_workload(stats, source)
-    fields(stats, {'cases'}, CASE_TIMES | {'class_hits', 'test_cases', 'test_class_hits', 'rejected',
-                                           'max_sequence', 'sequence_limit', 'concurrency'}, source)
-    if total and (stats.keys() != total.keys() or any(stats.get(k) != total.get(k)
-                                                     for k in ('sequence_limit', 'concurrency'))):
+    fields(stats, {'cases'}, WORK_TIMES | {'class_hits', 'test_cases', 'test_class_hits', 'rejected',
+                                           'max_sequence', 'sequence_limit', 'concurrency', 'children'}, source)
+    # Children are named one by one, so a batch without any leaves no sum incomplete.
+    if total and (stats.keys() - {'children'} != total.keys() - {'children'}
+                  or any(stats.get(k) != total.get(k) for k in ('sequence_limit', 'concurrency'))):
         raise ValueError(f'{source}: 작업자별 통계 항목 또는 적용 한도가 다릅니다')
     for key, value in stats.items():
-        if key in ('class_hits', 'test_cases'):
+        if key == 'children':
+            merged = {(child['kind'], child['id']): child for child in total.setdefault(key, [])}
+            for child in value:
+                previous = merged.get((child['kind'], child['id']))
+                if previous is None:
+                    total[key].append(dict(child))
+                    continue
+                if ('count' in previous) != ('count' in child):
+                    raise ValueError(f'{source}: 일부 작업자에만 하위 측정 count가 있습니다: {child["id"]}')
+                previous['duration_ns'] += child['duration_ns']
+                if 'count' in child:
+                    previous['count'] += child['count']
+        elif key in ('class_hits', 'test_cases'):
             if key not in total:
                 total[key] = Counter()
             total[key].update(value)
@@ -399,7 +705,7 @@ def add_generated_workload(total, stats, source):
             merged = total.setdefault(key, {})
             for test, classes in value.items():
                 merged.setdefault(test, Counter()).update(classes)
-        elif key in ('cases', 'rejected') or key in CASE_TIMES:
+        elif key in ('cases', 'rejected') or key in WORK_TIMES:
             total[key] = total.get(key, 0) + value
         elif key == 'max_sequence':
             total[key] = max(total.get(key, 0), value)
@@ -514,9 +820,11 @@ def validate_evidence(result, key, revision, axis, contract):
     text(result['evidence'], f'{key}.evidence')
     run = result['run']
     fields(run, {'id', 'at', 'revision', 'scope', 'origin', 'observed', 'input_hash', 'log_hash'},
-           {'duration_ms', 'workload', 'source_revision', 'batch_id', 'sources_hash'}, f'{key}.run')
-    if 'sources_hash' in run and not re.fullmatch('[0-9a-f]{64}', text(run['sources_hash'], f'{key}.run.sources_hash')):
-        raise ValueError(f'{key}.run.sources_hash: 입력 파일의 SHA-256 지문이 필요합니다')
+           {'duration_ms', 'spawn_ms', 'workload', 'source_revision', 'batch_id', 'sources_hash', 'review_hash'},
+           f'{key}.run')
+    for field in ('sources_hash', 'review_hash'):
+        if field in run and not re.fullmatch('[0-9a-f]{64}', text(run[field], f'{key}.run.{field}')):
+            raise ValueError(f'{key}.run.{field}: 입력 파일의 SHA-256 지문이 필요합니다')
     if 'batch_id' in run:
         if axis != 'properties':
             raise ValueError(f'{key}: batch_id는 구현 검사에만 지정합니다')
@@ -529,11 +837,17 @@ def validate_evidence(result, key, revision, axis, contract):
         duration = run['duration_ms']
         if type(duration) not in (float, int) or duration < 0 or (type(duration) is float and not math.isfinite(duration)):
             raise ValueError(f'{key}: 실행 시간이 올바르지 않습니다')
+    if 'spawn_ms' in run:
+        spawn = run['spawn_ms']
+        if type(spawn) not in (float, int) or not 0 <= spawn <= run.get('duration_ms', -1):
+            raise ValueError(f'{key}: 프로세스 생성 시간(spawn_ms)이 실행 시간 범위를 벗어납니다')
     if 'workload' in run:
         validate_workload(run['workload'], key)
     if result['status'] == 'passed':
         if contract['policy'].get('native_inputs') and not run['observed']:
             raise ValueError(f'{key}: 필수 네이티브 입력 관찰 불완전')
+        if 'review_inputs' in contract['policy'] and 'review_hash' not in run:
+            raise ValueError(f'{key}.run.review_hash: 필수 검토 파일 지문이 필요합니다')
         timeout = contract['policy'].get('timeout_seconds')
         if timeout and ('duration_ms' not in run or run['duration_ms'] > timeout * 1000):
             raise ValueError(f'{key}: 제한 시간 {timeout}초 이내의 실행 근거가 필요합니다')

@@ -19,6 +19,7 @@
 - 작업 방식: 1인
 - 변경 관리: 직접 반영
 - 시안 방식: 대시보드와 도움말 사이트 모두 코드·HTML. [시각 카탈로그](docs/design/catalog/index.html)와 [채택한 HTML 시안](docs/design/README.md)을 사용한다.
+- 설계 검증 원본은 `tests/formal/<서브시스템>/`, 구현 속성 테스트와 실행 명세는 `tests/properties/<서브시스템>/`에 둔다. `.agents/skills/verify-*/SKILL.md`는 모델의 가정과 대조 절차를 설명한다. [검사 선택과 완료 판정](docs/how-to/set-up-and-verify.md#상태-전이-검사)을 따른다.
 - 제품 요구사항은 [docs/requirements/PRD.md](docs/requirements/PRD.md)에서 관리한다.
 - PRD는 `Active`다. [사용자 확정 기준](docs/requirements/PRD.md#확정-기준)과 채택된 요구사항을 적용한다. PRD 헤더의 `미채택 변경`에 적은 ID는 채택 전까지 구현·완료 판단에서 뺀다. 채택 여부와 구현·테스트 완료 여부는 구분한다.
 - 구현은 Rust를 사용하며, 기존 UltraVNC·websockify 소스를 복사·번역·포팅하지 않는다. noVNC 클라이언트는 구현·번들링·배포 범위에서 제외한다.

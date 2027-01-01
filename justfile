@@ -14,8 +14,9 @@ formal_python := 'uvx --python ">=3.11" --with jsonschema==4.25.1 --with markdow
 # 규칙 목록을 채택한 프로젝트는 '--require-inventory'로 고정한다.
 formal_inventory := '--require-inventory'
 # 이전 기준과 이번 결과를 생성할 프로젝트 타깃을 고정한다. 현재 목록에서 추론하지 않는다.
-# 스킬 하나가 결함 변형용 JVM을 최대 3개까지 동시에 실행한다.
-formal_evidence := '--jobs 2'
+# 설계 묶음 하나가 결함 변형용 JVM을 최대 3개까지 동시에 실행한다.
+# 실제 Chromium의 종료 확인과 미리보기 화면 생성은 다른 검사와 겹치지 않게 한다.
+formal_evidence := '--jobs 2 --serial testkit/generated --serial trends/generated'
 
 # 규칙·시나리오·검사·입력 변경의 검토 범위 조회. 실행 근거를 만들지 않는다.
 formal-impact *args:
@@ -27,11 +28,11 @@ formal-manifest *args:
 
 # 마지막 코드 대조 이후 검토 후보 조회. 변경 후보가 있으면 1, 확인 불가면 2.
 formal-sync *args:
-    @uv run --script scripts/formal_sync.py {{ if args =~ '^(--(json|skill verify-[A-Za-z0-9_-]+)( |$))*$' { args } else { error("옵션과 스킬 이름을 확인하세요.") } }}
+    @uv run --script scripts/formal_sync.py {{ if args =~ '^(--(json|subsystem [A-Za-z0-9][A-Za-z0-9_-]*|skill verify-[A-Za-z0-9_-]+)( |$))*$' { args } else { error("대조 옵션과 서브시스템 이름을 확인하세요.") } }}
 
-# 설계: 변경된 모델만 실행 (--plan, --fresh, --skill 이름)
+# 설계: 변경된 모델과 증명 실행 (--plan, --fresh, --subsystem 이름)
 formal *args:
-    @{{formal_python}} scripts/formal.py {{formal_inventory}} {{ if args =~ '^[A-Za-z0-9_./ -]*$' { args } else { error("옵션과 스킬 이름을 확인하세요.") } }} --scope formal
+    @{{formal_python}} scripts/formal.py {{formal_inventory}} {{ if args =~ '^[A-Za-z0-9_./ -]*$' { args } else { error("설계 검증 옵션과 서브시스템 이름을 확인하세요.") } }} --scope formal
 
 # 개발 전용: 제품의 테스트 러너를 직접 호출한다. 완료 근거는 만들지 않는다.
 properties-dev suite="relay-stream":
@@ -48,7 +49,7 @@ properties-extended *args:
 
 # 채택 시나리오·검증 규칙·경계조건 집계. 검증기를 실행하지 않는다.
 formal-coverage *args:
-    @{{formal_python}} scripts/formal_coverage.py {{ if args =~ '^(--(complete|current|strict|check|require-reviewed|(guard|results|expected-runs|mutations|scenario-baseline|scenario-results) [[:alnum:]_./-]+)( |$))*$' { args } else { error("집계 옵션과 보고서 경로를 확인하세요.") } }}
+    @{{formal_python}} scripts/formal_coverage.py {{ if args =~ '^(--(complete|current|strict|check|require-reviewed|(guard|guard-history|results|expected-runs|mutations|scenario-baseline|scenario-results) [[:alnum:]_./-]+)( |$))*$' { args } else { error("집계 옵션과 보고서 경로를 확인하세요.") } }}
 
 # formal_evidence는 명령줄에 펼치지 않고 환경 변수로 넘기며 formal_guard.py만 해석한다.
 # 제품 verify에 연결한다. 정상 검사 → 일반 시험·결함 주입 → 완료 판정

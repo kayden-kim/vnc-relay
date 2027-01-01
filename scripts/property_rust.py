@@ -1,11 +1,12 @@
 """Compile property children alongside private modules without exposing a product test API.
 
-The workspace is an isolated source mirror. Only test declarations are inserted;
-ordinary Cargo tests and the product binaries never include these children.
+Each suite adds test declarations and a Cargo cache marker to its own mirror.
+Ordinary Cargo tests and the product binaries never include these children.
 """
 
 from collections import defaultdict
 from contextlib import contextmanager
+import json
 import os
 from pathlib import Path
 import re
@@ -17,9 +18,11 @@ import tomllib
 ROOT = Path.cwd()
 SUITES = Path('tests/properties')
 CACHE = (ROOT / os.environ.get('CARGO_TARGET_DIR', 'target') / 'properties').resolve()
-STAGE = CACHE / 'workspace'
+STAGES = CACHE / 'suites'
 FILES = ['Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.cargo/config.toml', 'clippy.toml',
-         'src', 'xtask', 'crates', 'examples', 'web/dashboard', 'tests']
+         'src', 'xtask', 'crates', 'examples', 'web/dashboard']
+TESTS = Path('tests')
+DESIGN = TESTS / 'formal'
 SUPPORT = '''
 #[cfg(test)]
 mod fv {
@@ -30,11 +33,10 @@ mod fv {
 
 
 @contextmanager
-def preparing():
-    # Cargo serializes compiles in the common target dir. Protect the earlier
-    # source projection too when two suites start together.
-    STAGE.parent.mkdir(exist_ok=True, parents=True)
-    with STAGE.with_suffix('.lock').open('a+b') as lock:
+def preparing(stage):
+    # A developer run and an evidence run can target the same projection.
+    stage.parent.mkdir(exist_ok=True, parents=True)
+    with stage.with_suffix('.lock').open('a+b') as lock:
         if os.name == 'nt':
             import msvcrt
             # LK_LOCK gives up after ten seconds. Wait for the holder instead of
@@ -65,13 +67,11 @@ def crate(target):
     return folder / 'src/main.rs', (name, '--bin', name)
 
 
-def attachments(only):
+def attachments(sources, stage):
     children = defaultdict(list)
-    targets = defaultdict(set)
+    targets = set()
     roots = set()
-    for source in sorted(SUITES.glob('*/*.rs')):
-        if source.parent.name == 'relay-stream' or (only and source.parent != only):
-            continue
+    for source in sources:
         with source.open(encoding='utf-8') as file:
             line = file.readline().strip()
             observe = re.fullmatch(r'// observe: (\w+)', file.readline().strip())
@@ -84,9 +84,9 @@ def attachments(only):
         root, package = crate(target)
         slug = source.parent.name
         roots.add(root)
-        targets[slug].add(package)
+        targets.add(package)
         name = f'fv_{slug}_{source.stem}'.replace('-', '_')
-        declaration = f'\n#[cfg(test)]\n#[path = r"{(STAGE / source).as_posix()}"]\nmod {name};\n'
+        declaration = f'\n#[cfg(test)]\n#[path = r"{(stage / source).as_posix()}"]\nmod {name};\n'
         if observe:
             # A private, test-only observer at an external OS boundary. Never
             # publish a real tray icon or change the user's desktop in a test.
@@ -95,7 +95,11 @@ def attachments(only):
     return children, targets, roots
 
 
-def project(path, data, children, roots):
+def project(path, data, children, roots, slug):
+    if path in (Path('Cargo.toml'), Path('xtask/Cargo.toml')) or path.match('crates/*/Cargo.toml'):
+        # Cargo can otherwise reuse a path crate with the same name and version
+        # from a different mirror. Partition local artifacts, not registry crates.
+        return data + f'\n[features]\ndefault = ["fv_{slug}"]\nfv_{slug} = []\n'.encode()
     if path not in children and path not in roots:
         return data
     text = data.decode('utf-8')
@@ -116,65 +120,87 @@ def project(path, data, children, roots):
     return text.encode('utf-8')
 
 
-def assemble(meter, only):
-    with preparing():
-        children, targets, roots = attachments(only)
-        names = subprocess.check_output(['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', *FILES])
+def manifests(folders, *, write):
+    common = [*FILES, 'scripts/property_rust.py', 'scripts/property_suite.py',
+              *(path.as_posix() for path in TESTS.iterdir() if path not in (DESIGN, SUITES)
+                and (path.is_dir() or path.suffix == '.rs'))]
+    env = ['CARGO_HOME', 'RUSTUP_HOME', 'RUSTUP_TOOLCHAIN', 'ProgramData', 'ProgramFiles',
+           'ProgramFiles(x86)', 'SystemDrive', 'LOCALAPPDATA', 'APPDATA', 'AWS_LC_SYS_PREBUILT_NASM',
+           'COMPUTERNAME', 'DASHBOARD_BROWSER', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'WINDIR']
+    for folder, sources in folders.items():
+        attachments(sources, STAGES / folder.name)
+        inputs = sorted([*common, *(path.as_posix() for path in sources)])
+        check = f'{folder.name}/generated'
+        argv = ['python', 'scripts/property_suite.py', folder.name]
+        base = dict(schema_version=1, inputs=inputs, commands={check: argv}, env=env, tools=['cargo', 'rustc', 'git'])
+        extended = dict(schema_version=1, inputs=[], commands={check: [*argv, '--extended']})
+        for name, data in [('manifest.json', base), ('extended.json', extended)]:
+            path = folder / name
+            if path.exists() and json.loads(path.read_text(encoding='utf-8')) == data:
+                continue
+            if not write:
+                sys.exit(f'{path}: refresh with python scripts/property_rust.py --write-manifests')
+            path.write_text(json.dumps(data, indent=2) + '\n', encoding='utf-8', newline='\n')
+
+
+def assemble(meter, folder, stage):
+    with preparing(stage):
+        children, targets, roots = attachments(sorted(folder.glob('*.rs')), stage)
+        names = subprocess.check_output(['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard',
+                                         '--', *FILES, TESTS, f':(exclude){DESIGN.as_posix()}'])
         staged = set()
         for raw in names.split(b'\0'):
             if not raw:
                 continue
             path = Path(raw.decode())
-            if path.is_relative_to(SUITES) and (path.suffix != '.rs' or path.parent.name == 'relay-stream'
-                                               or (only and path.parent != only)):
+            if path.is_relative_to(SUITES) and (path.parent != folder or path.suffix != '.rs'):
                 continue
             if path.is_symlink() or not path.is_file():
                 raise ValueError(f'not an ordinary input: {path}')
-            data = project(path, path.read_bytes(), children, roots)
-            dest = STAGE / path
+            data = project(path, path.read_bytes(), children, roots, folder.name)
+            dest = stage / path
             if not dest.is_file() or dest.read_bytes() != data:
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 dest.write_bytes(data)
             staged.add(dest)
             meter.reads.add(path.as_posix())
         # Remove only obsolete inputs previously created by this projection.
-        index = STAGE.with_suffix('.txt')
+        index = stage.with_suffix('.txt')
         if index.exists():
             for name in index.read_text(encoding='utf-8').splitlines():
-                path = (STAGE / name).resolve()
-                if path.is_relative_to(STAGE) and path not in staged:
+                path = (stage / name).resolve()
+                if path.is_relative_to(stage) and path not in staged:
                     path.unlink(missing_ok=True)
-        index.write_text(''.join(f'{p.relative_to(STAGE).as_posix()}\n' for p in sorted(staged)), encoding='utf-8')
+        index.write_text(''.join(f'{p.relative_to(stage).as_posix()}\n' for p in sorted(staged)), encoding='utf-8')
         return targets
 
 
-def assertion_failure(output, slug):
+def assertion_failure(output, stage):
     # assert!(condition, "custom message") prints no libtest assertion
     # prefix. Check its call site; setup panics and compilation failures are
     # not evidence of a broken product rule.
     if re.search(r'(?m)^assertion (?:`.*` failed|failed:)', output):
         return True
     for path, number in re.findall(r"(?m)^thread .* panicked at (.+):(\d+):\d+:$", output):
-        source = STAGE / path
-        if source.parent == STAGE / SUITES / slug:
+        source = stage / path
+        if source.parent == stage / SUITES / stage.name:
             line = source.read_text(encoding='utf-8').splitlines()[int(number) - 1]
             if re.match(r'\s*assert!\(', line):
                 return True
     return False
 
 
-def cargo(target, slug, extended, meter):
+def cargo(target, stage, extended, meter):
     name, *args = target
+    slug = stage.name
     prefix = 'fv_' + slug.replace('-', '_') + '_'
-    # Cargo may reuse a path crate's binary across mirrors with the same
-    # package name and version. Only identical projections can share a target.
-    build = STAGE / 'target'
+    build = stage / 'target'
     # These two slow library targets own disjoint scratch directories and
     # loopback listeners. Console and process-wide OS fixtures stay serial.
     threads = 3 if args == ['--lib'] and slug in ('reload', 'upgrade') else 1
     command = ['cargo', 'test', '--offline', '--locked', '--target-dir', str(build),
                '-p', name, *args, prefix, '--', '--show-output', f'--test-threads={threads}']
-    env = dict(os.environ, CARGO_TERM_COLOR='never')
+    env = dict(os.environ, CARGO_TERM_COLOR='never', CARGO_BUILD_BUILD_DIR=str(CACHE / 'build-cache'))
     if os.name == 'nt':
         env.setdefault('AWS_LC_SYS_PREBUILT_NASM', '1')
     # Several suites may be running while Cargo compiles a newly selected
@@ -185,7 +211,7 @@ def cargo(target, slug, extended, meter):
     if extended:
         env['FV_EXTENDED'] = '1'
     print(subprocess.list2cmdline(command), flush=True)
-    result = subprocess.run(command, cwd=STAGE, env=env, stdout=subprocess.PIPE, encoding='utf-8', errors='replace')
+    result = subprocess.run(command, cwd=stage, env=env, stdout=subprocess.PIPE, encoding='utf-8', errors='replace')
     expected = set()
     current = None
     for line in result.stdout.splitlines():
@@ -202,7 +228,7 @@ def cargo(target, slug, extended, meter):
         else:
             print(line)
     if result.returncode:
-        if assertion_failure(result.stdout, slug):
+        if assertion_failure(result.stdout, stage):
             raise AssertionError(f'{slug}: Rust assertion failed (see input above)')
         raise RuntimeError(f'{name}: cargo exited {result.returncode}')
     if not expected or expected - meter.cases.keys() or not re.search(
@@ -211,11 +237,8 @@ def cargo(target, slug, extended, meter):
 
 
 def run(folder, extended, meter, integration_test):
-    global STAGE
-    only = None if os.environ.get('FORMAL_RESULT') else folder
-    if only:
-        STAGE = CACHE / 'dev' / folder.name
-    targets = assemble(meter, only)[folder.name]
+    stage = STAGES / folder.name
+    targets = assemble(meter, folder, stage)
     if integration_test:
         targets = {t for t in targets if t[1:] == ('--test', integration_test)}
     if not targets:
@@ -223,7 +246,7 @@ def run(folder, extended, meter, integration_test):
     failures = []
     for target in sorted(targets):
         try:
-            cargo(target, folder.name, extended, meter)
+            cargo(target, stage, extended, meter)
         except AssertionError as error:
             failures.append(f'{target}: {error}')
     if failures:
@@ -231,8 +254,13 @@ def run(folder, extended, meter, integration_test):
 
 
 if __name__ == '__main__':
-    if sys.argv[1:] != ['--check']:
-        sys.exit('usage: property_rust.py --check')
-    attachments(None)
-    sources = [p for p in sorted(SUITES.glob('*/*.rs')) if p.parent.name != 'relay-stream']
-    subprocess.run(['rustfmt', '--edition', '2024', '--check', *sources], check=True)
+    if sys.argv[1:] not in (['--check'], ['--write-manifests']):
+        sys.exit('usage: property_rust.py --check | --write-manifests')
+    folders = defaultdict(list)
+    for path in sorted(SUITES.glob('*/*.rs')):
+        if path.parent.name != 'relay-stream':
+            folders[path.parent].append(path)
+    manifests(folders, write=sys.argv[1] == '--write-manifests')
+    if sys.argv[1] == '--check':
+        sources = [path for group in folders.values() for path in group]
+        subprocess.run(['rustfmt', '--edition', '2024', '--check', *sources], check=True)

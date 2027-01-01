@@ -7,7 +7,13 @@ description: "vnc-relay의 서버 수명 주기(serve 시작 단계, readiness, 
 
 모델 `Lifecycle.tla`(설정 `Lifecycle.cfg`)는 가능한 모든 순서를 검사한다. 시험이 거의 닿지 않는 "시작 중에 온 종료 신호", "종료 처리 중에 난 리스너 실패" 같은 순서가 대상이다.
 
-[실행 명세](manifest.json) · [입력 변경과 재사용](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사). `just formal --skill verify-lifecycle`으로 강제 실행한다. [코드 대조 기록](coverage.json)의 `covers`는 이 문서의 전이 설명과 함께 관리한다. 코드와 대조한 뒤에만 `sync_commit`을 갱신한다.
+검증 원본은 `tests/formal/lifecycle/`에 있다.
+
+- 모델·설정: [`Lifecycle.tla`](../../../tests/formal/lifecycle/model/Lifecycle.tla), [`Lifecycle.cfg`](../../../tests/formal/lifecycle/model/Lifecycle.cfg)
+- 실행 명세 [`manifest.json`](../../../tests/formal/lifecycle/manifest.json), 코드 대조 기록 [`coverage.json`](../../../tests/formal/lifecycle/coverage.json), 제품 코드 변형 [`scratch.json`](../../../tests/formal/lifecycle/scratch.json)
+- [입력 변경과 재사용](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사)
+
+`just formal --subsystem lifecycle`로 강제 실행하고 `just formal-sync --subsystem lifecycle`로 동기화 커밋 이후의 코드를 대조한다. 코드 대조 기록의 `covers`는 이 문서의 전이 설명과 함께 관리한다. 코드와 대조한 뒤에만 `sync_commit`을 갱신한다.
 
 `Watch`는 `serve::start`에서 TLS·ticket 파일을 읽기 전에 실행하는 `file_watch::register`다. 등록 이후 `RegisteredWatch::into_watcher`가 초기 비교 기준을 만드는 과정은 `verify-reload`에서 검사한다.
 

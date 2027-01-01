@@ -67,7 +67,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0  # verify-*/coverage.json compares sources at sync_commit
+          fetch-depth: 0  # tests/formal/*/coverage.json compares sources at sync_commit
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:

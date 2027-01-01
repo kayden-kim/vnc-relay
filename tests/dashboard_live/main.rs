@@ -466,6 +466,30 @@ fn dashboard_020_real_deny_list_closes_an_open_session_as_ip_denied() {
 }
 
 #[test]
+fn dashboard_proxy_keeps_accepting_after_an_upstream_connect_error() {
+    use std::io::{Read, Write};
+
+    use vnc_relay_testkit::dashboard_proxy::{Fault, Proxy};
+
+    // Destination port zero cannot serve HTTP. No race for a released port.
+    let proxy = Proxy::start(0);
+    let request = || {
+        let mut stream = live::connect(proxy.port);
+        live::must(stream.write_all(b"GET /login/ HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+        stream
+    };
+    assert_eq!(live::must(request().read(&mut [0])), 0);
+    let failed = &proxy.traffic()[0];
+    assert_eq!(failed.stage, "upstream_connect");
+    assert!(failed.completed.is_some() && failed.error.is_some() && !failed.forwarded);
+
+    proxy.once("GET", "/login/", Fault::Response(200, "ok"));
+    let reply = live::read_reply(request());
+    assert_eq!(reply.status, 200);
+    assert_eq!(reply.body, "ok");
+}
+
+#[test]
 fn dashboard_proxy_preserves_an_idle_browser_preconnection() {
     run(|| {
         use std::io::Write;

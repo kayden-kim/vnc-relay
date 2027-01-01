@@ -1,13 +1,20 @@
 """Run one model command, one unittest module or a --suite of modules, recording results and observed inputs."""
 
+import sys
+
+# The runner points bytecode at an empty folder so a stale cache cannot hide a changed source. The adapter's
+# own standard library imports keep their compiled caches; everything imported afterwards does not.
+_prefix, sys.pycache_prefix = sys.pycache_prefix, None
 from importlib.util import module_from_spec, source_from_cache, spec_from_file_location
 import json
 import os
 from pathlib import Path
 import runpy
-import sys
+from time import perf_counter_ns
 import traceback
 import unittest
+sys.pycache_prefix = _prefix
+del _prefix
 
 
 def model():
@@ -61,7 +68,23 @@ class VerdictResult(unittest.TextTestResult):
         super().addSubTest(test, subtest, err)
 
 
-def judge(name, path, collect_ids):
+class TimedResult(VerdictResult):
+    """Also time each test from setUp through its cleanups; class and module fixtures are outside."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.times = {}
+
+    def startTest(self, test):
+        super().startTest(test)
+        self.started = perf_counter_ns()
+
+    def stopTest(self, test):
+        self.times[test.id()] = perf_counter_ns() - self.started
+        super().stopTest(test)
+
+
+def judge(name, path, collect_ids, timed):
     """Load one unittest module under its own name; return its verdict and, if collected, its test ids."""
     spec = spec_from_file_location(name, path)
     module = module_from_spec(spec)
@@ -70,7 +93,7 @@ def judge(name, path, collect_ids):
     suite = unittest.TestLoader().loadTestsFromModule(module)
     ids = list(test_ids(suite, f'{name}.')) if collect_ids else None
     collected = len(ids) if ids is not None else suite.countTestCases()
-    result = unittest.TextTestRunner(resultclass=VerdictResult).run(suite)
+    result = unittest.TextTestRunner(resultclass=TimedResult if timed else VerdictResult).run(suite)
     # A skipped or broken subtest must not cancel an assertion failure in the same method.
     failed = cases(result.failures)
     skipped = (cases(result.skipped) | cases(result.expectedFailures)) - failed
@@ -87,18 +110,47 @@ def judge(name, path, collect_ids):
         return dict(status='not_run', reason='검사 0건, 건너뛰기 또는 실행 누락', **counts), ids
     if ids is not None:
         counts['test_ids'] = ids
+        if timed:
+            times = {test.removeprefix(f'{name}.'): ns for test, ns in result.times.items()}
+            if times.keys() >= set(ids):
+                counts['test_ns'] = {test: times[test] for test in ids}
     return dict(status='passed', **counts), ids
 
 
-def properties():
-    return judge('_formal_tests', sys.argv[0], os.environ.get('FORMAL_COLLECT_IDS') == '1')[0]
+def properties(timed):
+    collect = os.environ.get('FORMAL_COLLECT_IDS') == '1'
+    result = judge('_formal_tests', sys.argv[0], collect, timed and collect)[0]
+    # A fixed check need not register IDs, so repeated names must not start failing it.
+    if timed and len(set(ids := result.get('test_ids', ()))) != len(ids):
+        del result['test_ids']
+        result.pop('test_ns', None)
+    return result
 
 
-def suite_files(args):
-    """Validate arguments before --, resolving all paths before a test can change the directory."""
+def suite_selection(args):
+    """Modules of the arguments before -- and the declared (modules, tests) counts of a folder selection.
+
+    A folder selects its direct test_*.py files in name order, so both counts are required: a module or a
+    test that disappears must not shrink the check silently.
+    """
     files = args[:args.index('--')] if '--' in args else args
-    if len(files) < 2:
-        raise ValueError('--suite에는 서로 다른 검사 파일이 2개 이상 필요합니다')
+    if files[1:2] == ['--modules'] or (files and Path(files[0]).is_dir()):
+        if (len(files) != 5 or files[1] != '--modules' or files[3] != '--tests'
+                or not all(value.isdecimal() and int(value) for value in (files[2], files[4]))):
+            raise ValueError('--suite의 폴더 선택은 --suite 폴더 --modules 모듈수 --tests 시험수 형식입니다')
+        folder = Path(files[0])
+        if folder.resolve() == Path.cwd().resolve():
+            raise ValueError('--suite의 선택 폴더는 작업 트리의 하위 폴더여야 합니다')
+        counts = int(files[2]), int(files[4])
+        # Case-sensitive on every platform, unlike a glob on Windows.
+        files = [(folder / name).as_posix() for name in sorted(os.listdir(folder))
+                 if name.startswith('test_') and name.endswith('.py') and (folder / name).is_file()]
+        if not files:
+            raise ValueError(f'{folder.as_posix()}: 선택할 test_*.py 검사 파일이 없습니다')
+    else:
+        counts = None
+        if len(files) < 2:
+            raise ValueError('--suite에는 서로 다른 검사 파일이 2개 이상 필요합니다')
     paths = [Path(file).resolve() for file in files]
     if any(path.suffix != '.py' for path in paths):
         raise ValueError('--suite에는 .py 검사 파일을 지정하고 공통 인수 앞에 --를 붙이세요')
@@ -109,7 +161,12 @@ def suite_files(args):
         raise ValueError('--suite의 검사 파일은 한 폴더에 있어야 합니다')
     if not paths[0].is_relative_to(Path.cwd().resolve()):
         raise ValueError('--suite의 검사 파일은 작업 트리 안에 있어야 합니다')
-    return files, paths
+    return files, paths, counts
+
+
+def suite_files(args):
+    """Validate arguments before --, resolving all paths before a test can change the directory."""
+    return suite_selection(args)[:2]
 
 
 def qualified(counts, label, ids, field):
@@ -138,18 +195,14 @@ def measurement(contract, path, label, ids, passed):
     return data
 
 
-def suite_properties(args, contract, root):
+def suite_properties(selection, extra, contract, root, timed):
     """Judge several modules separately in this interpreter and report them as one check."""
-    try:
-        files, paths = suite_files(args)
-    except ValueError as error:
-        print(error, file=sys.stderr)
-        return not_run(str(error))
-    extra, argv = args[len(files) + 1:], sys.argv
+    files, paths, expected = selection
+    argv = sys.argv
     target = os.environ.pop('FORMAL_WORKLOAD', None)
     target = Path(target).resolve() if target else None
     sys.path.insert(0, str(paths[0].parent))
-    results, total, gaps, measured = {}, {}, [], set()
+    results, total, gaps, measured, parts = {}, {}, [], set(), []
     for index, (file, path) in enumerate(zip(files, paths)):
         label = path.relative_to(root).as_posix()
         if target:
@@ -159,7 +212,7 @@ def suite_properties(args, contract, root):
         sys.argv = [file, *extra]
         ids = []
         try:
-            results[label], ids = judge(f'_formal_tests_{index}', path, True)
+            results[label], ids = judge(f'_formal_tests_{index}', path, True, timed)
         except (Exception, SystemExit) as error:
             traceback.print_exc()
             results[label] = not_run(f'검사 실행 오류: {type(error).__name__}')
@@ -169,19 +222,37 @@ def suite_properties(args, contract, root):
             measured.add(label)
             try:
                 data = measurement(contract, part, label, ids, results[label]['status'] == 'passed')
-                contract.add_generated_workload(total, data, label)
+                parts.append((label, contract.validate_workload(data, label)))
             except (OSError, ValueError) as error:
                 gaps.append(f'통계 수집 오류: {error}')
             part.unlink()
     sys.argv = argv
+    # Generation, build and wait times are optional per module: drop a partial sum rather than understate it.
+    partial = {key for key in contract.WORK_TIMES - contract.CASE_TIMES if any(key not in data for _, data in parts)}
+    for label, data in parts:
+        try:
+            for key in partial:
+                data.pop(key, None)
+            # Modules name their children independently, like their tests.
+            for child in data.get('children', ()):
+                child['id'] = f'{label}::{child["id"]}'
+            contract.add_generated_workload(total, data, label)
+        except ValueError as error:
+            gaps.append(f'통계 수집 오류: {error}')
     # Stays unset: a late writer must not replace the merged statistics.
     os.environ.pop('FORMAL_WORKLOAD', None)
     if measured and (absent := results.keys() - measured):
         gaps.append(f'FORMAL_WORKLOAD 통계가 없는 모듈: {", ".join(sorted(absent))}')
+    counts = {key: sum(item[key] for item in results.values()) for key in ('collected', 'executed', 'skipped')}
+    if expected:
+        modules, tests = expected
+        if len(files) != modules:
+            gaps.append(f'--modules {modules}과 선택한 모듈 {len(files)}개가 다릅니다: {", ".join(results)}')
+        if counts['collected'] != tests:
+            gaps.append(f'--tests {tests}와 수집한 시험 {counts["collected"]}개가 다릅니다')
     # Partial statistics could satisfy a minimum on behalf of an unmeasured module.
     if total and not gaps:
         target.write_text(json.dumps(total), encoding='utf-8')
-    counts = {key: sum(item[key] for item in results.values()) for key in ('collected', 'executed', 'skipped')}
     problems = [f'{label}: {item["reason"]}' for label, item in results.items() if 'reason' in item] + gaps
     failed = any(item['status'] == 'failed' for item in results.values())
     if problems:
@@ -189,6 +260,9 @@ def suite_properties(args, contract, root):
     if failed:
         return dict(status='failed', **counts)
     ids = [f'{label}::{name}' for label, item in results.items() for name in item['test_ids']]
+    if all('test_ns' in item for item in results.values()):
+        counts['test_ns'] = {f'{label}::{name}': ns for label, item in results.items()
+                             for name, ns in item['test_ns'].items()}
     return dict(status='passed', test_ids=ids, **counts)
 
 
@@ -198,15 +272,24 @@ def main():
     output = Path(os.environ.pop('FORMAL_RESULT'))
     check = os.environ.pop('FORMAL_CHECK_ID')
     scope = os.environ.pop('FORMAL_SCOPE')
+    timed = os.environ.pop('FORMAL_FIXED_TIMING', None) == '1'
     files = set()
     complete = sys.argv[1:2] != ['--no-reuse']
     sys.argv = sys.argv[1:] if complete else sys.argv[2:]
     if not sys.argv:
-        sys.exit('사용법: formal_python.py [--no-reuse] (검사파일 [인수 ...] | --suite 검사파일 검사파일 ... [-- 공통 인수 ...])')
+        sys.exit('사용법: formal_python.py [--no-reuse] (검사파일 [인수 ...] | --suite 검사파일 검사파일 ... [-- 공통 인수 ...]'
+                 ' | --suite 폴더 --modules N --tests M [-- 공통 인수 ...])')
     suite = sys.argv[0] == '--suite'
+    selection = problem = None
     if suite:
         # The runner fingerprints this adapter dependency separately from each module's input trace.
         import formal_contract as contract
+        # List a selected folder before the hook: the runner, not this trace, checks that every module is an input.
+        try:
+            selection = suite_selection(sys.argv[1:])
+        except (OSError, ValueError) as error:
+            problem = str(error)
+            print(problem, file=sys.stderr)
 
     def observe(event, args):
         nonlocal complete
@@ -232,11 +315,15 @@ def main():
     sys.addaudithook(observe)
     try:
         if not suite:
-            result = model() if scope == 'formal' else properties()
+            result = model() if scope == 'formal' else properties(timed)
         elif scope == 'formal':
             result = not_run('--suite는 구현 속성 검사에만 쓸 수 있습니다')
+        elif problem:
+            result = not_run(problem)
         else:
-            result = suite_properties(sys.argv[1:], contract, root)
+            extra = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
+            timed = timed and os.environ.get('FORMAL_COLLECT_IDS') == '1'
+            result = suite_properties(selection, extra, contract, root, timed)
     except (Exception, SystemExit) as error:
         traceback.print_exc()
         result = not_run(f'검사 실행 오류: {type(error).__name__}')

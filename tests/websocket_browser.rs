@@ -14,7 +14,7 @@
 
 use std::fmt::Write as _;
 use std::io::{ErrorKind, Read, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
@@ -24,8 +24,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use vnc_relay_testkit::browser_port;
 use vnc_relay_testkit::cdp::Browser;
+use vnc_relay_testkit::{browser_port, loopback};
 
 const LIMIT: Duration = Duration::from_secs(20);
 const GREETING: &[u8; 12] = b"RFB 000.000\n";
@@ -76,12 +76,7 @@ fn scratch(name: &str) -> PathBuf {
 }
 
 fn connect(port: u16) -> TcpStream {
-    let stream = must(TcpStream::connect_timeout(
-        &SocketAddr::from(([127, 0, 0, 1], port)),
-        LIMIT,
-    ));
-    must(stream.set_read_timeout(Some(LIMIT)));
-    must(stream.set_write_timeout(Some(LIMIT)));
+    let stream = must(loopback::connect(port, LIMIT));
     must(stream.set_nodelay(true));
     stream
 }
@@ -337,7 +332,7 @@ impl Drop for Site {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
         // Wake the blocking accept loop so it can see the stop flag.
-        let _ = TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], self.port)), LIMIT);
+        let _ = loopback::connect_timeout(self.port, LIMIT);
         if let Some(accept) = self.accept.take() {
             let _ = accept.join();
         }
@@ -473,7 +468,7 @@ fn exercise_browser_relay(
         relay.port(transport)
     );
     let mark = relay.mark();
-    let target = must(TcpListener::bind("127.0.0.1:0"));
+    let target = loopback::bind();
     let (server, request_text) = if let Some(id) = mode2 {
         let mut server = connect(relay.server_port);
         must(server.write_all(&request(&format!("ID:{id}"))));

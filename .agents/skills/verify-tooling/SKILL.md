@@ -15,9 +15,9 @@ description: 개발 도구(`xtask`), `scripts/`, 시험 도구(`crates/testkit`)
 uv run --script scripts/formal_tlc.py tooling
 ```
 
-정상 설정(`Tooling.cfg`)의 모든 상태를 검사하고, `Tooling.tla`의 `\* fault:` 줄마다 그 고장을 넣어 적힌 속성이 깨지는지 확인한다. 결과는 통과든 위반이든 모두 `statechart` 스킬로 읽는다.
+[정상 설정](../../../tests/formal/tooling/model/Tooling.cfg)의 모든 상태를 검사하고, [모델](../../../tests/formal/tooling/model/Tooling.tla)의 `\* fault:` 줄마다 그 고장을 넣어 적힌 속성이 깨지는지 확인한다. 결과는 통과든 위반이든 모두 `statechart` 스킬로 읽는다.
 
-[실행 명세](manifest.json) · [입력 변경과 재사용](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사). `just formal --skill verify-tooling`으로 강제 실행한다. [코드 대조 기록](coverage.json)의 `covers`는 이 문서의 전이 설명과 함께 관리한다. 코드와 대조한 뒤에만 `sync_commit`을 갱신한다.
+[실행 명세](../../../tests/formal/tooling/manifest.json) · [소스 변형](../../../tests/formal/tooling/scratch.json) · [입력 변경과 재사용](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사). `just formal --subsystem tooling`으로 강제 실행하고 `just formal-sync --subsystem tooling`으로 대조 대상을 확인한다. [코드 대조 기록](../../../tests/formal/tooling/coverage.json)의 `covers`는 이 문서의 전이 설명과 함께 관리한다. 코드와 대조한 뒤에만 `sync_commit`을 갱신한다.
 
 ## 지켜야 할 속성
 
@@ -65,6 +65,7 @@ uv run --script scripts/formal_tlc.py tooling
 | `crates/testkit/src/cdp.rs` | `Browser::start`, `StartingBrowser::take`, `Drop for StartingBrowser`, `Drop for Browser` | `BrNext` | 소유권 이동은 `take` 한 번이다 |
 | `crates/testkit/src/live.rs` | `Server::start_transformed`, `restart_on_fresh_ports`, `Drop for Server` | `SrvNext`, `SrvRetry` | 자식 상태 확인 한 번 |
 | `crates/testkit/src/dashboard_proxy.rs` | `Proxy::start`, `exchange`, `forward`, `pause`, `Proxy::shutdown` | `PxNext` | 규칙 선택·제거는 `rules` 잠금 하나. 연결마다 thread 하나 |
+| `crates/testkit/src/lib.rs` | `loopback::connect`, `loopback::connect_timeout`, `loopback::ephemeral` | `PxNext` | 요청을 보내기 전 Windows 자동 포트 할당 오류 10055에 한해 새 소켓으로 한 번 더 연결한다. 최종 연결 실패는 해당 요청만 끝낸다. 모델은 오류 번호와 시간 대신 재시도 가능 여부를 구분한다. |
 | `crates/testkit/src/dashboard_proxy.rs` | `final_head`, `response_bytes`, `request_bytes` | `FrNext` | 중간 응답(101 제외) 한 번, 최종 헤더, 본문 두 조각까지, 끝 청크 또는 EOF. 전송 코딩과 길이 0이 함께 오면 전송 코딩을 따른다. |
 | `crates/testkit/src/log_reopen.rs` | `plain` | `AnsiStep` | 문자 하나. CSI·OSC 외에 문자 집합 지정의 중간 바이트 1~2개와 끝 바이트를 구분한다. |
 | `crates/testkit/src/log_reopen.rs` | `block_path` | `BlkNext` | `rename`, `create_dir` 하나. relay의 watcher가 그 사이에 파일을 다시 만든다 |

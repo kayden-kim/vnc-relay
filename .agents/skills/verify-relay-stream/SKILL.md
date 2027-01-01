@@ -5,7 +5,13 @@ description: "VNC Relay의 초기 repeater 교환, Mode I target 연결, 101 뒤
 
 # relay stream 상태 머신 검증
 
-[실행 명세](manifest.json) · [입력 변경과 재사용](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사). `just formal --skill verify-relay-stream`으로 강제 실행한다. [코드 대조 기록](coverage.json)의 `covers`는 이 문서의 전이 설명과 함께 관리한다. 코드와 대조한 뒤에만 `sync_commit`을 갱신한다.
+검증 원본은 `tests/formal/relay-stream/`에 있다.
+
+- 모델·설정: [`RelayStream.tla`](../../../tests/formal/relay-stream/model/RelayStream.tla), [`RelayStream.cfg`](../../../tests/formal/relay-stream/model/RelayStream.cfg), [`Ticket.cfg`](../../../tests/formal/relay-stream/model/Ticket.cfg), [`Arrival.cfg`](../../../tests/formal/relay-stream/model/Arrival.cfg)
+- 실행 명세 [`manifest.json`](../../../tests/formal/relay-stream/manifest.json), 코드 대조 기록 [`coverage.json`](../../../tests/formal/relay-stream/coverage.json), 제품 코드 변형 [`scratch.json`](../../../tests/formal/relay-stream/scratch.json)
+- [입력 변경과 재사용](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사)
+
+`just formal --subsystem relay-stream`으로 강제 실행하고 `just formal-sync --subsystem relay-stream`으로 동기화 커밋 이후의 코드를 대조한다. 코드 대조 기록의 `covers`는 이 문서의 전이 설명과 함께 관리한다. 코드와 대조한 뒤에만 `sync_commit`을 갱신한다.
 
 ```
 uv run --script scripts/formal_tlc.py relay-stream
@@ -78,7 +84,7 @@ uv run --script scripts/formal_tlc.py relay-stream
 
 ## 실패 판별
 
-`statechart`에 `RelayStream.tla`와 해당 `--config`를 넘긴다. `scen`과 `tk.pc`로 단계를 나누고 `waiter`·`ends`·`now`·`arrived`·`code`를 보존한다. 잠금 안의 두 표본을 별도 전이로 나누지 않는다. 상태가 많아 그림이 생략되면 `.work/tmp/verification/relay-stream/<설정 또는 fault>/tlc.log`에서 최단 경로를 읽는다.
+`statechart`에 `tests/formal/relay-stream/model/RelayStream.tla`와 같은 폴더의 해당 설정을 `--config`로 넘긴다. `scen`과 `tk.pc`로 단계를 나누고 `waiter`·`ends`·`now`·`arrived`·`code`를 보존한다. 잠금 안의 두 표본을 별도 전이로 나누지 않는다. 상태가 많아 그림이 생략되면 `.work/tmp/verification/relay-stream/<설정 또는 fault>/tlc.log`에서 최단 경로를 읽는다.
 
 - `arrival_w_only` (`Arrival.cfg`): 뷰어 대기(`sx=1`, W=2) → `sx` 없는 서버 도착 → `removal_reason`이 0을 읽어 유지 → `WaitingTable::arrive`가 2를 읽어 `Expired` 반환. 이때 더 이른 `sx`를 무시하면 4013 대신 4001을 선택한다. 사본에서 이 변형을 넣으면 `arrival_crossing_both_deadlines_preserves_earlier_ticket_expiry`가 실패해야 한다. 원복 후에는 기존 뷰어의 `SessionExpired`와 새 서버의 대기 등록을 확인한다.
 - `normalize_rid`: `ID:123`과 `rid=0123`을 같다고 보고 등록 단계 진입 → `ExactTicketRoute` 위반. `remove_on_mismatch`는 4012로 거절하면서 상대까지 제거한다.
@@ -100,4 +106,4 @@ uv run --script scripts/formal_tlc.py relay-stream
 
 ## 동기화
 
-위 표의 파일이 바뀌면 바뀐 심볼을 읽고 action, 원자 단계, 범위를 고친 뒤 명령을 다시 실행한다. 새 close 원인, `Step`·`Wake` 종류, lifecycle 단계, 초기 교환 결과가 생기면 모델에도 넣는다. 모델이 새 커밋의 코드를 설명한다고 확인한 뒤에만 동기화 커밋을 옮긴다. 정리는 `maintain-formal-verification-skill`을 따른다.
+위 표의 파일이 바뀌면 바뀐 심볼을 읽고 action, 원자 단계, 범위를 고친 뒤 명령을 다시 실행한다. 새 close 원인, `Step`·`Wake` 종류, lifecycle 단계, 초기 교환 결과가 생기면 모델에도 넣는다. 모델이 새 커밋의 코드를 설명한다고 확인한 뒤에만 동기화 커밋을 옮긴다. 정리는 `formal-verification` 스킬을 따른다.

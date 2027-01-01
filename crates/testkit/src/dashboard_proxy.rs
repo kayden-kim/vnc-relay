@@ -384,7 +384,7 @@ fn forward(
         _ => {}
     }
     state.traffic.lock().unwrap_or_else(PoisonError::into_inner)[index].stage = "upstream_connect";
-    let mut stream = live::connect(upstream);
+    let mut stream = crate::loopback::connect(upstream, LIMIT)?;
     {
         let mut traffic = state.traffic.lock().unwrap_or_else(PoisonError::into_inner);
         traffic[index].upstream_connected_at = Some(Instant::now());

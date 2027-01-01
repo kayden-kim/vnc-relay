@@ -2,12 +2,11 @@
 # requires-python = ">=3.11"
 # dependencies = ["jsonschema==4.25.1"]
 # ///
-"""Select verification skills by their inputs, not by the model's sync commit."""
+"""Select verification groups by their inputs, not by the model's sync commit."""
 
 import argparse
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from functools import partial
 from itertools import chain, groupby
 import hashlib
 import json
@@ -25,12 +24,12 @@ from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError, ValidationError
 
 sys.dont_write_bytecode = True
-from formal_contract import (RESULT_OPTIONS, SUBSYSTEM, catalog, fields, pass_problem, read, read_inventory,
-                             runner_batch, text, validate_counts, validate_workload)
+from formal_contract import (RESULT_OPTIONS, SUBSYSTEM, catalog, design_folders, design_target, fields,
+                             pass_problem, policy_problem, read, read_inventory, runner_batch, serial_checks, text, validate_counts,
+                             validate_workload, workload_ms)
 from formal_workspace import Workspace, ci_identity, file_hash
 
 
-SKILLS = Path('.agents/skills')
 TLC_RUNNER = Path('scripts/formal_tlc.py')
 PROPERTIES = Path('tests/properties')
 MANIFEST_SCHEMA = Path('docs/templates/formal-manifest.v1.schema.json')
@@ -55,12 +54,10 @@ def case_cost(workload):
     """Use measured totals only. A generator discard is not a product rejection."""
     cases, rejected = workload.get('cases'), workload.get('rejected')
     attempts = cases + rejected if rejected is not None else None
-    return {
-        'cases': cases, 'rejected': rejected,
-        'rejection_percent': round(100 * rejected / attempts, 4) if attempts else None,
-        'setup_ms': workload['setup_ns'] / 1_000_000 if 'setup_ns' in workload else None,
-        'judge_ms': workload['judge_ns'] / 1_000_000 if 'judge_ns' in workload else None,
-    }
+    phases = workload_ms(workload)
+    return {'cases': cases, 'rejected': rejected,
+            'rejection_percent': round(100 * rejected / attempts, 4) if attempts else None,
+            'generation_ms': phases['generation_ms'], 'setup_ms': phases['setup_ms'], 'judge_ms': phases['judge_ms']}
 
 
 def strings(values, where):
@@ -94,7 +91,7 @@ def manifest(folder, validator, filename='manifest.json'):
 
 
 class SharedInputs:
-    """One immutable unclassified path map per content version, not per skill."""
+    """One immutable unclassified path map per content version, not per group."""
 
     def __init__(self, files, names, expected=None):
         self.files = files
@@ -262,6 +259,30 @@ def inputs(folder, data, files):
     return selected
 
 
+def folder_suite_modules(argv, files):
+    """Work-tree modules behind `formal_python.py [--no-reuse] --suite FOLDER --modules N …`.
+
+    The adapter selects them when it runs. All must be inputs, so adding one cannot keep an earlier pass.
+    """
+    if argv[1:2] != ['scripts/formal_python.py']:
+        return set()
+    args = argv[3:] if argv[2:3] == ['--no-reuse'] else argv[2:]
+    if args[:1] != ['--suite'] or args[2:3] != ['--modules']:
+        return set()
+    folder = Path(args[1])
+    prefix = folder.as_posix() + '/'
+    found = set()
+    if not folder.is_absolute() and '..' not in folder.parts:
+        for name in files.under(prefix):
+            child = name[len(prefix):]
+            if '/' not in child and child.startswith('test_') and child.endswith('.py'):
+                found.add(name)
+    # A linked or differently spelled folder would hide later additions from this check.
+    if not found:
+        raise ValueError(f'--suite 폴더는 test_*.py가 있는 저장소 상대 경로여야 합니다: {args[1]}')
+    return found
+
+
 def property_folders():
     folders = {path.parent for name in ('manifest.json', 'extended.json') for path in PROPERTIES.glob(f'*/{name}')}
     if any((PROPERTIES / name).exists() for name in ('manifest.json', 'extended.json')):
@@ -407,24 +428,25 @@ def tlc_fingerprint(commands, env, runtimes, files):
 def snapshot(scope='formal', target=None, *, require_inventory=False, workspace=None, recheck=None):
     validator = manifest_validator()
     identity, required, contracts = execution_policy(require_inventory=require_inventory)
+    if required and scope != 'all':
+        _require_policies(contracts, required['formal' if scope == 'formal' else 'properties'])
     declared = {'formal': set(), 'properties': set()}
     files = workspace if workspace is not None else Workspace()
     plans, errors, owners, tools, runtimes = {}, {}, {}, {}, {}
-    models = [f for f in sorted(SKILLS.glob('verify-*')) if f.is_dir()]
-    groups = property_folders()
-    relay = TLC_RUNNER.is_file()
+    guides = set()
+    models = design_folders(guides=guides)
     drift = {}
-    if relay:
-        import formal_tlc
-        java = None
+    java = None
     extended = scope == 'properties-extended'
+    groups = ((property_group(folder, extended=extended), folder) for folder in property_folders())
     native = scope.startswith('properties')
     unknown = files.names - IGNORED
+    for guide in guides:
+        unknown.difference_update(files.under(guide.as_posix()))
     unregistered = set(files.under(PROPERTIES.as_posix()))
     commands = {}
-    for folder in [*models, *groups]:
+    for name, folder in chain(models.items(), groups):
         implementation = folder.is_relative_to(PROPERTIES)
-        name = property_group(folder, extended=extended) if implementation else folder.name
         try:
             data = manifest(folder, validator)
             declared['properties' if implementation else 'formal'].update(data['commands'])
@@ -450,7 +472,8 @@ def snapshot(scope='formal', target=None, *, require_inventory=False, workspace=
                     continue
             else:
                 unknown.difference_update({(folder / f).as_posix() for f in ('SKILL.md', 'coverage.json')})
-                if relay:
+                if tlc_batch(data['commands']) or any((folder / 'model').glob('*.tla')):
+                    import formal_tlc
                     # Sync targets are not model inputs: editing Rust does not change TLC's state graph.
                     compare = not native and (not target or name == target)
                     expected = formal_tlc.baseline(folder.resolve(), compare=compare)
@@ -458,7 +481,7 @@ def snapshot(scope='formal', target=None, *, require_inventory=False, workspace=
                     command = ['python', TLC_RUNNER.as_posix(), name.removeprefix('verify-')]
                     if any(argv != command for argv in data['commands'].values()):
                         raise ValueError(f'{name}: 담당 TLC 실행 명령이 다릅니다')
-                    configs = [path for path in folder.glob('*.cfg') if path.stem != 'Full']
+                    configs = formal_tlc.configurations(folder)
                     require_ids(formal_tlc.configured(configs), data['commands'].keys(), name)
                     if compare:
                         if changed := formal_tlc.changes(expected):
@@ -470,10 +493,14 @@ def snapshot(scope='formal', target=None, *, require_inventory=False, workspace=
             env = environment(data)
             for check, argv in data['commands'].items():
                 policy = contracts.get(check, {}).get('policy', {})
+                if 'review_inputs' in policy and (missing := set(policy['review_inputs']) - selected):
+                    raise ValueError(f'{check}.review_inputs: 검사에 등록하지 않은 입력: {sorted(missing)}')
+                if missing := folder_suite_modules(argv, files) - selected:
+                    raise ValueError(f'{check}: --suite 폴더의 검사 파일을 inputs에 등록하세요: {sorted(missing)}')
                 if native_command(argv, policy) and (argv[1] not in selected or argv[4] not in data.get('tools', [])):
                     raise ValueError(f'{check}: native_inputs를 쓰려면 {argv[1]}을 inputs에, {argv[4]}을 tools에 등록하세요')
             versions = {}
-            if relay and not implementation:
+            if not implementation and tlc_batch(data['commands']):
                 if java is None:
                     java = formal_tlc.java_binary()
                     runtimes[java] = digest(tlc_runtime(java))
@@ -533,6 +560,12 @@ def input_hashes(keys):
     return sources, {check: digest((common, check, contract)) for check, contract in keys['contracts'].items()}
 
 
+def _review_hash(keys, check):
+    # Use the same file snapshot as execution, never a second read after the command.
+    paths = keys['contracts'][check].get('policy', {}).get('review_inputs')
+    return digest({path: keys['files'][path] for path in paths}) if paths else None
+
+
 def reason(plan, record, shared):
     commands, _, keys = plan
     if not record:
@@ -559,6 +592,7 @@ def reason(plan, record, shared):
         return '검사 결과 누락'
     sources, fingerprints = input_hashes(old)
     if any(item['run']['input_hash'] != fingerprints.get(check) or item['run'].get('sources_hash') != sources
+           or item['run'].get('review_hash') != _review_hash(old, check)
            for check, item in record['results'].items()):
         return '실행 입력 지문 불일치'
     return ''
@@ -589,6 +623,8 @@ def current_results(revision, inventory_hash, *, explicit=False, complete=False)
     plans, errors, shared, identity = snapshot('all')
     if identity != (revision, inventory_hash):
         raise ValueError('현재 규칙 목록과 집계 목록의 버전 또는 지문이 다릅니다')
+    if complete and shared.drift:
+        raise ValueError(f'코드 대조 필요: {", ".join(shared.drift)}')
     if errors:
         raise ValueError(f'검증 범위 확인 불가: {errors}')
     result = {'revision': revision, 'results': {}, 'properties': {}}
@@ -702,7 +738,10 @@ def invoke_command(argv, env, scope, check, tmp, stream, policy):
                  FORMAL_CHECK_ID=check, FORMAL_SCOPE=scope,
                  FORMAL_READS=str(tmp / 'reads.json'), FORMAL_RESULT=str(tmp / 'result.json'),
                  FORMAL_WORKLOAD=str(tmp / 'workload.json'))
-    if 'test_ids' in policy:
+    child.pop('FORMAL_FIXED_TIMING', None)
+    if policy.get('kind') == 'test':
+        child['FORMAL_FIXED_TIMING'] = '1'
+    if 'test_ids' in policy or policy.get('kind') == 'test':
         child['FORMAL_COLLECT_IDS'] = '1'
     if 'required_predicates' in policy:
         child['FORMAL_COLLECT_PREDICATES'] = '1'
@@ -722,8 +761,11 @@ def invoke_command(argv, env, scope, check, tmp, stream, policy):
         child['PYTHONUNBUFFERED'] = '1'
     started = perf_counter_ns()
     # On Windows CreateProcess can otherwise prefer the parent's interpreter over PATH's venv.
-    with subprocess.Popen(argv, executable=_binary(argv[0]), env=child, stdout=stream, stderr=subprocess.STDOUT,
+    binary = _binary(argv[0])
+    launching = perf_counter_ns()
+    with subprocess.Popen(argv, executable=binary, env=child, stdout=stream, stderr=subprocess.STDOUT,
                           start_new_session=bool(timeout) and os.name != 'nt') as proc:
+        spawned = perf_counter_ns()
         try:
             remaining = None if timeout is None else max(0, timeout - (perf_counter_ns() - started) / 1e9)
             code = proc.wait(timeout=remaining)
@@ -733,7 +775,7 @@ def invoke_command(argv, env, scope, check, tmp, stream, policy):
     elapsed = milliseconds(perf_counter_ns() - started)
     if timeout and elapsed > timeout * 1000 and code == 0:
         code = None
-    return code, elapsed
+    return code, elapsed, milliseconds(spawned - launching)
 
 
 def _timeout_result(tmp, log, limit):
@@ -762,7 +804,8 @@ def run_check(task, *, pending, fingerprints, scope, run_id, revision):
             tmp = Path(directory).resolve()
             with log.open('wb') as stream:
                 contract = keys['contracts'][check]
-                code, elapsed = invoke_command(commands[check], env, scope, check, tmp, stream, contract.get('policy', {}))
+                code, elapsed, spawn = invoke_command(commands[check], env, scope, check, tmp, stream,
+                                                      contract.get('policy', {}))
             invalid = False
             item = details = None
             try:
@@ -784,7 +827,10 @@ def run_check(task, *, pending, fingerprints, scope, run_id, revision):
             item['evidence'] = log.as_posix()
             sources, hashes = fingerprints[name]
             item['run'] = dict(id=run_id, at=at, revision=revision, scope=scope, origin='executed', observed=complete,
-                               input_hash=hashes[check], sources_hash=sources, log_hash=file_hash(log), duration_ms=elapsed)
+                               input_hash=hashes[check], sources_hash=sources, log_hash=file_hash(log),
+                               duration_ms=elapsed, spawn_ms=spawn)
+            if review := _review_hash(keys, check):
+                item['run']['review_hash'] = review
             if scope == 'properties':
                 # This runner already allocates one execution ID per batch. External workers may have their own IDs.
                 item['run']['batch_id'] = run_id
@@ -802,12 +848,17 @@ def run_check(task, *, pending, fingerprints, scope, run_id, revision):
             discarded += f" ({cost['rejection_percent']:g}%)"
         timing = ('준비·판정 시간 미측정' if cost['setup_ms'] is None else
                   f"준비 {cost['setup_ms']:g} ms · 판정 {cost['judge_ms']:g} ms")
-        print(f"{check}: 판정 {cost['cases']}건 · 생성기 거절 {discarded} · {timing}", flush=True)
+        generation = '미측정' if cost['generation_ms'] is None else f"{cost['generation_ms']:g} ms"
+        print(f"{check}: 판정 {cost['cases']}건 · 생성기 거절 {discarded} · 입력 생성 {generation} · {timing}", flush=True)
     if 'reason' in item:
         print(f"{check}: {item['reason']}", flush=True)
     if not complete:
         print(f'{check}: 입력 관찰 불완전 · 재사용 및 자동 집계 제외', flush=True)
     return item, invalid
+
+
+def tlc_batch(commands):
+    return any(argv[1:2] == [TLC_RUNNER.as_posix()] for argv in commands.values())
 
 
 def tlc_results(tmp, commands, contracts, code):
@@ -844,16 +895,18 @@ def run_tlc(task, *, pending, fingerprints, scope, run_id, revision):
         with tempfile.TemporaryDirectory(dir=folder) as directory:
             tmp = Path(directory).resolve()
             with log.open('wb') as stream:
-                code, elapsed = invoke_command(commands[first], env, scope, first, tmp, stream, policy)
+                code, elapsed, spawn = invoke_command(commands[first], env, scope, first, tmp, stream, policy)
             if code is None:
                 raise ValueError('TLC 묶음 제한 시간 초과')
             complete = observed(tmp / 'reads.json', keys['files'])
             sources, hashes = fingerprints[name]
             shared = dict(id=run_id, at=at, revision=revision, scope=scope, origin='executed', observed=complete,
-                          sources_hash=sources, log_hash=file_hash(log), duration_ms=elapsed)
+                          sources_hash=sources, log_hash=file_hash(log), duration_ms=elapsed, spawn_ms=spawn)
             results = {}
             for check, item, details in tlc_results(tmp, commands, keys['contracts'], code):
                 run = dict(shared, input_hash=hashes[check])
+                if review := _review_hash(keys, check):
+                    run['review_hash'] = review
                 if details:
                     run['workload'] = details
                 results[check] = dict(item, evidence=log.as_posix(), run=run)
@@ -867,10 +920,11 @@ def run_tlc(task, *, pending, fingerprints, scope, run_id, revision):
     return results, False
 
 
-def execute(pending, scope, revision, workers, serial, errors, retained):
-    records, fingerprints = {}, {}
+def execute(pending, scope, revision, workers, serial, errors, retained, executing):
+    records, fingerprints, timeline = {}, {}, {}
     tasks = []
-    batch = scope == 'formal' and TLC_RUNNER.is_file()
+    batches = {name for name, (commands, _, _) in pending.items()
+               if scope == 'formal' and tlc_batch(commands)}
     for name, (commands, _, keys) in pending.items():
         folder = OUTPUT / name
         folder.mkdir(parents=True, exist_ok=True)
@@ -878,22 +932,29 @@ def execute(pending, scope, revision, workers, serial, errors, retained):
         records[name] = {'inputs': keys, 'results': {key: retained[key] for key in commands if key in retained}}
         fingerprints[name] = input_hashes(keys)
         # Log numbers are positions in the full manifest, even after partial selection.
-        if batch:
+        if name in batches:
             tasks.append((name, 1, next(iter(commands))))
         else:
             tasks.extend((name, index, check) for index, check in enumerate(commands, 1) if check not in retained)
 
-    run = partial(run_tlc if batch else run_check, pending=pending, fingerprints=fingerprints, scope=scope, run_id=uuid4().hex,
-                  revision=revision)
+    run_id = uuid4().hex
+
+    def run(task):
+        start = perf_counter_ns()
+        runner = run_tlc if task[0] in batches else run_check
+        item, invalid = runner(task, pending=pending, fingerprints=fingerprints, scope=scope,
+                               run_id=run_id, revision=revision)
+        return item, invalid, start, perf_counter_ns()
 
     def collect(group, results):
-        for (name, _, check), (item, invalid) in zip(group, results, strict=True):
+        for (name, _, check), (item, invalid, start, end) in zip(group, results, strict=True):
             if invalid:
                 errors[name] = '결과 수집 오류'
-            if batch:
-                records[name]['results'].update(item)
-            elif item is not None:
-                records[name]['results'][check] = item
+            if item is not None:
+                rows = item if name in batches else {check: item}
+                span = {'start_ms': milliseconds(start - executing), 'end_ms': milliseconds(end - executing)}
+                timeline.update(dict.fromkeys(rows, span))
+                records[name]['results'].update(rows)
 
     # A serial check is a barrier. Only the coordinator mutates records, in manifest order.
     if workers == 1:
@@ -901,11 +962,11 @@ def execute(pending, scope, revision, workers, serial, errors, retained):
     else:
         with ThreadPoolExecutor(max_workers=workers) as pool:
             def barrier(task):
-                return not serial.isdisjoint(pending[task[0]][0]) if batch else task[2] in serial
+                return not serial.isdisjoint(pending[task[0]][0]) if task[0] in batches else task[2] in serial
             for exclusive, segment in groupby(tasks, key=barrier):
                 group = list(segment)
                 collect(group, map(run, group) if exclusive else pool.map(run, group))
-    return records
+    return records, timeline
 
 
 def _save_counterexamples(records, inventory_hash, errors):
@@ -937,8 +998,16 @@ def execution_policy(*, require_inventory=False):
             raise ValueError(f'필수 검증 규칙 목록 누락: {INVENTORY}') from None
         return (None, None), {}, {}
     groups, required, contracts = catalog(data)
+    # A sole named witness is mandatory even without protection. Its automatic row binding
+    # changes the guard's report, not the command, evidence requirements or reuse key.
+    for contract in contracts.values():
+        if 'bindings' in contract:
+            policy = contract['policy']
+            if len(policy.get('required_predicates', policy.get('test_ids', ()))) == 1:
+                del contract['bindings']
+                contract.pop('protected', None)
     # A boundary inherits the parent rule's meaning. Sibling checks and the other axis do not.
-    semantics = {key: {k: v for k, v in row.items() if k not in ('checks', 'coverage', 'note')}
+    semantics = {key: {k: v for k, v in row.items() if k not in ('checks', 'bindings', 'coverage', 'note')}
                  for rows in groups['formal'].values() for key, row in rows.items()}
     for tables in groups.values():
         for rows in tables.values():
@@ -958,7 +1027,10 @@ def dispatch(args, *, workspace=None):
     receipt = OUTPUT / f'{args.scope}.json'
     if not args.plan:
         receipt.unlink(missing_ok=True)
-    target = f'{args.scope}/{args.subsystem}' if args.subsystem else args.skill
+    if args.scope == 'formal':
+        target = design_target(args.subsystem, args.skill)
+    else:
+        target = f'{args.scope}/{args.subsystem}' if args.subsystem else None
     start = perf_counter_ns()
     previous_ns = workspace.elapsed_ns if workspace is not None else 0
     previous_files = workspace.hashed if workspace is not None else 0
@@ -981,6 +1053,7 @@ def dispatch(args, *, workspace=None):
     for name, message in errors.items():
         print(f'실행 불가 {name}: {message}', file=sys.stderr)
     pending, reasons, retained = {}, {}, {}
+    excluded_inputs = {}
     excluded = 0
     for name, plan in plans.items():
         if target or args.fresh:
@@ -1003,7 +1076,7 @@ def dispatch(args, *, workspace=None):
                 changed = [key for key, contract in plan[2]['contracts'].items() if old['contracts'][key] != contract]
                 if changed:
                     why = '검사 규칙 또는 조건 변경: ' + ', '.join(changed)
-                    if args.scope == 'formal' and not TLC_RUNNER.is_file() and old['미분류 경로'] == shared.ref:
+                    if args.scope == 'formal' and not tlc_batch(plan[0]) and old['미분류 경로'] == shared.ref:
                         for key, item in record['results'].items():
                             if old['contracts'][key] == plan[2]['contracts'][key]:
                                 retained[key] = item
@@ -1014,6 +1087,7 @@ def dispatch(args, *, workspace=None):
             reasons[name] = why
         elif args.changed:
             excluded += len(plan[0])
+            excluded_inputs.update((check, item['run']['input_hash']) for check, item in record['results'].items())
             print(f'제외 {name}: 입력 일치 · 이번 실행 결과에 포함하지 않음', flush=True)
         else:
             print(f'재사용 {name}: 입력 일치', flush=True)
@@ -1029,7 +1103,8 @@ def dispatch(args, *, workspace=None):
     hashed = files.hashed - previous_files
     scheduled = sum(len(plan[0]) for plan in pending.values()) - len(retained)
     reused = len(batch[axis]) + len(retained)
-    workers = min(args.jobs, scheduled)
+    workers = min(args.jobs, scheduled - sum(len(commands) - 1 for commands, _, _ in pending.values()
+                                             if args.scope == 'formal' and tlc_batch(commands)))
     print(f'입력 {collect_ms} ms ({hashed}/{len(files.names)}개 지문 계산), 선정 {plan_ms} ms · '
           f'검사 예정 {scheduled}, 재사용 {reused}, 제외 {excluded}, 동시 실행 상한 {workers}', flush=True)
     # A snapshot shared with the previous scope was listed there.
@@ -1050,7 +1125,7 @@ def dispatch(args, *, workspace=None):
         batch['selection'] = {'mode': mode, 'groups': sorted(pending)}
     executing = perf_counter_ns()
     if pending:
-        records = execute(pending, args.scope, revision, workers, serial, errors, retained)
+        records, timeline = execute(pending, args.scope, revision, workers, serial, errors, retained, executing)
     finished = perf_counter_ns()
     checked = finished
     if pending:
@@ -1103,10 +1178,14 @@ def dispatch(args, *, workspace=None):
         'executed': scheduled, 'reused': reused, 'excluded': excluded, 'reuse_percent': rate,
         'target': target, 'selection_percent': round(100 * scheduled / total, 2) if total else None,
         'elapsed_ms': milliseconds(perf_counter_ns() - start),
-        'jobs': workers, 'serial': sorted(serial),
+        'jobs': workers, 'serial': sorted(serial), 'timeline': timeline if pending else {},
         'reasons': reasons, 'unclassified_changes': sorted(shared.changed),
         'input_cost': {'collect': collected, 'recheck': rechecked, 'unclassified': unclassified},
     }
+    if args.scope == 'properties' and not target:
+        # Bind even a no-change measurement to the full input plan. Excluded checks are not pass evidence.
+        excluded_inputs.update((check, item['run']['input_hash']) for check, item in batch[axis].items())
+        batch['metrics']['plan_hash'] = digest(excluded_inputs)
     receipt.write_text(json.dumps(batch, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     label = '해당 없음' if rate is None else f'{rate}%'
     print(f'검사 실행 {execute_ms} ms, 입력 재대조 {recheck_ms} ms · 설계 재사용률 {label}', flush=True)
@@ -1122,20 +1201,30 @@ def dispatch(args, *, workspace=None):
     return status, refreshed.files if pending else files
 
 
-def run_required(args):
-    """Run only adopted axes, always including the full basic implementation suite."""
+def _require_policies(contracts, checks=None):
+    for check in sorted(contracts if checks is None else checks):
+        if problem := policy_problem(contracts[check]):
+            raise ValueError(f'{check}: {problem}')
+
+
+def run_required(args, *, preflight=None):
+    """Check both axes before starting either one, then run all basic implementation tests."""
     data, inventory_hash = read_inventory(INVENTORY)
-    _, required, _ = catalog(data)
+    groups, required, contracts = catalog(data)
     if not any(required.values()):
         raise ValueError('규칙 목록에 연결한 필수 검사가 없습니다')
+    serial = serial_checks(args.serial, required)
+    _require_policies(contracts)
+    if preflight:
+        preflight(args, data, groups)
     # Only the adjacent post-design / pre-implementation boundary has no intervening project command.
     workspace = None
     for scope, checks in required.items():
         if not checks:
             continue
         print(f'{scope} 필수 검사 시작', flush=True)
-        options = argparse.Namespace(**vars(args))
-        options.scope, options.require_inventory = scope, True
+        options = argparse.Namespace(scope=scope, jobs=args.jobs, serial=serial & checks, require_inventory=True,
+                                     plan=False, changed=False, fresh=False, subsystem=None, skill=None)
         status, workspace = dispatch(options, workspace=workspace)
         if status:
             print(f'{scope} 필수 검사 실패', flush=True)
@@ -1153,20 +1242,20 @@ def main(argv=None):
     parser.add_argument('--jobs', type=int, default=1, help='독립 검사 동시 실행 상한 (1~32, 기본 1)')
     parser.add_argument('--serial', action='append', default=[], metavar='ID', help='앞선 검사가 끝난 뒤 단독 실행할 검사 ID')
     parser.add_argument('--fresh', action='store_true', help='통과 결과를 재사용하지 않고 실행')
-    parser.add_argument('--skill', help='지정한 스킬만 강제 실행')
     selection = parser.add_mutually_exclusive_group()
+    selection.add_argument('--skill', help='설계 검증 묶음 ID로 강제 실행 (예: verify-orders)')
     selection.add_argument('--changed', action='store_true', help='영향받은 구현 서브시스템만 실행')
-    selection.add_argument('--subsystem', help='지정한 구현 서브시스템만 실행')
+    selection.add_argument('--subsystem', help='지정한 서브시스템만 실행 (예: orders)')
     parser.add_argument('--scope', choices=('formal', 'properties', 'properties-extended', 'required'), default='formal')
     args = parser.parse_args(argv)
     if not 1 <= args.jobs <= 32:
         parser.error('--jobs는 1~32 사이 정수여야 합니다')
     if args.scope != 'formal' and (args.skill or args.fresh):
         parser.error('속성 테스트에는 --subsystem 또는 --changed를 사용하세요')
-    if args.scope == 'formal' and (args.changed or args.subsystem):
-        parser.error('설계 검증에는 --skill 또는 --fresh를 사용하세요')
-    if args.scope == 'required' and (args.plan or args.changed or args.subsystem or args.serial):
-        parser.error('필수 검사에는 계획·부분 선택·종류별 단독 실행 옵션을 쓸 수 없습니다')
+    if args.scope == 'formal' and args.changed:
+        parser.error('설계 검증은 기본적으로 변경분을 실행합니다. 강제 실행은 --subsystem 또는 --fresh를 사용하세요')
+    if args.scope == 'required' and (args.plan or args.changed or args.subsystem):
+        parser.error('필수 검사에는 계획·부분 선택 옵션을 쓸 수 없습니다')
     try:
         return run_required(args) if args.scope == 'required' else dispatch(args)[0]
     except (OSError, ValueError) as error:

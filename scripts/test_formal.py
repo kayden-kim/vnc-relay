@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["jsonschema==4.25.1", "markdown-it-py==4.0.0", "mdurl==0.1.2"]
 # ///
-"""Exercise skill selection and current coverage in an isolated Git work tree."""
+"""Exercise design and implementation selection and current coverage in an isolated Git work tree."""
 
 from contextlib import chdir, redirect_stderr, redirect_stdout
 from io import StringIO
@@ -37,7 +37,7 @@ value = int(Path(f'config/{name}.txt').read_text())
 print(value)
 if value > limit:
     sys.exit(1)
-Path(os.environ['FORMAL_WORKLOAD']).write_text('{"states": 1}')
+Path(os.environ['FORMAL_WORKLOAD']).write_text('{"states": 1, "checked_predicates": ["Limit"]}')
 '''
 
 
@@ -62,7 +62,8 @@ class ManifestTest(unittest.TestCase):
     def test_duplicate_source_cannot_hide_a_sync_target(self):
         import formal_tlc
         with tempfile.TemporaryDirectory() as tmp:
-            folder = Path(tmp)
+            folder = Path(tmp) / 'tests/formal/relay'
+            folder.mkdir(parents=True)
             (folder / 'coverage.json').write_text(
                 '{"sync_commit":"' + 'a' * 40 + '","covers":[{"path":"a.rs","path":"b.rs","symbols":["f"]}]}',
                 encoding='utf-8')
@@ -154,23 +155,23 @@ class FormalTest(unittest.TestCase):
 | --- | --- | --- |
 | SCN-1 | FR-1 | 한도 내 허용 |
 """)
-        self.put('formal-coverage.json', {'revision': 'v1', 'check_policy': {k: {'kind': 'model'} for k in (A, B)}, 'rules': [
+        self.put('formal-coverage.json', {'revision': 'v1', 'check_policy': {
+            k: {'kind': 'model', 'required_predicates': ['Limit']} for k in (A, B)}, 'rules': [
             {'id': 'limit', 'source': 'rules', 'scenarios': ['limits.md:SCN-1'], 'description': 'limit',
              'coverage': 'direct', 'checks': [A, B]}]})
-        for skill in (A, B):
-            self.put(f'config/{skill}.txt', '3')
-            self.put(self.file(skill, 'SKILL.md'), '# ' + skill)
-            self.put(self.file(skill, 'coverage.json'), {'sync_commit': 'base'})
-            self.put(self.file(skill, 'check.py'), CHECK)
-            self.put(self.file(skill, 'manifest.json'), {
+        for group in (A, B):
+            self.put(f'config/{group}.txt', '3')
+            self.put(self.file(group, 'coverage.json'), {'sync_commit': 'base'})
+            self.put(self.file(group, 'check.py'), CHECK)
+            self.put(self.file(group, 'manifest.json'), {
                 'schema_version': 1,
-                'inputs': [f'config/{skill}.txt', 'product.py', 'rules.py', 'scripts/formal_python.py'],
-                'env': ['FORMAL_REGION'] if skill == A else [],
-                'commands': {skill: [sys.executable, 'scripts/formal_python.py', self.file(skill, 'check.py'), skill]},
+                'inputs': [f'config/{group}.txt', 'product.py', 'rules.py', 'scripts/formal_python.py'],
+                'env': ['FORMAL_REGION'] if group == A else [],
+                'commands': {group: [sys.executable, 'scripts/formal_python.py', self.file(group, 'check.py'), group]},
             })
 
-    def file(self, skill, name):
-        return f'.agents/skills/{skill}/{name}'
+    def file(self, group, name):
+        return f'tests/formal/{group.removeprefix("verify-")}/{name}'
 
     def put(self, name, value):
         path = self.root / name
@@ -202,7 +203,66 @@ class FormalTest(unittest.TestCase):
         for path in records:
             path.unlink()
 
-    def test_only_changed_inputs_run_and_single_skill_does_not_clear_other_changes(self):
+    def test_moving_a_model_preserves_its_id_but_not_its_old_pass(self):
+        source = self.root / '.agents/skills' / A
+        destination = self.root / 'tests/formal/orders'
+        source.parent.mkdir(parents=True)
+        destination.rename(source)
+        self.put(source / 'SKILL.md', 'Review orders')
+        manifest = formal.read(source / 'manifest.json')
+        manifest['commands'][A][2] = f'.agents/skills/{A}/check.py'
+        self.put(source / 'manifest.json', manifest)
+        self.formal('--skill', A)
+        self.runs(A)
+        self.formal()
+        self.runs(B)
+        self.coverage('--strict')
+
+        destination.mkdir()
+        for file in ('manifest.json', 'coverage.json', 'check.py'):
+            (source / file).rename(destination / file)
+        manifest['commands'][A][2] = self.file(A, 'check.py')
+        self.put(destination / 'manifest.json', manifest)
+        self.coverage('--strict', expected=1)
+        self.assertEqual(formal.read(self.root / formal_coverage.DEFAULT_OUTPUT)['missing_results'], [A])
+        self.formal()
+        self.runs(A)
+        self.coverage('--strict')
+        (source / 'SKILL.md').unlink()
+        self.formal()
+        self.runs()
+        self.put(source / 'SKILL.md', 'Read the model first')
+        self.put(source / 'references/steps.md', 'Check the callers')
+        self.formal()
+        self.runs()
+        manifest['inputs'].append(f'.agents/skills/{A}/references/steps.md')
+        self.put(destination / 'manifest.json', manifest)
+        self.formal()
+        self.runs(A)
+        self.put(source / 'references/steps.md', 'Check persisted state')
+        self.formal()
+        self.runs(A)
+
+    def test_tool_caches_do_not_declare_models_or_hide_incomplete_ones(self):
+        self.put('tests/formal/__pycache__/helpers.cpython-313.pyc', 'cache')
+        self.put('tests/formal/.pytest_cache/v/cache/nodeids', '[]')
+        self.formal('--plan')
+        self.put('tests/formal/__pycache__/manifest.json', '{}')
+        self.assertIn('__pycache__', self.formal('--plan', expected=2))
+        self.runs()
+
+    def test_duplicate_or_incomplete_design_cannot_hide_behind_selection(self):
+        self.put(f'.agents/skills/{A}/SKILL.md', 'Read the model')
+        self.put(f'.agents/skills/{A}/coverage.json', {'sync_commit': 'base'})
+        self.assertIn(A, self.formal('--subsystem', 'balances', '--plan', expected=2))
+        self.coverage('--strict', expected=2)
+        self.runs()
+        shutil.rmtree(self.root / '.agents')
+        self.put('tests/formal/refunds/proofs/check.py', CHECK)
+        self.assertIn('manifest.json', self.formal('--subsystem', 'balances', '--plan', expected=2))
+        self.runs()
+
+    def test_only_changed_inputs_run_and_selection_does_not_clear_other_changes(self):
         self.formal('--plan')
         self.assertFalse((self.root / '.work').exists())
         self.formal()
@@ -214,7 +274,7 @@ class FormalTest(unittest.TestCase):
         self.put(f'config/{A}.txt', '2')
         self.assertIn(f'config/{A}.txt', self.formal('--plan'))
         self.runs()
-        self.formal('--skill', B)
+        self.formal('--subsystem', 'balances')
         self.runs(B)
         self.formal()
         self.runs(A)
@@ -543,7 +603,7 @@ class FormalTest(unittest.TestCase):
         shutil.copyfile(SOURCE.parent / 'justfile', self.root / 'justfile')
         self.cmd('just', 'formal', '--plan', '--jobs', '2', '--serial', A)
         self.runs()
-        self.cmd('just', 'formal', '--skill', A)
+        self.cmd('just', 'formal', '--subsystem', 'orders')
         self.runs(A)
         self.cmd('just', 'formal')
         self.runs(B)

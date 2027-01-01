@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "inputs": [],
+  "commands": {
+    "tls/generated": [
+      "python",
+      "scripts/property_suite.py",
+      "tls",
+      "--extended"
+    ]
+  }
+}

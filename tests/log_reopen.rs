@@ -2,7 +2,6 @@
 //! suppression and Dp/failure-streak coverage live in the adapter tests.
 use std::collections::BTreeSet;
 use std::io::Read;
-use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -11,6 +10,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 #[cfg(unix)]
 use vnc_relay_testkit::log_reopen::{self, LogProcess};
+use vnc_relay_testkit::loopback;
 
 struct Server {
     child: Child,
@@ -157,9 +157,7 @@ fn accepted(text: &str) -> Vec<String> {
 /// spec: operations.md:OPS-045 partial
 #[test]
 fn renamed_log_is_recreated_without_lost_or_duplicate_lines() {
-    let holders: Vec<TcpListener> = (0..3)
-        .map(|_| TcpListener::bind("127.0.0.1:0").unwrap_or_else(|e| panic!("reserve port: {e}")))
-        .collect();
+    let holders: Vec<_> = (0..3).map(|_| loopback::bind()).collect();
     let ports: Vec<u16> = holders
         .iter()
         .map(|listener| {
@@ -188,11 +186,9 @@ fn renamed_log_is_recreated_without_lost_or_duplicate_lines() {
     wait_for(&mut server, || {
         read(&path).contains("\"event\":\"server_ready\"")
     });
-    let address = format!("127.0.0.1:{}", ports[2]);
+    let connect = || loopback::connect_timeout(ports[2], Duration::from_secs(10));
     for n in 1..=10 {
-        drop(
-            TcpStream::connect(&address).unwrap_or_else(|e| panic!("connect before rotation: {e}")),
-        );
+        drop(connect().unwrap_or_else(|e| panic!("connect before rotation: {e}")));
         wait_for(&mut server, || accepted(&read(&path)).len() == n);
     }
     let start = Instant::now();
@@ -203,9 +199,7 @@ fn renamed_log_is_recreated_without_lost_or_duplicate_lines() {
         "notification must beat Dp=30s"
     );
     for n in 1..=10 {
-        drop(
-            TcpStream::connect(&address).unwrap_or_else(|e| panic!("connect after rotation: {e}")),
-        );
+        drop(connect().unwrap_or_else(|e| panic!("connect after rotation: {e}")));
         wait_for(&mut server, || accepted(&read(&path)).len() == n);
     }
     let before = accepted(&read(&rotated));

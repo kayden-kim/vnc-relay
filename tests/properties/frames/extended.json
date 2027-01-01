@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "inputs": [],
+  "commands": {
+    "frames/generated": [
+      "python",
+      "scripts/property_suite.py",
+      "frames",
+      "--extended"
+    ]
+  }
+}

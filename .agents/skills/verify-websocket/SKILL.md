@@ -22,6 +22,12 @@ description: "WS/WSS 소켓 수락, 역할·Origin·신뢰 프록시와 차단 �
 
 ## 실행
 
+검증 원본은 `tests/formal/websocket/`에 있다.
+
+- 모델·설정: [`WebSocket.tla`](../../../tests/formal/websocket/model/WebSocket.tla), [`WebSocket.cfg`](../../../tests/formal/websocket/model/WebSocket.cfg), [`Admission.cfg`](../../../tests/formal/websocket/model/Admission.cfg)
+- 실행 명세 [`manifest.json`](../../../tests/formal/websocket/manifest.json), 코드 대조 기록 [`coverage.json`](../../../tests/formal/websocket/coverage.json), 제품 코드 변형 [`scratch.json`](../../../tests/formal/websocket/scratch.json)
+- [입력 변경과 재사용](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사)
+
 ```sh
 uv run --script scripts/formal_tlc.py websocket
 ```
@@ -87,7 +93,7 @@ uv run --script scripts/formal_tlc.py websocket
 
 ## 실패했을 때
 
-1. `statechart` 스킬로 가장 짧은 경로를 읽고, 각 단계를 위 표의 함수에 대응시킨다. 접근 판정은 `WebSocket.tla --config Admission.cfg`를 쓴다. 결함 경로는 `.work/tmp/verification/websocket/<결함 이름>/`의 모델과 `WebSocket.cfg` 사본을 쓴다. `suite`, `pc`, 선택한 역할·전달 주소·응답 사유를 구분하고, `live`에서는 후보 선택과 재검사를 합치지 않는다. 500상태를 넘으면 정상 그래프 없이 위반 경로만 나올 수 있다.
+1. `statechart` 스킬로 가장 짧은 경로를 읽고, 각 단계를 위 표의 함수에 대응시킨다. 접근 판정은 `tests/formal/websocket/model/WebSocket.tla --config tests/formal/websocket/model/Admission.cfg`를 쓴다. 결함 경로는 `.work/tmp/verification/websocket/<결함 이름>/`의 모델과 `WebSocket.cfg` 사본을 쓴다. `suite`, `pc`, 선택한 역할·전달 주소·응답 사유를 구분하고, `live`에서는 후보 선택과 재검사를 합치지 않는다. 500상태를 넘으면 정상 그래프 없이 위반 경로만 나올 수 있다.
 2. 그 순서가 코드에서 가능하면(가드가 없고 `await`/`Pending`에서 끼어들 수 있으면) 제품 결함이다. 모델이나 불변식을 약하게 고치지 말고 경로를 보고한다.
 3. 코드가 막는 순서를 모델이 허용하면 모델 오류다. 빠진 가드를 코드 근거와 함께 넣는다.
 4. `Deadlock`은 끝 상태가 아닌데 할 동작이 없는 것이다. `Done` 동작을 넓혀 숨기지 않는다.
@@ -106,4 +112,4 @@ uv run --script scripts/formal_tlc.py websocket
 3. 검사 명령을 실행해 통과와 모든 결함 위반을 확인한다.
 4. 모델이 새 코드를 설명한다고 확인한 뒤에만 동기화 커밋을 옮긴다.
 
-[실행 명세](manifest.json) · [입력 변경과 재사용](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사). `just formal --skill verify-websocket`으로 강제 실행한다. [코드 대조 기록](coverage.json)의 `covers`는 이 문서의 전이 설명과 함께 관리한다. 코드와 대조한 뒤에만 `sync_commit`을 갱신한다.
+`just formal --subsystem websocket`으로 강제 실행하고 `just formal-sync --subsystem websocket`으로 동기화 커밋 이후의 코드를 대조한다. 코드 대조 기록의 `covers`는 이 문서의 전이 설명과 함께 관리한다. 코드와 대조한 뒤에만 `sync_commit`을 갱신한다.
