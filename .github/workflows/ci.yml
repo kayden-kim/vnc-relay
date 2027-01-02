@@ -63,6 +63,8 @@ jobs:
     timeout-minutes: 45
     env:
       AWS_LC_SYS_PREBUILT_NASM: '1'
+      PYTHONUTF8: '1'
+      PYTHONIOENCODING: utf-8
       FORMAL_CI_JOB_ID: ${{ github.run_id }}-${{ github.run_attempt }}-formal
     steps:
       - uses: actions/checkout@v7
