@@ -1049,6 +1049,61 @@ fn is_result(event: &Event) -> bool {
     )
 }
 
+/// OPS-041: a lost first wake, followed by a save immediately before or
+/// during the stamp gap. Only the final bytes may be published.
+#[tokio::test(start_paused = true)]
+async fn fv_reload_last_save_restarts_stabilization_after_a_missed_wake() {
+    for delay_ms in [299, 301, 399] {
+        for invalid in [false, true] {
+            let config = |n| {
+                let text = set(&allow_text(n), "reload.poll_secs", 5);
+                set(&text, "reload.settle_secs", 1)
+            };
+            let (world, _) = World::text(Dir::standard(&config(1)));
+            let queue = Arc::clone(&world.watcher.queue);
+            let start = Instant::now();
+            let task = tokio::spawn(world.watcher.run(world.stop));
+            tokio::time::sleep(Duration::from_millis(1)).await;
+            let from = world.log.len();
+            let first = Instant::now();
+            world.dir.write(CONFIG_FILE, config(2));
+            tokio::time::sleep(Duration::from_millis(5000 + delay_ms) - start.elapsed()).await;
+            let (detected, _) = world
+                .log
+                .first(from, |event| {
+                    matches!(event, Event::ReloadChangeDetected { .. })
+                })
+                .expect("the poll detected the missed wake");
+            assert!(detected - first <= Duration::from_secs(5));
+            assert!(world.log.first(from, is_result).is_none());
+
+            let last = Instant::now();
+            let mut text = config(3);
+            if invalid {
+                text.push_str("\nbad = [\n");
+            }
+            world.dir.write(CONFIG_FILE, text);
+            queue.offer_path(&world.config);
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            let results: Vec<_> = world
+                .log
+                .events(from)
+                .into_iter()
+                .filter(is_result)
+                .collect();
+            assert_eq!(results.len(), 1, "delay {delay_ms}ms: {results:?}");
+            assert_eq!(matches!(results[0], Event::ReloadRejected { .. }), invalid);
+            let (resolved, _) = world.log.first(from, is_result).expect("one result");
+            assert!((QUIET + GAP..=Duration::from_secs(1)).contains(&(resolved - last)));
+            let expected = if invalid { 1 } else { 3 };
+            assert!(allows(&world.cell.current().settings, expected));
+            world.stop_tx.send_replace(true);
+            task.await.expect("watcher task");
+            crate::fv::hit("224 224/B1");
+        }
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn fv_reload_detection_and_result_stay_inside_the_poll_and_settle_limits() {
     const MS: Duration = Duration::from_millis(1);

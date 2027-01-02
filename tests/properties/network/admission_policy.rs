@@ -805,6 +805,7 @@ async fn fv_network_accepted_connections_keep_their_buffer_and_socket_settings()
             let socket = SockRef::from(stream);
             assert!(socket.keepalive().unwrap());
             assert!(stream.nodelay().unwrap());
+            assert_eq!(socket.tcp_keepalive_retries().unwrap(), probes);
             // socket2 reads the timing options back on Linux only.
             #[cfg(target_os = "linux")]
             {
@@ -816,7 +817,6 @@ async fn fv_network_accepted_connections_keep_their_buffer_and_socket_settings()
                     socket.tcp_keepalive_interval().unwrap(),
                     Duration::from_secs(interval.into())
                 );
-                assert_eq!(socket.tcp_keepalive_retries().unwrap(), probes);
             }
         }
         crate::fv::hit(if lower.is_some() { "238 238/B1" } else { "238" });

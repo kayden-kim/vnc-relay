@@ -814,6 +814,27 @@ fn check_replacement_protection() {
         let replaced = protection::entries(&scratch.file(), &listing);
         assert_eq!(replaced, expected, "replaced");
         crate::fv::hit("216 216/B1");
+
+        // Deny rename after the protected replacement was prepared. Neither
+        // the old file's grant nor a readable temporary copy may survive it.
+        let before = std::fs::read(scratch.file()).unwrap();
+        let held = pin(&scratch.file());
+        let result = file.update(
+            &mut |mut all| {
+                all.push(account("carol", round));
+                Ok(all)
+            },
+            &mut |w| panic!("{w:?}"),
+        );
+        drop(held);
+        assert!(matches!(
+            result,
+            Err(AdminError::Accounts(ref errors)) if errors[0].error == AccountsError::WriteFailed
+        ));
+        assert_eq!(std::fs::read(scratch.file()).unwrap(), before);
+        assert_eq!(protection::entries(&scratch.file(), &listing), expected);
+        assert_eq!(scratch.entries(), ["accounts.toml"]);
+        crate::fv::hit("216 216/B1");
     }
 }
 

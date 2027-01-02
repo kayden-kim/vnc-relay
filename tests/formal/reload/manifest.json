@@ -13,6 +13,8 @@
     "reload/Patch/PatchConverged": ["python", "scripts/formal_tlc.py", "reload"],
     "reload/ReloadConfig/Atomic": ["python", "scripts/formal_tlc.py", "reload"],
     "reload/ReloadConfig/CandidateWatched": ["python", "scripts/formal_tlc.py", "reload"],
+    "reload/ReloadConfig/FailedEditPreservesState": ["python", "scripts/formal_tlc.py", "reload"],
+    "reload/ReloadConfig/GraceEdit": ["python", "scripts/formal_tlc.py", "reload"],
     "reload/ReloadConfig/NeverInvalid": ["python", "scripts/formal_tlc.py", "reload"],
     "reload/ReloadConfig/NoClobber": ["python", "scripts/formal_tlc.py", "reload"],
     "reload/ReloadConfig/NoPublishAfterStop": ["python", "scripts/formal_tlc.py", "reload"],

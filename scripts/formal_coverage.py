@@ -18,17 +18,17 @@ if __name__ == '__main__':
     sys.dont_write_bytecode = True
 
 if __package__:
-    from .formal_contract import (LEVELS, STATUSES, catalog, checks_passed, fields, normal_passed,
-                                  read, read_inventory,
+    from .formal_contract import (HIT_FIELDS, LEVELS, REACH_FIELDS, STATUSES, catalog, checks_passed, fields,
+                                  missed_faults, normal_passed, read, read_inventory,
                                   text, unique_ids, unique_keys, validate_batch_id, validate_evidence,
                                   validate_scenario_run, validate_selection, validate_workload)
-    from .formal_mutations import execution_header, summarize as mutation_summary
+    from .formal_mutations import detection_counts, execution_header, summarize as mutation_summary
 else:
-    from formal_contract import (LEVELS, STATUSES, catalog, checks_passed, fields, normal_passed,
-                                 read, read_inventory,
+    from formal_contract import (HIT_FIELDS, LEVELS, REACH_FIELDS, STATUSES, catalog, checks_passed, fields,
+                                 missed_faults, normal_passed, read, read_inventory,
                                  text, unique_ids, unique_keys, validate_batch_id, validate_evidence,
                                  validate_scenario_run, validate_selection, validate_workload)
-    from formal_mutations import execution_header, summarize as mutation_summary
+    from formal_mutations import detection_counts, execution_header, summarize as mutation_summary
 
 
 DEFAULT_OUTPUT = Path('.work/reports/formal-coverage/summary.json')
@@ -308,6 +308,66 @@ def _kind_summary(rows, policy, current):
     return {'by_kind': by_kind, 'combinations': combinations}
 
 
+def _conditions(contract, workload):
+    """One obligation per declared threshold, not per hit or per linked rule."""
+    policy = contract['policy']
+    checked = workload.get('checked_predicates')
+    for name in policy.get('required_predicates', ()):
+        yield 'predicate', name, None, 1, int(name in checked) if checked is not None else None
+    for required, observed in HIT_FIELDS.values():
+        for name, minimum in policy.get(required, {}).items():
+            yield observed, name, None, minimum, workload.get(observed, {}).get(name)
+    for test, classes in policy.get('required_test_classes', {}).items():
+        hits = workload.get('test_class_hits', {}).get(test, {})
+        for name, minimum in classes.items():
+            yield 'test_class_hits', name, test, minimum, hits.get(name)
+    for name in REACH_FIELDS:
+        if name in contract.get('minimums', {}):
+            yield 'reach', name, None, contract['minimums'][name], workload.get(name)
+
+
+def _measured_summary(checks, contracts, evidence):
+    # Selection, reuse and earlier counterexamples still affect the gate independently.
+    execution = dict.fromkeys((*STATUSES, 'previous', 'reused'), 0)
+    previous_failures = []
+    counts = Counter()
+    by_kind = {}
+    gaps = []
+    unspecified = []
+    for check in sorted(checks):
+        item = evidence.get(check)
+        origin = item['run']['origin'] if item else 'not_run'
+        state = item['status'] if origin == 'executed' else origin
+        execution[state] += 1
+        if origin == 'previous' and item['status'] == 'failed':
+            previous_failures.append(check)
+        workload = item['run'].get('workload', {}) if origin == 'executed' and item['executed'] else {}
+        before = counts['total']
+        for kind, name, test, minimum, observed in _conditions(contracts[check], workload):
+            # Keep the observed shortfall that blocked a run, but never credit partial results as reached.
+            if state == 'not_run' and observed is not None and observed >= minimum:
+                observed = None
+            outcome = 'unmeasured' if observed is None else 'reached' if observed >= minimum else 'below_minimum'
+            if outcome != 'reached':
+                gaps.append(dict(check=check, kind=kind, name=name, test=test, minimum=minimum, observed=observed))
+            if kind not in by_kind:
+                by_kind[kind] = dict.fromkeys(('total', 'reached', 'below_minimum', 'unmeasured'), 0)
+            for bucket in (counts, by_kind[kind]):
+                bucket['total'] += 1
+                bucket[outcome] += 1
+        if before == counts['total']:
+            unspecified.append(check)
+
+    executed = execution['passed'] + execution['failed']
+    execution.update(total=len(checks), executed=executed, previous_failures=previous_failures,
+                     pass_percent=round(100 * execution['passed'] / executed, 2) if executed else None)
+    total = counts['total']
+    conditions = dict(total=total, reached=counts['reached'], below_minimum=counts['below_minimum'],
+                      unmeasured=counts['unmeasured'], by_kind=by_kind, gaps=gaps, unspecified_checks=unspecified,
+                      reached_percent=round(100 * counts['reached'] / total, 2) if total else None)
+    return {'execution': execution, 'conditions': conditions}
+
+
 def axis_report(data, results, baseline, scope, groups, checks, contracts):
     implementation = scope == 'properties'
     evidence = outcomes(results, data['revision'], checks, 'properties' if implementation else 'results', contracts)
@@ -321,6 +381,7 @@ def axis_report(data, results, baseline, scope, groups, checks, contracts):
             row['status'] = 'not_applicable' if row['coverage'] == 'not_applicable' else verdict(states)
     summary = {group: summarize(rows) | _kind_summary(rows, data['check_policy'], current)
                for group, rows in groups.items()}
+    summary.update(_measured_summary(checks, contracts, evidence))
     result = {'revision': data['revision'], 'summary': summary,
               'missing_results': missing, 'results': evidence, **groups}
     if baseline is not None:
@@ -569,11 +630,37 @@ def _report(data, prepared, results, baseline, adopted, tests, previous_report, 
     if previous_report is not None:
         design['scenario_changes'] = scenario_changes(previous_report, design['scenarios'])
         design.update(compare_exploration(previous_report, design))
-    if 'mutations' in data or mutations is not None or protected:
-        design['mutations'] = mutation_summary(data.get('mutations', {}), mutations, design)
-        if mutations is not None and 'run_id' in mutations:
-            design['mutation_run'] = mutations['run_id']
+    design['mutations'] = mutation_summary(data.get('mutations', {}), mutations, design)
+    if mutations is not None and 'run_id' in mutations:
+        design['mutation_run'] = mutations['run_id']
     return design
+
+
+def _tlc_summary(cases, results):
+    """Model-internal Break runs are not separately submitted mutation receipts."""
+    items = {}
+    for key, (check, fault) in sorted(cases.items()):
+        item = results.get(check)
+        verdict = 'not_run'
+        if item and item['run']['origin'] == 'executed':
+            workload = item['run'].get('workload', {})
+            if observed := workload.get('tlc_faults', {}).get(fault):
+                # A missed fault vetoes the check, not the other observations of the same normal predicate.
+                vetoed = item['status'] == 'not_run' and item['executed'] and missed_faults(workload)
+                verdict = observed if item['status'] == 'passed' or vetoed else 'inconclusive'
+        items[key] = {'check': check, 'verdict': verdict}
+    counts = Counter(item['verdict'] for item in items.values())
+    return {'summary': detection_counts(counts), 'items': items}
+
+
+def _rate(count, total, percent):
+    return f'{count}/{total} ({percent:.2f}%)' if percent is not None else '해당 없음'
+
+
+def _print_detection(label, stats):
+    rate = _rate(stats['detected'], stats['total'], stats['detected_percent'])
+    print(f"{label} 결함 주입 검출률 {rate} · 미검출 {stats['survived']} · "
+          f"판정 불가 {stats['inconclusive']} · 미실행 {stats['not_run']}")
 
 
 def print_summary(result, axis):
@@ -588,7 +675,16 @@ def print_summary(result, axis):
             delta = result['comparison'][group]
             print(f"  추가 {len(delta['added'])}, 삭제 {len(delta['removed'])}, 변경 {len(delta['changed'])}")
 
-
+    conditions = result['summary']['conditions']
+    reached = _rate(conditions['reached'], conditions['total'], conditions['reached_percent'])
+    print(f"{axis} 등록한 필수 명제·상태·입력 분류·탐색 하한 충족률 {reached} · 미달 {conditions['below_minimum']} · "
+          f"미확인 {conditions['unmeasured']} · 조건 미지정 검사 {len(conditions['unspecified_checks'])}개")
+    execution = result['summary']['execution']
+    passed = _rate(execution['passed'], execution['executed'], execution['pass_percent'])
+    print(f"{axis} 실제 실행 통과율 {passed} · 등록 검사 {execution['total']}개 · 실패 {execution['failed']} · "
+          f"미실행 {execution['not_run']} · 이전 결과 {execution['previous']} · 재사용 {execution['reused']}")
+    if failures := execution['previous_failures']:
+        print(f"{axis} 이전 결과 중 유효한 반례 {len(failures)}개: {', '.join(failures)}")
     if trace := result.get('generated_trace'):
         linked = len(trace['scenarios'])
         print(f"생성 검사 {len(trace['checks'])}개: 규칙 {len(trace['rules'])}개 · 경계조건 {len(trace['boundaries'])}개 · "
@@ -739,6 +835,9 @@ def main(argv=None, *, attempt=None, producer_hashes=None):
             else:
                 run = merge_results(parts, data['revision'], inventory_hash, required_properties=required_properties)
         result = _report(data, prepared, run, previous, adopted, tests, previous_report, mutations)
+        if not args.inventory and Path('scripts/formal_tlc.py').is_file():
+            from formal_tlc import registered_faults
+            result['tlc_faults'] = _tlc_summary(registered_faults(), result['results'])
         result['inventory_hash'] = inventory_hash
         if expected is not None:
             result['ci'] = expected['ci']
@@ -814,19 +913,16 @@ def main(argv=None, *, attempt=None, producer_hashes=None):
             print(f"  필수 검토 입력 {check}: {result['check_policy'][check]['review_inputs']}")
     if tests is not None:
         print(f"일반 테스트: {dict(Counter(item['status'] for item in tests['tests'].values()))}")
-    if 'mutations' in result:
-        for axis, label in [('design', '설계'), ('properties', '구현')]:
-            stats = result['mutations']['summary'][axis]
-            rate = stats['detected_percent']
-            percentage = '해당 없음' if rate is None else f'{rate:.2f}%'
-            print(f"{label} 결함 주입 {stats['total']}개: 검출 {stats['detected']} ({percentage}), "
-                  f"미검출 {stats['survived']}, 판정 불가 {stats['inconclusive']}, 미실행 {stats['not_run']}")
-        if costs := result['mutations'].get('comparison'):
-            print_costs(costs)
-        if unmet := result['mutations'].get('unmet'):
-            from formal_mutations import detection_problem
-            for key in unmet:
-                print(f"필수 결함 {key}: {detection_problem(result['mutations']['items'][key])}", file=sys.stderr)
+    if 'tlc_faults' in result:
+        _print_detection('설계 TLC 내장', result['tlc_faults']['summary'])
+    for axis, label in [('design', '설계'), ('properties', '구현')]:
+        _print_detection(f'{label} 별도 등록', result['mutations']['summary'][axis])
+    if costs := result['mutations'].get('comparison'):
+        print_costs(costs)
+    if unmet := result['mutations'].get('unmet'):
+        from formal_mutations import detection_problem
+        for key in unmet:
+            print(f"필수 결함 {key}: {detection_problem(result['mutations']['items'][key])}", file=sys.stderr)
     for skip in result.get('exploration_skipped', []):
         period = '이전' if skip['missing'] == 'previous' else '현재'
         print(f"탐색 비교 제외: {skip['check']} {skip['metric']} ({period} 보고서 미측정)")

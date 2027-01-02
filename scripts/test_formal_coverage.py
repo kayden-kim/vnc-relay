@@ -16,7 +16,8 @@ import unittest
 if __name__ == '__main__':
     sys.dont_write_bytecode = True
 
-from formal_coverage import report
+from formal_contract import runner_batch
+from formal_coverage import _tlc_summary, report
 from test_formal_workspace import ci_checkout
 
 
@@ -72,6 +73,109 @@ class CoverageTest(unittest.TestCase):
         self.assertEqual(output['missing_results'], ['race'])
         self.assertEqual(output['summary']['boundaries']['direct_percent'], 0)
         self.assertEqual(output['boundaries']['refund/timeout']['status'], 'failed')
+
+    def test_execution_rate_counts_distinct_current_verdicts_not_rules_or_cache_hits(self):
+        names = ['retry', 'race', 'old', 'reuse', 'skipped', 'absent']
+        data = inventory(dict(RULE, checks=names, boundaries=[EDGE]), dict(RULE, id='other', checks=['retry']))
+        for name in names:
+            data['check_policy'][name]['required_predicates'] = ['Once']
+        current = evidence('passed')
+        current['run']['workload']['checked_predicates'] = ['Once']
+        run = results(retry=current, race=FAILED, skipped=evidence('not_run'),
+                      old=dict(current, run=dict(current['run'], origin='previous')),
+                      reuse=dict(current, run=dict(current['run'], origin='reused')))
+        summary = report(data, run, adopted=ADOPTED)['summary']
+        self.assertEqual(summary['execution'], dict(total=6, executed=2, passed=1, failed=1,
+                                                    previous=1, reused=1, not_run=2, pass_percent=50, previous_failures=[]))
+        conditions = summary['conditions']
+        self.assertEqual((conditions['reached'], conditions['total'], conditions['unmeasured']), (1, 6, 5))
+        self.assertEqual(conditions['reached_percent'], 16.67)
+        self.assertEqual(summary['rules']['direct_percent'], 100)
+        empty = report(inventory(RULE), adopted=ADOPTED)
+        self.assertIsNone(empty['summary']['execution']['pass_percent'])
+        self.assertIsNone(empty['summary']['conditions']['reached_percent'])
+        self.assertIsNone(empty['mutations']['summary']['properties']['detected_percent'])
+
+    def test_previous_counterexample_still_blocks_the_rule_after_other_checks_pass(self):
+        old = dict(FAILED, run=dict(FAILED['run'], origin='previous'))
+        result = report(inventory(RULE), results(retry=PASSED, race=old), adopted=ADOPTED)
+        execution = result['summary']['execution']
+        self.assertEqual(execution['previous_failures'], ['race'])
+        self.assertEqual((execution['executed'], execution['pass_percent']), (1, 100))
+        self.assertEqual(result['rules']['refund']['status'], 'failed')
+
+    def test_required_thresholds_distinguish_specific_test_miss_and_unknown_measurement(self):
+        data = inventory(dict(RULE, properties={'coverage': 'partial', 'checks': ['gen'], 'note': '취소만 검사'}))
+        data['check_policy']['gen'] = dict(kind='generated', test_ids=['retry', 'cancel'],
+                                          required_classes={'lost': 4, 'late': 1},
+                                          required_test_classes={'cancel': {'lost': 2}})
+        data['minimums'] = {'gen': {'cases': 5, 'max_sequence': 3}}
+        item = dict(evidence('failed', 'properties'), collected=2, executed=2, test_ids=['retry', 'cancel'])
+        item['run']['workload'] = dict(cases=5, max_sequence=3, test_cases={'retry': 4, 'cancel': 1},
+                                       class_hits={'lost': 4}, test_class_hits={'retry': {'lost': 4}, 'cancel': {'lost': 0}})
+        out = report(data, dict(results(), properties={'gen': item}), adopted=ADOPTED)
+        measured = out['properties']['summary']
+        self.assertEqual(measured['execution']['pass_percent'], 0)
+        stats = measured['conditions']
+        self.assertEqual((stats['reached'], stats['below_minimum'], stats['unmeasured']), (2, 1, 1))
+        self.assertEqual(stats['reached_percent'], 50)
+        self.assertEqual([(gap['test'], gap['name'], gap['observed']) for gap in stats['gaps']],
+                         [(None, 'late', None), ('cancel', 'lost', 0)])
+        item.update(status='not_run', reason='도달 건수 미달')
+        stats = report(data, dict(results(), properties={'gen': item}), adopted=ADOPTED)['properties']['summary']
+        self.assertIsNone(stats['execution']['pass_percent'])
+        self.assertEqual(stats['conditions']['below_minimum'], 1)
+        self.assertEqual(stats['conditions']['reached'], 0)
+
+    def test_model_faults_require_the_matching_current_normal_verdict(self):
+        cases = {name: (name, 'skip') for name in ('good', 'old', 'miss', 'bad', 'absent')}
+        items = {}
+        for name, status in [('good', 'passed'), ('old', 'passed'), ('miss', 'not_run'), ('bad', 'failed')]:
+            item = items[name] = evidence(status)
+            item['executed'] = 1
+            item['run']['workload']['tlc_faults'] = {'skip': 'survived' if name == 'miss' else 'detected'}
+        items['old']['run']['origin'] = 'previous'
+        out = _tlc_summary(cases, items)
+        self.assertEqual(out['summary'], dict(total=5, detected=1, survived=1, inconclusive=1,
+                                              not_run=2, detected_percent=20))
+        self.assertEqual(out['items']['bad']['verdict'], 'inconclusive')
+        with self.assertRaisesRegex(ValueError, '고장 검출 실패'):
+            report(inventory(RULE), results(retry=dict(items['miss'], status='passed', executed=1)), adopted=ADOPTED)
+
+    def test_tlc_fault_receipt_survives_policy_free_batch_read_but_requires_a_model(self):
+        normal = evidence('passed')
+        normal['run']['workload']['tlc_faults'] = {'skip': 'detected'}
+        batch = dict(results(retry=normal), inventory_hash='v2', properties={},
+                     metrics=dict(executed=1, reused=0, excluded=0))
+        accepted = runner_batch(batch, 'formal', 'formal.json')
+        data = inventory(dict(RULE, checks=['retry']))
+        rows = report(data, results(**accepted), adopted=ADOPTED)['results']
+        measured = _tlc_summary({'orders/skip': ('retry', 'skip')}, rows)
+        self.assertEqual(measured['summary']['detected_percent'], 100)
+        data['check_policy']['retry']['kind'] = 'proof'
+        with self.assertRaisesRegex(ValueError, '모델 검사'):
+            report(data, results(**accepted), adopted=ADOPTED)
+
+    def test_mutation_rates_keep_unrun_and_inconclusive_in_the_denominator(self):
+        data = inventory(dict(RULE, properties={'coverage': 'direct', 'checks': ['native']}))
+        design = dict(target='refund', description='중복', axis='design', check='retry', expected='duplicate')
+        impl = dict(design, axis='properties', check='native')
+        data['mutations'] = {'skip': design, 'stale': design, 'broken': impl, 'unknown': impl}
+        baseline = '1' * 64
+        normal = evidence('passed')
+        normal['run']['input_hash'] = baseline
+        prop = evidence('passed', 'properties')
+        prop['run']['input_hash'] = baseline
+        runs = dict(results(retry=normal), properties={'native': prop})
+        def attempt(key, spec, failure):
+            return dict(status='failed', check=spec['check'], failure=failure, evidence=key,
+                        baseline_input_hash=baseline, baseline_run='ci-1')
+        mutations = dict(revision='v2', mutations={'skip': attempt('skip', design, 'duplicate'),
+                                                   'broken': attempt('broken', impl, 'duplicate'),
+                                                   'unknown': attempt('unknown', impl, 'other')})
+        stats = report(data, runs, adopted=ADOPTED, mutations=mutations)['mutations']['summary']
+        self.assertEqual((stats['design']['detected_percent'], stats['design']['not_run']), (50, 1))
+        self.assertEqual((stats['properties']['detected_percent'], stats['properties']['inconclusive']), (50, 1))
 
     def test_all_linked_checks_are_required(self):
         data = inventory(RULE)

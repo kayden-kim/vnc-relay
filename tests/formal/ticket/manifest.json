@@ -13,6 +13,7 @@
     "ticket/Policy/OfferOrder": ["python", "scripts/formal_tlc.py", "ticket"],
     "ticket/Policy/RecordAfterAdmission": ["python", "scripts/formal_tlc.py", "ticket"],
     "ticket/Policy/RoleBeforeUse": ["python", "scripts/formal_tlc.py", "ticket"],
+    "ticket/Policy/SessionWindow": ["python", "scripts/formal_tlc.py", "ticket"],
     "ticket/Ticket/IndependentRoles": ["python", "scripts/formal_tlc.py", "ticket"],
     "ticket/Ticket/MemberScope": ["python", "scripts/formal_tlc.py", "ticket"],
     "ticket/Ticket/NoDuplicate": ["python", "scripts/formal_tlc.py", "ticket"],

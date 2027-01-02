@@ -28,6 +28,7 @@ uv run --script scripts/formal_tlc.py lifecycle
 | ScmRunningOnlyReady | SCM에 Running은 ready일 때만 보고한다 | 트레이·SCM이 실패한 서버를 실행 중으로 표시한다 |
 | ExitMatchesFirstCause | 첫 원인이 exit code를 정한다(리스너 실패만 runtime 실패) | 정상 종료가 실패로 끝나거나 그 반대 |
 | ForceHasCause | 강제 종료는 유예 0, 타이머, 두 번째 요청, 콘솔 닫기·시스템 종료에만 | Ctrl+C 한 번에 세션이 즉시 끊긴다 |
+| ServiceControlOrder | SCM 중지에 양수 G를 적용한다. 처음부터 시스템 종료면 `RequestAgain`에서, 대기 중 시스템 종료를 꺼내면 `SecondRequest`에서 강제 정리한다 | 첫 중지로 세션이 끊기거나 시스템 종료 때 G만큼 기다린다 |
 | NoAcceptAfterStop | 정지 신호 뒤에는 연결을 받지 않는다 | 종료 중 새 세션이 생긴다 |
 | AdminOutlivesRelay / StoppedIsClean | 관리·status 리스너는 중계 연결이 끝날 때까지 살고, `server_stopped`는 정리 뒤에 남긴다 | 유예 중 관찰 불가, 종료 뒤 설정이 바뀐다 |
 | OnlyFatalReports / FirstFailureKept | 재시도 가능한 accept 오류는 종료를 부르지 않고, 첫 실패가 남는다 | 자원 부족 한 번에 서버가 내려가거나 원인 기록이 틀린다 |
@@ -64,6 +65,7 @@ uv run --script scripts/formal_tlc.py lifecycle
 
 - 유한 범위: serve는 중계 연결 1개, 종료 요청 2개, 리스너 실패 1번. sup는 리스너 2개, 재시도 2번. budget은 L=2(reload로 1), Lm=1, 연결 3+2개. install의 `--operator` lookup은 사전 검사 하나로 합쳤다.
 - 안전성만 본다. 종료가 결국 끝나는지, `ACCEPT_RETRY_DELAY`·G·SCM wait hint 같은 시간은 검사하지 않는다.
+- SCM이 전달한 제어만 확인한다. `Running`은 중지와 시스템 종료를, `StopPending`은 시스템 종료만 받는다. 로그오프·재부팅과 OS가 실제로 제어를 전달할지는 검사하지 않는다. `secondClose`는 두 번째 제어를 처리한 시점의 기록이지 OS 통지를 받기 전 상태가 아니다.
 - 빠진 것: 신호 등록 전에 온 신호, 리스너별 spawn 순서, TLS·upgrade·handshake 내부, Lw와 매칭의 복합 순서, hot reload와 파일 감시 내부, `service run`의 dispatcher 오류 분류, axum이 따로 띄운 관리 연결 task(종료 때 Lm 반납은 약속하지 않는다).
 - `Scm::uninstall`은 조회와 삭제가 원자적이지 않다. 그 사이에 서비스를 시작하면 Windows는 삭제 표시만 한다. 모델은 "삭제 전에 중지를 봤다"까지만 보장하며 "삭제 시점에 중지"는 보장하지 않는다.
 - 문서화된 설계라 위반으로 보지 않는 것: 요청을 처리하기 전에 리스너가 먼저 실패하면 Ctrl+C 한 번도 두 번째 요청으로 세어 바로 강제 종료한다. `server_ready` 기록과 `mark_ready` 사이의 실패는 로그에 ready가 남는다.

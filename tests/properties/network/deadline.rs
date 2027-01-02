@@ -319,9 +319,9 @@ async fn fv_network_management_listener_stack_counts_u_from_accept() {
             "connection {index}: {elapsed:?} with U {u:?}"
         );
         crate::fv::hit(match index % 4 {
-            0 => "079 207",
-            1 | 2 => "079 079/B1 207 207/B1",
-            _ => "080 208",
+            0 => "079 207 239",
+            1 | 2 => "079 079/B1 207 207/B1 239",
+            _ => "080 208 239",
         });
     }
     for client in clients {

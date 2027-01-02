@@ -285,6 +285,17 @@ Rust 자식 시험은 `target/properties/suites/<이름>/`에 제품 소스와 �
 
 `just formal-coverage`는 검증기 없이 채택 시나리오와 [규칙 목록](../../formal-coverage.json)을 대조한다. `.work/reports/formal-coverage/summary.json`의 루트는 설계, `properties`는 구현 결과다. 규칙과 경계조건의 직접 대응률은 각각 계산한다. [시나리오 시험](../conventions/testing.md#7-테스트와-스펙-시나리오-연결), [라인 커버리지](measure-coverage.md), 실제 실행 성공 여부와 구분한다.
 
+`just formal-coverage --current`로 등록한 범위와 이번 실행에서 확인한 범위를 함께 본다. 목록만 집계하면 이번 실행 근거가 없다. 아래 비율은 설계와 구현을 따로 계산하며, 분모가 없으면 `null`(해당 없음)이다.
+
+| 지표 | 계산과 판독 방법 |
+| --- | --- |
+| 직접 대응률 | `summary.rules`와 `summary.boundaries`에서 각각 적용 대상 중 직접 대응으로 검토한 비율이다. 검사가 실패해도 대응 수준은 바뀌지 않는다. |
+| 등록한 필수 조건의 하한 충족률 | `summary.conditions`에서 이번에 하한을 충족한 조건 수를 등록 조건 수로 나눈다. **요구사항의 모든 조건을 센 비율은 아니다.** 검사별 명제·상태·입력 분류, 시험별 입력 분류, 실제 탐색 깊이·시퀀스 길이 하한을 각각 한 번 센다. 같은 이름도 묶음 전체와 특정 시험의 하한은 별개다. `gaps`의 `observed`가 `null`이면 미확인, 숫자이면 하한 미달이다. `unspecified_checks`는 조건을 등록하지 않은 검사다. |
+| 실제 실행 통과율 | `summary.execution`에서 이번에 통과한 검사 ID 수를 이번 통과와 실패의 합으로 나눈다. 여러 규칙이 공유하는 검사는 한 번만 센다. 미실행(`not_run`), 이전 결과(`previous`), 재사용(`reused`)은 이번 통과율과 하한 충족 건수에서 제외한다. 이전 결과 중 현재 입력에도 유효한 반례는 `previous_failures`에 따로 표시하며 해당 규칙의 실패 판정은 유지한다. |
+| 결함 주입 검출률 | 정상 통과와 예상한 위반을 모두 확인한 변형 수를 전체 등록 변형 수로 나눈다. 미실행·미검출·판정 불가도 분모에 남는다. `tlc_faults`는 모델의 `fault:` 선언과 이번 TLC 실행을 대조한다. `mutations.summary`는 목록의 별도 등록 변형과 `--mutations`로 제출한 결과만 집계한다. 독립 실행한 `--scratch`의 실제 코드 검출률은 해당 명령의 출력에서 확인하며 다른 두 집계와 합산하지 않는다. |
+
+예를 들어 `just formal --subsystem tls`와 `just properties --subsystem relay-stream`을 실행한 뒤 `just formal-coverage --current`로 집계하면 두 묶음이 판정한 조건만 도달 수에 들어간다. 실제 실행 통과율이 100%라도 전체 등록 검사를 실행했다는 뜻은 아니다.
+
 - [목록 양식](../templates/formal-coverage.template.json)의 `revision`은 규칙·검사 연결 버전이다. `scenarios`에 채택된 `파일.md:ID`를 적고, 내부 규칙은 빈 배열과 `basis`를 쓴다. `just formal-impact --rule FV-005`로 관련 검사와 입력을 조회한다. 검사 ID는 두 방식에서 겹치지 않게 한다. `properties` 생략은 미분류이지 통과가 아니다. `check_policy`는 검사 종류·필수 명제나 시험 ID를, `minimums`는 하한을 정한다.
 - `just formal-verify`는 등록된 설계 검사와 전체 기본 구현 검사를 거쳐 `--complete`로 판정한다. `.work/reports/formal/`의 `formal.json`, `properties.json`에 실행 ID, 입력·목록·로그 지문, 탐색 상태 수 또는 시험별 판정 건수를 남긴다. 실패·미실행, 필수 검사 누락, 시나리오 미검토는 완료를 막는다. 검사가 없는 규칙은 별도로 표시한다. 새 보호 기준이나 결함 주입 보고서의 승인을 추정하지 않는다.
 - `just formal-coverage --complete --check`는 완료 보고서를 쓰지 않고 대조한다. `--current`는 입력 관찰이 완전한 결과만 연결한다. 기본 실행 원본을 다시 집계할 때는 `just formal-coverage --complete`를 쓴다. 확장 결과는 기본 검사 집계에 넣지 않는다.

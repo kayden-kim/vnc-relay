@@ -25,7 +25,8 @@ from jsonschema.exceptions import SchemaError, ValidationError
 
 sys.dont_write_bytecode = True
 from formal_contract import (RESULT_OPTIONS, SUBSYSTEM, catalog, design_folders, design_target, fields,
-                             pass_problem, policy_problem, read, read_inventory, runner_batch, serial_checks, text, validate_counts,
+                             missed_faults, pass_problem, policy_problem, read, read_inventory, runner_batch,
+                             serial_checks, text, validate_counts,
                              validate_workload, workload_ms)
 from formal_workspace import Workspace, ci_identity, file_hash
 
@@ -866,16 +867,20 @@ def tlc_results(tmp, commands, contracts, code):
     # Normal configurations produce individual verdicts; a surviving mutant invalidates the batch.
     rows = read(tmp / 'result.json')
     fields(rows, set(commands), set(), 'TLC 묶음')
-    if code not in (0, 1) or (code == 0) != all(row['status'] == 'passed' for row in rows.values()):
-        raise ValueError('TLC 종료 코드와 정상 속성 판정 불일치 또는 모델 고장 검출 실패')
     for check, row in rows.items():
         fields(row, {'status', 'workload'}, set(), check)
+        if row['workload'] != {}:
+            validate_workload(row['workload'], check)
+    ok = all(row['status'] == 'passed' and not missed_faults(row['workload']) for row in rows.values())
+    if code not in (0, 1) or (code == 0) != ok:
+        raise ValueError('TLC 종료 코드와 정상 속성 판정 불일치 또는 모델 고장 검출 실패')
+    for check, row in rows.items():
         status = row['status']
         item = dict(status=status, collected=1, executed=int(status != 'not_run'), skipped=0)
         if status == 'not_run':
             item['reason'] = 'TLC 탐색 중단'
         validate_counts(item, check)
-        details = validate_workload(row['workload'], check) if row['workload'] else {}
+        details = row['workload']
         if status == 'passed' and (problem := pass_problem(item, details, contracts[check])):
             item.update(status='not_run', reason=problem)
         yield check, item, details

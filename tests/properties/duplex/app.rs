@@ -423,33 +423,33 @@ async fn fv_duplex_app_accepted_termination_is_always_answered() {
 /// A transport whose next read or write can be made to fail at any moment.
 struct FaultStream {
     io: DuplexStream,
+    transport: Transport,
     fault: Arc<Mutex<Fault>>,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Failure {
+    Read(RelayStreamError),
+    Write,
+    Panic,
 }
 
 #[derive(Default)]
 struct Fault {
-    read: bool,
-    write: bool,
-    wakers: Vec<std::task::Waker>,
+    failure: Option<Failure>,
+    reader: Option<std::task::Waker>,
 }
 
 impl Fault {
-    fn arm(fault: &Mutex<Fault>, read: bool) {
-        let wakers = {
-            let mut fault = fault.lock().expect("fault");
-            if read {
-                fault.read = true;
-            } else {
-                fault.write = true;
-            }
-            std::mem::take(&mut fault.wakers)
-        };
-        wakers.into_iter().for_each(std::task::Waker::wake);
+    fn arm(fault: &Mutex<Fault>, failure: Failure) {
+        let mut fault = fault.lock().expect("fault");
+        fault.failure = Some(failure);
+        let reader = fault.reader.take();
+        drop(fault);
+        if let Some(reader) = reader {
+            reader.wake();
+        }
     }
-}
-
-fn injected() -> io::Error {
-    RelayStreamError::new(ConnectionErrorKind::IoError).into_io_error()
 }
 
 impl AsyncRead for FaultStream {
@@ -458,14 +458,16 @@ impl AsyncRead for FaultStream {
         cx: &mut Context<'_>,
         buffer: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
-        {
+        let failure = {
             let mut fault = self.fault.lock().expect("fault");
-            if fault.read {
-                return Poll::Ready(Err(injected()));
-            }
-            fault.wakers.push(cx.waker().clone());
+            fault.reader = Some(cx.waker().clone());
+            fault.failure
+        };
+        match failure {
+            Some(Failure::Read(error)) => Poll::Ready(Err(error.into_io_error())),
+            Some(Failure::Panic) => panic!("injected session owner panic"),
+            _ => Pin::new(&mut self.io).poll_read(cx, buffer),
         }
-        Pin::new(&mut self.io).poll_read(cx, buffer)
     }
 }
 
@@ -475,8 +477,13 @@ impl AsyncWrite for FaultStream {
         cx: &mut Context<'_>,
         bytes: &[u8],
     ) -> Poll<io::Result<usize>> {
-        if self.fault.lock().expect("fault").write {
-            return Poll::Ready(Err(injected()));
+        if matches!(
+            self.fault.lock().expect("fault").failure,
+            Some(Failure::Write)
+        ) {
+            return Poll::Ready(Err(
+                RelayStreamError::new(ConnectionErrorKind::IoError).into_io_error()
+            ));
         }
         Pin::new(&mut self.io).poll_write(cx, bytes)
     }
@@ -490,7 +497,7 @@ impl AsyncWrite for FaultStream {
 
 impl RelayStream for FaultStream {
     fn transport(&self) -> Transport {
-        Transport::Tcp
+        self.transport
     }
     fn pending_write_len(&self) -> usize {
         0
@@ -506,7 +513,7 @@ impl RelayStream for FaultStream {
 
 async fn start_faulty(
     harness: &Arc<Harness>,
-    role: Role,
+    entry_point: EntryPoint,
     relay_id: usize,
 ) -> (Task, DuplexStream, Arc<Mutex<Fault>>) {
     let (io, mut peer) = tokio::io::duplex(4096);
@@ -525,11 +532,7 @@ async fn start_faulty(
     };
     let context = ConnectionContext {
         conn_id: ConnId::next(),
-        entry_point: if role == Role::Viewer {
-            EntryPoint::TcpViewer
-        } else {
-            EntryPoint::TcpServer
-        },
+        entry_point,
         peer_ip: PeerIp::new(address.ip()),
         forwarded_ip: None,
         peer_addr: address,
@@ -544,6 +547,7 @@ async fn start_faulty(
         .handle_connection(
             FaultStream {
                 io,
+                transport: entry_point.transport(),
                 fault: fault.clone(),
             },
             context,
@@ -553,7 +557,7 @@ async fn start_faulty(
         )
         .await
         .expect("prepared");
-    if role == Role::Viewer {
+    if entry_point.role() == Role::Viewer {
         receive(&mut peer, 12).await;
     }
     let owner = harness.clone();
@@ -567,14 +571,31 @@ async fn start_faulty(
 #[tokio::test(start_paused = true)]
 async fn fv_duplex_app_one_failure_leaves_other_sessions_untouched() {
     let mut rng = Rng(0x0330);
-    for case in 0..cases(40, 400) {
+    let ordinary = cases(40, 400);
+    let extra = [
+        Failure::Read(RelayStreamError::DeadConnection),
+        Failure::Read(RelayStreamError::new(ConnectionErrorKind::WsProtocolError)),
+        Failure::Read(RelayStreamError::new(ConnectionErrorKind::WsTextMessage)),
+        Failure::Read(RelayStreamError::new(
+            ConnectionErrorKind::WsMessageTooLarge,
+        )),
+        Failure::Panic,
+    ];
+    // Keep the original seeded TCP cases. Exercise each additional failure
+    // on both sides, at the boundary where adapters report it to the engine.
+    for case in 0..ordinary + 2 * extra.len() {
         let count = 2 + rng.below(3);
         let harness = Harness::new_with_recent(16, 4, 4 + rng.below(32), 16);
         let mut sessions = Vec::new();
         let mut ids: Vec<Id> = Vec::new();
         for relay_id in 0..count {
-            let server = start_faulty(&harness, Role::Server, relay_id).await;
-            let viewer = start_faulty(&harness, Role::Viewer, relay_id).await;
+            let (server, viewer) = if case < ordinary {
+                (EntryPoint::TcpServer, EntryPoint::TcpViewer)
+            } else {
+                (EntryPoint::WssServer, EntryPoint::WsViewer)
+            };
+            let server = start_faulty(&harness, server, relay_id).await;
+            let viewer = start_faulty(&harness, viewer, relay_id).await;
             sessions.push((
                 [viewer.0, server.0],
                 [viewer.1, server.1],
@@ -591,24 +612,31 @@ async fn fv_duplex_app_one_failure_leaves_other_sessions_untouched() {
         }
         let mut totals = vec![[0_u64; 2]; count];
         let victim = rng.below(count);
-        let mut failed = false;
+        let mut injected = None;
         for round in 0..24 {
             let session = rng.below(count);
             let from = rng.below(2);
             if round == 12 {
                 let (_, peers, faults) = &mut sessions[victim];
-                let side = rng.below(2);
+                let (side, failure) = if case < ordinary {
+                    let side = rng.below(2);
+                    let failure = if rng.flip() {
+                        Failure::Write
+                    } else {
+                        Failure::Read(RelayStreamError::new(ConnectionErrorKind::IoError))
+                    };
+                    (side, failure)
+                } else {
+                    let index = case - ordinary;
+                    (index % 2, extra[index / 2])
+                };
                 // Data still in flight when the fault strikes.
                 send(&mut peers[1 - side], &[7; 900]).await;
-                if rng.flip() {
-                    Fault::arm(&faults[side], false);
-                } else {
-                    Fault::arm(&faults[side], true);
-                }
+                Fault::arm(&faults[side], failure);
+                injected = Some(failure);
                 settle().await;
-                failed = true;
             }
-            if failed && session == victim {
+            if injected.is_some() && session == victim {
                 continue;
             }
             let payload = {
@@ -624,15 +652,39 @@ async fn fv_duplex_app_one_failure_leaves_other_sessions_untouched() {
             );
             totals[session][from] += payload.len() as u64;
         }
+        // Random traffic may have skipped a survivor or a direction.
+        for (index, (_, peers, _)) in sessions.iter_mut().enumerate() {
+            if index == victim {
+                continue;
+            }
+            for from in 0..2 {
+                let marker = [index as u8, from as u8, 0x5a];
+                send(&mut peers[from], &marker).await;
+                assert_eq!(receive(&mut peers[1 - from], marker.len()).await, marker);
+                totals[index][from] += marker.len() as u64;
+            }
+        }
         settle().await;
         let snapshot = harness.snapshot();
         assert_eq!(snapshot.active.len(), count - 1, "case {case}");
         assert_eq!(snapshot.recent_closed.len(), 1, "case {case}");
         assert_eq!(snapshot.recent_closed[0].session_id, ids[victim]);
-        assert_eq!(
-            snapshot.recent_closed[0].close_cause,
-            CloseCause::ConnectionError
-        );
+        let (cause, kind) = match injected.expect("fault armed") {
+            Failure::Read(RelayStreamError::DeadConnection) => (CloseCause::DeadConnection, None),
+            Failure::Read(RelayStreamError::Transport(kind)) => {
+                (CloseCause::ConnectionError, Some(kind))
+            }
+            Failure::Write => (
+                CloseCause::ConnectionError,
+                Some(ConnectionErrorKind::IoError),
+            ),
+            Failure::Panic => (CloseCause::InternalError, None),
+        };
+        assert_eq!(snapshot.recent_closed[0].close_cause, cause);
+        assert!(matches!(
+            closed_events(&harness, &ids[victim]).as_slice(),
+            [Event::SessionClosed { close_cause, error_kind, .. }] if *close_cause == cause && *error_kind == kind
+        ));
         for entry in &snapshot.active {
             let index = ids
                 .iter()
@@ -647,9 +699,12 @@ async fn fv_duplex_app_one_failure_leaves_other_sessions_untouched() {
             );
         }
         harness.stop();
-        for (tasks, _peers, _) in sessions {
-            for task in tasks {
-                task.await.expect("task").expect("cleanup");
+        for (index, ([owner, waiter], _peers, _)) in sessions.into_iter().enumerate() {
+            waiter.await.expect("waiter").expect("handoff");
+            if index == victim && matches!(injected, Some(Failure::Panic)) {
+                assert!(owner.await.expect_err("owner panic").is_panic());
+            } else {
+                owner.await.expect("owner").expect("cleanup");
             }
         }
         crate::fv::hit("033 033/B1");

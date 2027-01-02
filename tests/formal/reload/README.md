@@ -47,6 +47,8 @@ uv run --script scripts/formal_tlc.py reload
 | `NoStaleCommit` | 조용한 창 뒤에 알림이 온 후보는 게시하지 않는다 | 저장 중인 중간 상태를 게시한다 |
 | `NoPublishAfterStop` | 감시 정지 뒤에는 감시가 게시하지 않는다 | 종료 중에 설정이 바뀌고 event가 남는다 |
 | `NoWriteAfterClose` | `close` 뒤에는 PATCH가 파일을 쓰지 않는다 | `server_stopped` 뒤에 파일이 바뀐다 |
+| `GraceEdit` | 감시 정지 요청 뒤라도 `close` 전에는 유효한 변경을 저장 단계로 넘기고 교체에 성공한 값을 게시한다 | 종료 유예 중 편집이 거절되거나 파일과 실행 값이 달라진다 |
+| `FailedEditPreservesState` | 임시 파일 준비 또는 교체 실패 자체는 그 직전의 원본 파일과 실행 값을 바꾸지 않는다 | 저장에 실패한 설정이 실행되거나 원본이 손상된다 |
 | `NoClobber` | PATCH는 마지막 revision 확인 전의 외부 저장을 덮지 않는다 | 관리자가 직접 고친 설정이 사라진다 |
 | `StartupQueued` | 키·TLS 파일을 읽은 뒤의 저장은 알림 큐에 남는다 | 시작 직후 교체한 인증서가 poll 주기까지 늦어진다 |
 | `RetryHeals` | 감시 등록 실패는 poll tick에서 다시 시도한다 | 알림이 다시 살아나지 않는다 |
@@ -89,7 +91,7 @@ uv run --script scripts/formal_tlc.py reload
 | `crates/app/src/reload/ticket_keys.rs` | `fn load` | `ApplyValidate`, `PatchStart` | 켠 역할의 키를 후보에 함께 담는다 |
 | `crates/app/src/management/config.rs` | `fn patch` | `PatchStart`, `PatchCheck`, `PatchRename`, `PatchCommit` | 서비스 잠금 하나를 끝까지 쥔다 |
 | `crates/app/src/management/config.rs` | `fn get` | `PatchGet` | 서비스 잠금 안에서 파일과 revision을 읽는다 |
-| `crates/adapters/src/config_edit.rs` | `fn replace_file` | `PatchCheck`, `PatchRename` | 마지막 확인과 rename 사이의 저장은 보장 밖(Q178)이라 `late`로 표시한다 |
+| `crates/adapters/src/config_edit.rs` | `fn replace_file` | `PatchTemp`, `PatchCheck`, `PatchRename`, `PatchFailed` | 생성·쓰기·권한 설정·flush·sync는 원본을 바꾸지 않으므로 성공 또는 실패로 묶는다. 직전 외부 저장은 실패가 되돌려서는 안 된다. 마지막 확인과 rename 사이의 저장은 보장 밖(Q178)이라 `late`로 표시한다 |
 | `crates/adapters/src/tls.rs` | `fn acceptor` | (`Atomic`의 전제) | 연결마다 그때의 snapshot에서 acceptor를 가져온다 |
 
 ### 검사하는 범위
@@ -107,7 +109,8 @@ uv run --script scripts/formal_tlc.py reload
 - 시간 상한(적용 지연 D, Q·G·Dp). 순서만 본다.
 - 크기와 수정 시각이 같은 저장, hash 충돌, 파일 삭제와 읽기 권한 오류(`read_poll`의 오류 처리), symlink.
 - wake 채널 overflow와 rescan. 놓친 알림으로만 근사한다.
-- 임시 파일 생성·권한·sync 실패, rename 뒤 전원 장애.
+- 임시 파일 자체의 바이트·권한·삭제 결과, rename 뒤 전원 장애. 저장 실패는 OS 호출의 실패 결과로 다루며 원인별 파일시스템 동작은 판정하지 않는다.
+- 유예 길이와 HTTP 도착·응답 시각. `GraceEdit`은 서비스 잠금을 얻은 요청의 수락과 성공 경로를 검사한다. 대기 중인 요청의 진행이나 파일 쓰기 성공 자체를 보장하지 않는다.
 - TOML 편집이 원문 bytes를 지키는지, 검증 규칙 자체, 차단 목록 게시 뒤 연결 정리([매칭 모델](../matching/README.md)).
 - IP 정보 DB 다시 읽기와 로그 파일 다시 열기(`reopen_log`).
 - TLS 파일 쌍의 내용 불일치처럼 두 파일을 각각 읽는 사이의 교체. 파일 하나로 합쳐 모델링했다.

@@ -1,5 +1,5 @@
 {
-  "revision": "cfe8c8b1-formal-6",
+  "revision": "032adb0d-formal-8",
   "check_policy": {
     "accounts/Accounts/CheckedBeforePublish": {
       "kind": "model",
@@ -427,6 +427,12 @@
         "ScmRunningOnlyReady"
       ]
     },
+    "lifecycle/Lifecycle/ServiceControlOrder": {
+      "kind": "model",
+      "required_predicates": [
+        "ServiceControlOrder"
+      ]
+    },
     "lifecycle/Lifecycle/ServiceNeedsLogFile": {
       "kind": "model",
       "required_predicates": [
@@ -664,6 +670,12 @@
         "DeniedNeverConnects"
       ]
     },
+    "relay-stream/RelayStream/EndAtCleanupDeadline": {
+      "kind": "model",
+      "required_predicates": [
+        "EndAtCleanupDeadline"
+      ]
+    },
     "relay-stream/RelayStream/EofNotRelabelled": {
       "kind": "model",
       "required_predicates": [
@@ -748,10 +760,22 @@
         "PeerEofDelivered"
       ]
     },
+    "relay-stream/RelayStream/PermitBeforeConnect": {
+      "kind": "model",
+      "required_predicates": [
+        "PermitBeforeConnect"
+      ]
+    },
     "relay-stream/RelayStream/PreparedInTime": {
       "kind": "model",
       "required_predicates": [
         "PreparedInTime"
+      ]
+    },
+    "relay-stream/RelayStream/PreservedSlice": {
+      "kind": "model",
+      "required_predicates": [
+        "PreservedSlice"
       ]
     },
     "relay-stream/RelayStream/ReleaseBeforeAbortEvent": {
@@ -869,6 +893,18 @@
       "kind": "model",
       "required_predicates": [
         "CandidateWatched"
+      ]
+    },
+    "reload/ReloadConfig/FailedEditPreservesState": {
+      "kind": "model",
+      "required_predicates": [
+        "FailedEditPreservesState"
+      ]
+    },
+    "reload/ReloadConfig/GraceEdit": {
+      "kind": "model",
+      "required_predicates": [
+        "GraceEdit"
       ]
     },
     "reload/ReloadConfig/NeverInvalid": {
@@ -1093,6 +1129,12 @@
         "RoleBeforeUse"
       ]
     },
+    "ticket/Policy/SessionWindow": {
+      "kind": "model",
+      "required_predicates": [
+        "SessionWindow"
+      ]
+    },
     "ticket/Ticket/IndependentRoles": {
       "kind": "model",
       "required_predicates": [
@@ -1121,6 +1163,12 @@
       "kind": "model",
       "required_predicates": [
         "Classification"
+      ]
+    },
+    "tls/Tls/NoPlaintext": {
+      "kind": "model",
+      "required_predicates": [
+        "NoPlaintext"
       ]
     },
     "tls/Tls/OneRecord": {
@@ -1265,6 +1313,12 @@
       "kind": "model",
       "required_predicates": [
         "MarkerOnlyOnTestFunction"
+      ]
+    },
+    "tooling/Tooling/NamesRetainedKeys": {
+      "kind": "model",
+      "required_predicates": [
+        "NamesRetainedKeys"
       ]
     },
     "tooling/Tooling/NavigationReturnsNewDocument": {
@@ -1457,6 +1511,18 @@
       "kind": "model",
       "required_predicates": [
         "QuotedToken"
+      ]
+    },
+    "tray/Tray/ReadOnlyResolvedConfig": {
+      "kind": "model",
+      "required_predicates": [
+        "ReadOnlyResolvedConfig"
+      ]
+    },
+    "tray/Tray/ReadySnapshot": {
+      "kind": "model",
+      "required_predicates": [
+        "ReadySnapshot"
       ]
     },
     "tray/Tray/ReenableOnlyAfterFreshRead": {
@@ -1679,6 +1745,7 @@
       "kind": "generated",
       "test_ids": [
         "fv_auth_answers_carry_no_secrets",
+        "fv_auth_config_answers_carry_no_referenced_file_contents",
         "fv_auth_cookies_of_an_earlier_process_are_refused",
         "fv_auth_either_locked_key_refuses",
         "fv_auth_ended_session_cannot_accept_a_command",
@@ -1689,6 +1756,7 @@
         "fv_auth_login_limit_generated_sequences",
         "fv_auth_login_limit_window_edge",
         "fv_auth_lost_connections_keep_their_slots",
+        "fv_auth_mode2_answers_carry_no_relayed_bytes_or_credentials",
         "fv_auth_no_answer_carries_relayed_bytes_or_credentials",
         "fv_auth_no_valid_session_reaches_no_route",
         "fv_auth_only_user_requests_extend_the_idle_deadline",
@@ -1736,8 +1804,18 @@
         "FV-243/B1": 1,
         "FV-244": 1,
         "FV-244/B1": 1,
+        "FV-352": 26,
         "FV-366": 1,
         "FV-369": 1
+      },
+      "required_test_classes": {
+        "fv_auth_config_answers_carry_no_referenced_file_contents": {
+          "FV-352": 26,
+          "FV-366": 26
+        },
+        "fv_auth_mode2_answers_carry_no_relayed_bytes_or_credentials": {
+          "FV-366": 342
+        }
       },
       "timeout_seconds": 1200
     },
@@ -1770,6 +1848,8 @@
         "fv_cfg_http_query_failures_are_not_views",
         "fv_cfg_integer_ranges_gate_the_whole_candidate",
         "fv_cfg_invalid_candidate_is_not_saved",
+        "fv_cfg_process_end_leaves_no_unlogged_edit",
+        "fv_cfg_process_recovery_applies_one_explicit_latest_request",
         "fv_cfg_recovery_applies_one_explicit_latest_request",
         "fv_cfg_restart_pending_file_is_not_overwritten",
         "fv_cfg_same_bytes_is_a_noop",
@@ -1808,7 +1888,22 @@
         "FV-258/B1": 1,
         "FV-259": 1,
         "FV-259/B1": 1,
-        "FV-370": 1
+        "FV-370": 1,
+        "FV-371": 1
+      },
+      "required_test_classes": {
+        "fv_cfg_grace_process_keeps_applying_edits": {
+          "FV-259": 12
+        },
+        "fv_cfg_process_end_leaves_no_unlogged_edit": {
+          "FV-259": 4
+        },
+        "fv_cfg_process_recovery_applies_one_explicit_latest_request": {
+          "FV-370": 6,
+          "FV-371": 4,
+          "FV-255": 2,
+          "FV-255/B1": 2
+        }
       },
       "timeout_seconds": 1200
     },
@@ -1823,11 +1918,13 @@
         "fv_accounts_save_only_a_salted_hash_of_a_confirmed_password",
         "fv_accounts_temporary_file_that_reads_back_differently_fails",
         "fv_console_password_entry_hides_and_restores",
+        "fv_live_expiry_at_check_controls_switch_and_consumption",
         "fv_live_key_rotation_applies_to_the_next_check_only",
         "fv_live_reload_refuses_keys_shared_across_roles",
         "fv_live_restart_refuses_tickets_of_the_previous_process",
         "fv_live_roles_use_one_jti_independently",
         "fv_live_session_end_during_record_never_relays",
+        "fv_live_session_expiry_after_record_preserves_consumption",
         "fv_startup_refuses_invalid_or_shared_role_keys",
         "fv_ticket_concurrent_requests_record_one_use",
         "fv_ticket_exp_has_skew_and_sx_has_none",
@@ -1870,6 +1967,26 @@
         "FV-232": 1,
         "FV-232/B1": 1
       },
+      "required_test_classes": {
+        "fv_accounts_replacement_uses_platform_access_control": {
+          "FV-216": 7,
+          "FV-216/B1": 6
+        },
+        "fv_console_password_entry_hides_and_restores": {
+          "FV-210": 14,
+          "FV-210/B1": 4
+        },
+        "fv_live_expiry_at_check_controls_switch_and_consumption": {
+          "FV-056": 48,
+          "FV-056/B1": 4
+        },
+        "fv_live_session_end_during_record_never_relays": {
+          "FV-056": 8
+        },
+        "fv_live_session_expiry_after_record_preserves_consumption": {
+          "FV-056": 8
+        }
+      },
       "timeout_seconds": 1200
     },
     "duplex/generated": {
@@ -1889,8 +2006,10 @@
         "fv_duplex_engine_half_close_waits_for_both_drains_and_shutdowns",
         "fv_duplex_engine_preserves_both_streams_within_b",
         "fv_duplex_engine_reverse_direction_ends_at_e_after_first_eof",
+        "fv_duplex_engine_websocket_first_close_waits_until_e",
         "fv_duplex_engine_ws_first_close_stops_reverse_and_answers_after_peer_close",
         "fv_duplex_wire_first_close_between_two_websockets",
+        "fv_duplex_wire_second_end_is_awaited_until_e",
         "fv_duplex_wire_tcp_ws_wss_count_the_same_payload_bytes"
       ],
       "required_classes": {
@@ -1933,6 +2052,20 @@
         "FV-178": 1,
         "FV-178/B1": 1
       },
+      "required_test_classes": {
+        "fv_duplex_app_one_failure_leaves_other_sessions_untouched": {
+          "FV-033": 50,
+          "FV-033/B1": 50
+        },
+        "fv_duplex_engine_websocket_first_close_waits_until_e": {
+          "FV-038": 192,
+          "FV-038/B1": 144
+        },
+        "fv_duplex_wire_second_end_is_awaited_until_e": {
+          "FV-038": 8,
+          "FV-038/B1": 8
+        }
+      },
       "timeout_seconds": 1200
     },
     "exchange/generated": {
@@ -1942,9 +2075,15 @@
         "fv_exchange_deadline_or_stop_never_hands_over",
         "fv_exchange_denied_client_never_reaches_a_target",
         "fv_exchange_failures_release_once_and_keep_their_cause",
+        "fv_exchange_full_relay_limit_opens_no_target_socket",
         "fv_exchange_greeting_reaches_viewers_only",
         "fv_exchange_mode_and_grammar_order",
         "fv_exchange_only_permitted_final_addresses_are_tried",
+        "fv_exchange_real_sockets_deliver_trailing_bytes_once",
+        "fv_exchange_saved_grace_lowered_after_the_stop_does_not_shorten_it",
+        "fv_exchange_saved_grace_raised_after_the_stop_does_not_extend_it",
+        "fv_exchange_saved_handshake_deadline_applies_to_new_exchanges_only",
+        "fv_exchange_saved_target_policy_applies_to_new_attempts_only",
         "fv_exchange_started_deadlines_keep_their_value",
         "fv_exchange_target_attempts_share_one_deadline_and_place",
         "fv_exchange_target_policy_changes_apply_to_new_attempts_only",
@@ -1992,6 +2131,30 @@
         "FV-239": 1,
         "FV-239/B1": 1
       },
+      "required_test_classes": {
+        "fv_exchange_full_relay_limit_opens_no_target_socket": {
+          "FV-200": 8,
+          "FV-200/B1": 8
+        },
+        "fv_exchange_real_sockets_deliver_trailing_bytes_once": {
+          "FV-006": 40,
+          "FV-006/B1": 28
+        },
+        "fv_exchange_saved_grace_lowered_after_the_stop_does_not_shorten_it": {
+          "FV-239": 3,
+          "FV-239/B1": 2
+        },
+        "fv_exchange_saved_grace_raised_after_the_stop_does_not_extend_it": {
+          "FV-239": 2
+        },
+        "fv_exchange_saved_handshake_deadline_applies_to_new_exchanges_only": {
+          "FV-239": 32
+        },
+        "fv_exchange_saved_target_policy_applies_to_new_attempts_only": {
+          "FV-237": 16,
+          "FV-237/B1": 4
+        }
+      },
       "timeout_seconds": 1200
     },
     "frames/generated": {
@@ -2009,9 +2172,12 @@
         "fv_frames_rejected_input_is_never_parsed_again",
         "fv_frames_session_holds_at_most_b_per_direction",
         "fv_frames_session_reclaims_a_silent_peer",
+        "fv_frames_session_unread_websocket_receiver_stops_the_sender",
         "fv_frames_terminal_close_waits_for_peer"
       ],
       "required_classes": {
+        "FV-035": 1,
+        "FV-035/B1": 1,
         "FV-064": 1,
         "FV-064/B1": 1,
         "FV-065": 1,
@@ -2040,6 +2206,22 @@
         "FV-077/B1": 1,
         "FV-078": 1,
         "FV-078/B1": 1
+      },
+      "required_test_classes": {
+        "fv_frames_session_holds_at_most_b_per_direction": {
+          "FV-035": 18,
+          "FV-035/B1": 18,
+          "FV-071": 16,
+          "FV-071/B1": 16
+        },
+        "fv_frames_session_reclaims_a_silent_peer": {
+          "FV-078": 18
+        },
+        "fv_frames_session_unread_websocket_receiver_stops_the_sender": {
+          "FV-035": 12,
+          "FV-071": 12,
+          "FV-071/B1": 8
+        }
       },
       "timeout_seconds": 1200
     },
@@ -2082,6 +2264,7 @@
         "fv_logging_cursor_pages_survive_eviction",
         "fv_logging_failed_output_is_still_retained",
         "fv_logging_fragment_then_record_and_rotation",
+        "fv_logging_https_and_wss_never_print_generated_secrets",
         "fv_logging_listener_role_and_contract_fields",
         "fv_logging_log_path_stays_out_of_errors",
         "fv_logging_nothing_follows_server_stopped",
@@ -2125,8 +2308,17 @@
         "FV-126/B1": 1,
         "FV-127": 1,
         "FV-127/B1": 1,
-        "FV-367": 1,
+        "FV-367": 12,
         "FV-379": 1
+      },
+      "required_test_classes": {
+        "fv_logging_https_and_wss_never_print_generated_secrets": {
+          "FV-367": 8,
+          "FV-379": 8
+        },
+        "fv_logging_process_never_prints_generated_secrets": {
+          "FV-367": 12
+        }
       },
       "timeout_seconds": 1200
     },
@@ -2358,6 +2550,7 @@
         "fv_network_budget_sequences_match_a_permit_counter",
         "fv_network_churning_threads_never_hold_more_than_the_limit",
         "fv_network_dead_active_peer_ends_only_its_session",
+        "fv_network_dead_mode_one_end_closes_only_its_session",
         "fv_network_dead_waiting_peer_frees_its_id_and_places",
         "fv_network_every_entry_point_hands_out_distinct_connection_ids",
         "fv_network_first_head_is_bounded_from_accept_then_transfers_reset_u",
@@ -2367,6 +2560,7 @@
         "fv_network_management_listener_stack_counts_u_from_accept",
         "fv_network_no_relay_connection_is_taken_after_stop",
         "fv_network_one_bad_address_item_rejects_the_whole_config",
+        "fv_network_open_connections_keep_their_buffer_message_and_ping_limits",
         "fv_network_permits_balance_across_socket_option_failures",
         "fv_network_racing_takes_fill_exactly_the_free_places",
         "fv_network_relay_and_admin_budgets_do_not_block_each_other",
@@ -2418,8 +2612,32 @@
         "FV-235/B1": 1,
         "FV-238": 1,
         "FV-238/B1": 1,
+        "FV-239": 1,
         "FV-372": 1,
         "FV-373": 1
+      },
+      "required_test_classes": {
+        "fv_network_dead_active_peer_ends_only_its_session": {
+          "FV-040": 18
+        },
+        "fv_network_dead_mode_one_end_closes_only_its_session": {
+          "FV-040": 6
+        },
+        "fv_network_dead_waiting_peer_frees_its_id_and_places": {
+          "FV-040": 18,
+          "FV-040/B1": 9
+        },
+        "fv_network_idle_connections_outlive_the_keepalive_period": {
+          "FV-041": 13,
+          "FV-041/B1": 13
+        },
+        "fv_network_management_listener_stack_counts_u_from_accept": {
+          "FV-239": 8
+        },
+        "fv_network_open_connections_keep_their_buffer_message_and_ping_limits": {
+          "FV-238": 42,
+          "FV-238/B1": 30
+        }
       },
       "timeout_seconds": 1200
     },
@@ -2571,6 +2789,7 @@
         "fv_reload_edits_and_watch_applies_end_equal_to_the_file",
         "fv_reload_enabling_a_ticket_with_bypass_paths_warns_and_applies",
         "fv_reload_invalid_candidate_never_becomes_running",
+        "fv_reload_last_save_restarts_stabilization_after_a_missed_wake",
         "fv_reload_legacy_and_unknown_keys_refuse_the_start",
         "fv_reload_legacy_tables_and_unknown_keys_end_the_start",
         "fv_reload_lost_notifications_still_converge_on_the_disk",
@@ -2621,6 +2840,12 @@
         "FV-375": 1,
         "FV-376": 1,
         "FV-378": 1
+      },
+      "required_test_classes": {
+        "fv_reload_last_save_restarts_stabilization_after_a_missed_wake": {
+          "FV-224": 6,
+          "FV-224/B1": 6
+        }
       },
       "timeout_seconds": 3600
     },
@@ -2770,6 +2995,7 @@
         "fv_startup_closed_reload_refuses_every_edit",
         "fv_startup_console_request_between_bind_and_ready",
         "fv_startup_drain_waits_for_owners_and_no_longer",
+        "fv_startup_example_separates_private_status_from_management",
         "fv_startup_failed_prerequisite_never_reaches_a_listener",
         "fv_startup_first_failed_listener_is_kept",
         "fv_startup_first_stop_cause_stays",
@@ -2829,6 +3055,17 @@
         "FV-380": 1,
         "FV-381": 1
       },
+      "required_test_classes": {
+        "fv_startup_example_separates_private_status_from_management": {
+          "FV-380": 1
+        },
+        "fv_startup_status_address_is_separate_and_checked_for_loopback": {
+          "FV-380": 30
+        },
+        "fv_startup_status_listener_follows_the_lifecycle_model": {
+          "FV-380": 408
+        }
+      },
       "timeout_seconds": 1200
     },
     "testkit/generated": {
@@ -2868,7 +3105,9 @@
       "test_ids": [
         "fv_acceptor_belongs_to_connection",
         "fv_capture_bound_across_reads",
-        "fv_legacy_and_truncated_hellos"
+        "fv_https_failed_handshake_never_checks_credentials",
+        "fv_legacy_and_truncated_hellos",
+        "fv_wss_failed_handshake_never_consumes_tickets"
       ],
       "required_classes": {
         "FV-217": 1,
@@ -2880,6 +3119,14 @@
         "FV-220": 1,
         "FV-220/B1": 8,
         "FV-377": 1
+      },
+      "required_test_classes": {
+        "fv_https_failed_handshake_never_checks_credentials": {
+          "FV-377": 3
+        },
+        "fv_wss_failed_handshake_never_consumes_tickets": {
+          "FV-377": 4
+        }
       },
       "timeout_seconds": 1200
     },
@@ -2966,6 +3213,7 @@
         "fv_upgrade_releases_the_connection_before_logging_the_abort",
         "fv_upgrade_replacement_during_judgment_does_not_mix_versions",
         "fv_upgrade_replacement_keeps_use_records_and_judges_new_requests",
+        "fv_upgrade_replacing_u_does_not_retime_an_accepted_connection",
         "fv_upgrade_subprotocol_offers_follow_the_role_ticket_switch",
         "fv_upgrade_switched_connection_keeps_its_ticket_binding",
         "fv_upgrade_takes_the_rightmost_untrusted_forwarded_address",
@@ -3001,7 +3249,13 @@
         "FV-206": 1,
         "FV-206/B1": 1,
         "FV-236": 1,
-        "FV-236/B1": 1
+        "FV-236/B1": 1,
+        "FV-239": 1
+      },
+      "required_test_classes": {
+        "fv_upgrade_replacing_u_does_not_retime_an_accepted_connection": {
+          "FV-239": 8
+        }
       },
       "timeout_seconds": 3600
     },
@@ -3012,6 +3266,7 @@
         "fv_xtask_gate_stops_at_first_failure_and_passes_only_when_all_pass",
         "fv_xtask_keys_concurrent_runs_keep_one_whole_pair",
         "fv_xtask_keys_discard_removes_or_names_the_file",
+        "fv_xtask_keys_failed_writes_and_refused_cleanup_name_the_right_files",
         "fv_xtask_keys_never_overwrite_and_failures_leave_no_half_pair",
         "fv_xtask_keys_unusable_directory_creates_nothing",
         "fv_xtask_markers_attach_only_to_tests_and_none_is_dropped",
@@ -3030,6 +3285,11 @@
         "FV-401": 1,
         "FV-402": 1
       },
+      "required_test_classes": {
+        "fv_xtask_keys_failed_writes_and_refused_cleanup_name_the_right_files": {
+          "FV-401": 6
+        }
+      },
       "timeout_seconds": 1200
     }
   },
@@ -3038,31 +3298,31 @@
       "cases": 5000
     },
     "auth/generated": {
-      "cases": 24
+      "cases": 26
     },
     "catalog/generated": {
       "cases": 2
     },
     "config/generated": {
-      "cases": 19
+      "cases": 21
     },
     "credentials/generated": {
-      "cases": 22
+      "cases": 24
     },
     "duplex/generated": {
-      "cases": 17
+      "cases": 19
     },
     "exchange/generated": {
-      "cases": 15
+      "cases": 21
     },
     "frames/generated": {
-      "cases": 13
+      "cases": 14
     },
     "help/generated": {
       "cases": 2
     },
     "logging/generated": {
-      "cases": 19
+      "cases": 20
     },
     "logs/generated": {
       "cases": 2
@@ -3077,7 +3337,7 @@
       "cases": 2
     },
     "network/generated": {
-      "cases": 25
+      "cases": 27
     },
     "origins/generated": {
       "cases": 2
@@ -3089,7 +3349,7 @@
       "cases": 21
     },
     "reload/generated": {
-      "cases": 23
+      "cases": 24
     },
     "service/generated": {
       "cases": 13
@@ -3101,13 +3361,13 @@
       "cases": 16
     },
     "startup/generated": {
-      "cases": 23
+      "cases": 24
     },
     "testkit/generated": {
       "cases": 13
     },
     "tls/generated": {
-      "cases": 3
+      "cases": 5
     },
     "tray/generated": {
       "cases": 20
@@ -3116,10 +3376,10 @@
       "cases": 2
     },
     "upgrade/generated": {
-      "cases": 21
+      "cases": 22
     },
     "xtask/generated": {
-      "cases": 11
+      "cases": 12
     }
   },
   "scenario_exclusions": {
@@ -3345,20 +3605,20 @@
           ],
           "note": "준비 완료 시 길이 보존만 검사하며 대기·활성 버퍼와의 연결 및 내용은 제외",
           "properties": {
-            "coverage": "partial",
+            "coverage": "direct",
             "checks": [
               "exchange/generated"
             ],
-            "note": "WSS 미검증."
+            "note": "WS 제어 스트림과 실제 WSS에서 같은 메시지에 넣은 요청 뒤의 바이트와 이어서 보낸 데이터를 대조한다."
           }
         }
       ],
       "properties": {
-        "coverage": "partial",
+        "coverage": "direct",
         "checks": [
           "exchange/generated"
         ],
-        "note": "WSS와 실제 TCP/TLS 소켓은 쓰지 않았다."
+        "note": "제어 스트림과 실제 TCP·WSS에서 Mode I과 Mode II 양쪽 도착 순서를 검사한다. 요청 뒤의 데이터가 첫 중계 바이트인지, 이후 전송부터 종료까지 누락·중복이 없는지 확인한다."
       }
     },
     {
@@ -4333,11 +4593,11 @@
         }
       ],
       "properties": {
-        "coverage": "partial",
+        "coverage": "direct",
         "checks": [
           "duplex/generated"
         ],
-        "note": "TCP 형태의 제어 스트림 2~4세션에 읽기·쓰기 io_error만 주입함. dead_connection·WS 프로토콜 오류·panic이 다른 세션에 주는 영향은 생성하지 않음"
+        "note": "실제 중계 서비스의 제어 스트림 2~4세션 중 한쪽에 TCP 읽기·쓰기 오류, 끊김 판정, WS 프로토콜·텍스트·크기 오류 또는 작업 panic을 주입한다. 해당 세션의 종료 원인과 나머지 세션 전체의 양방향 바이트·수명·누적량을 확인한다. 전송 오류는 어댑터가 반환하는 타입으로 주입한다."
       }
     },
     {
@@ -4386,34 +4646,37 @@
       ],
       "source": "crates/app/src/relay/session.rs:BufferedDirection::poll_step",
       "description": "느린 수신자 쪽 미전송 데이터를 덮어쓰지 않고 B 안에서 읽기를 제한한다",
-      "coverage": "partial",
+      "coverage": "direct",
       "checks": [
-        "relay-stream/RelayStream/PeerEofDelivered"
+        "relay-stream/RelayStream/PeerEofDelivered",
+        "relay-stream/RelayStream/PreservedSlice"
       ],
-      "note": "미전송 한 단위 손실을 정상 EOF에서 탐지하지만 B와 부분 쓰기 길이는 없음",
+      "note": "B=1~3, 선읽기 0~B, 6바이트의 분할 읽기·쓰기와 대기에서 미전송 구간과 크기를 매번 대조한다. 엔진 한 방향의 검사이며 WS 내부 보유량은 별도다.",
       "boundaries": [
         {
           "id": "B1",
           "description": "B까지 찬 뒤 부분 쓰기와 읽기 재개가 반복됨",
-          "coverage": "partial",
+          "coverage": "direct",
           "checks": [
-            "relay-stream/RelayStream/PeerEofDelivered"
+            "relay-stream/RelayStream/PeerEofDelivered",
+            "relay-stream/RelayStream/PreservedSlice"
           ],
-          "note": "미전송 한 단위 손실을 정상 EOF에서 탐지하지만 B와 부분 쓰기 길이는 없음",
           "properties": {
             "coverage": "direct",
             "checks": [
-              "duplex/generated"
+              "duplex/generated",
+              "frames/generated"
             ]
           }
         }
       ],
       "properties": {
-        "coverage": "partial",
+        "coverage": "direct",
         "checks": [
-          "duplex/generated"
+          "duplex/generated",
+          "frames/generated"
         ],
-        "note": "엔진이 보유하는 바이트(B)를 제어 스트림에서 측정함. WS 어댑터 내부 보유 버퍼는 재지 않음"
+        "note": "TCP·WS·WSS 9조합에서 엔진과 어댑터가 보유한 평문을 방향별로 재고, B까지 정지·부분 재개 후 전량을 대조한다. TLS·커널 자체의 버퍼와 제어 프레임은 B가 아니다."
       }
     },
     {
@@ -4497,19 +4760,20 @@
       "coverage": "partial",
       "checks": [
         "relay-stream/RelayStream/FirstCauseStands",
-        "relay-stream/RelayStream/FinishedHasCause"
+        "relay-stream/RelayStream/FinishedHasCause",
+        "relay-stream/RelayStream/EndAtCleanupDeadline"
       ],
-      "note": "기한 신호와 종료 원인은 있으나 기한 내 종료 및 정확한 시간 초과 판정 속성은 없음",
+      "note": "첫 EOF 이후 E 도달 신호를 처리하면 반대 방향을 다시 폴링하지 않는다. 타이머 자체의 기동 시각과 스케줄 지연은 모델 밖이다.",
       "boundaries": [
         {
           "id": "B1",
           "description": "반대 방향이 끝나지 않은 채 E 도달",
-          "coverage": "partial",
+          "coverage": "direct",
           "checks": [
             "relay-stream/RelayStream/FirstCauseStands",
-            "relay-stream/RelayStream/FinishedHasCause"
+            "relay-stream/RelayStream/FinishedHasCause",
+            "relay-stream/RelayStream/EndAtCleanupDeadline"
           ],
-          "note": "기한 신호와 종료 원인은 있으나 기한 내 종료 및 정확한 시간 초과 판정 속성은 없음",
           "properties": {
             "coverage": "direct",
             "checks": [
@@ -4519,11 +4783,11 @@
         }
       ],
       "properties": {
-        "coverage": "partial",
+        "coverage": "direct",
         "checks": [
           "duplex/generated"
         ],
-        "note": "E는 ms 단위 가상 시계로 생성함. 첫 EOF가 WS인 조기 종료는 073에서 다루며 여기서는 TCP 첫 EOF만 생성"
+        "note": "가상 시계의 TCP와 WS·WSS 첫 종료, 실제 어댑터 8가지 순서에서 E 전 역방향 전달 또는 Close, E 만료와 종료 사유를 확인한다. WSS 서버 측 첫 종료는 엔진에서 판정한다."
       }
     },
     {
@@ -4582,7 +4846,7 @@
             "checks": [
               "network/generated"
             ],
-            "note": "끊김은 네트워크 차단이 아닌 주입한 판정. 같은 ID 재접속은 실제 진입점으로 확인"
+            "note": "모든 역할과 전송 조합에서 회수와 같은 ID 재접속은 확인한다. 커널이 K 안에 무응답을 감지하는지는 제외한다."
           }
         }
       ],
@@ -4591,7 +4855,7 @@
         "checks": [
           "network/generated"
         ],
-        "note": "keepalive의 K 안 감지는 관찰하지 않음. 전송 I/O가 DeadConnection을 내도록 주입한 뒤 실제 RelayService의 회수·재등록·다른 세션 보존만 판정. TCP 뷰어·서버 역할만이며 WS·WSS·Mode I 대상의 끊김은 주입하지 않음. 실제 패킷 차단은 관리자 권한/Linux netns 필요"
+        "note": "TCP·WS·WSS의 대기·활성 및 Mode I 양 끝에서 끊김 판정 후 상대 종료·자리 반환·같은 ID 재사용·다른 세션 유지를 확인한다. Windows에서 분류된 오류를 주입하므로 커널의 K 내 탐지는 제외한다."
       }
     },
     {
@@ -4622,7 +4886,7 @@
         "checks": [
           "network/generated"
         ],
-        "note": "K=11~12초(설정 최소값) 루프백만. 커널이 탐지 요청을 실제로 보냈는지는 관찰하지 않음"
+        "note": "루프백에서 K를 넘긴 뒤 정상 전송 재개를 판정한다. Linux의 keepalive 타이머 검사는 Windows 실행에서 제외되어 탐지 패킷 자체는 확인하지 않는다."
       }
     },
     {
@@ -5143,9 +5407,11 @@
       "coverage": "partial",
       "checks": [
         "ticket/Policy/ExactExpiry",
-        "ticket/Ticket/ValidAtRecord"
+        "ticket/Ticket/ValidAtRecord",
+        "ticket/Policy/SessionWindow",
+        "ticket/Policy/RecordAfterAdmission"
       ],
-      "note": "정책 검사 시점의 sx 동률은 검사. 기록 대기 중 sx 경과와 실제 101 전송은 미검사",
+      "note": "정책 검사·사용 기록·101 쓰기 결과·flush 후 남은 시간까지 구분한다. 기록 뒤 실패해도 사용을 되돌리지 않는다. 계약 1.9.3~1.9.5는 정책 검사 뒤 sx 경과 시 101 자체를 금지하지 않는다.",
       "boundaries": [
         {
           "id": "B1",
@@ -5168,7 +5434,7 @@
         "checks": [
           "credentials/generated"
         ],
-        "note": "사용 기록 잠금 대기 중 sx가 지나면 제품은 기록 시각에 sx를 다시 보지 않아 101 뒤 close 4013으로 끝낼 수 있다(계약 1.9.3은 검사 시점에 sx를 판정하고 설계는 남은 시간을 0으로 처리). 실접속 시험은 401 또는 101+4013이며 대기·활성 등록이 없음만 판정하고, 101 자체의 발송 금지는 판정하지 않는다."
+        "note": "WS·WSS 양 역할에서 정책 검사 시각의 exp+5·sx, 기록 시각과 101 flush 뒤 sx 도달을 구분한다. 101 이후 만료되면 첫 프레임 4013, 대기·세션 등록 없음과 다른 전송 방식에서 재사용 거절을 확인한다. 정책 검사 뒤 sx가 지난 경우 101 자체의 금지는 계약과 달라 단언하지 않는다."
       }
     },
     {
@@ -5713,11 +5979,11 @@
         }
       ],
       "properties": {
-        "coverage": "partial",
+        "coverage": "direct",
         "checks": [
           "frames/generated"
         ],
-        "note": "WS↔WS 평문, 메모리 전송만 측정. WSS의 rustls 내부 버퍼와 TCP 상대 조합은 미측정. 헤더 14바이트 선읽기를 B 밖으로 허용"
+        "note": "B보다 큰 WS·WSS 프레임과 TCP 상대를 포함해 평문 경계에서 B 초과·전량 보존 및 반대 방향 진행을 검사한다. TLS 송신 여유와 파이프는 구분하고 rustls 수신 버퍼와 커널 내부는 직접 재지 않는다."
       }
     },
     {
@@ -5960,11 +6226,11 @@
         }
       ],
       "properties": {
-        "coverage": "partial",
+        "coverage": "direct",
         "checks": [
           "frames/generated"
         ],
-        "note": "회수 시험은 실제 시간 ping 200ms/pong 1s. 기본 실행은 평문 WS 4사례, WSS와 전체 역할·상대 조합은 extended에서만"
+        "note": "가상 시계로 가장 오래된 ping의 만료 경계를 판정한다. 실제 WS·WSS 양 역할의 대기 및 TCP·WS·WSS 상대와의 활성 상태에서 무응답 시 끊김 원인과 회수를 확인한다(ping 200ms, pong 1초). 읽지 않는 TCP 상대의 역압력은 기본에서 뷰어, 확장에서 양 역할로 확인한다."
       }
     },
     {
@@ -9827,20 +10093,21 @@
       ],
       "source": "crates/adapters/src/windows_service.rs:service_main",
       "description": "중지 요청에는 G를 적용하되 중지 중 시스템 종료 알림은 유예를 끝낸다",
-      "coverage": "partial",
+      "coverage": "direct",
       "checks": [
-        "lifecycle/Lifecycle/ForceHasCause"
+        "lifecycle/Lifecycle/ForceHasCause",
+        "lifecycle/Lifecycle/ServiceControlOrder"
       ],
-      "note": "수락 가능한 제어는 환경 가정이며 SCM 거절·로그오프·OS 시한은 없다",
+      "note": "SCM이 제어를 전달한 뒤의 정책만 검사한다. G는 0과 양수로 나눈다. 실제 시스템 종료 통지 전달과 OS 시간 한도는 확인하지 않는다.",
       "boundaries": [
         {
           "id": "B1",
           "description": "중지 대기 중 두 번째 중지 대신 시스템 종료 도착",
-          "coverage": "partial",
+          "coverage": "direct",
           "checks": [
-            "lifecycle/Lifecycle/ForceHasCause"
+            "lifecycle/Lifecycle/ForceHasCause",
+            "lifecycle/Lifecycle/ServiceControlOrder"
           ],
-          "note": "수락 가능한 제어는 환경 가정이며 SCM 거절·로그오프·OS 시한은 없다",
           "properties": {
             "coverage": "partial",
             "checks": [
@@ -10148,22 +10415,23 @@
       ],
       "source": "crates/app/src/relay/target.rs:connect",
       "description": "Mode I 대상 소켓을 만들기 전에 뷰어와 별개의 L 자리를 확보한다",
-      "coverage": "partial",
+      "coverage": "direct",
       "checks": [
         "relay-stream/RelayStream/OneTargetPermit",
-        "relay-stream/RelayStream/FailureReleasesEverything"
+        "relay-stream/RelayStream/FailureReleasesEverything",
+        "relay-stream/RelayStream/PermitBeforeConnect"
       ],
-      "note": "빈 자리 분기는 있지만 허가 없이 연결 시도 금지를 직접 검사하지 않는다",
+      "note": "후보 1~2개, 첫 허용 후보에서 여유 유무, 대상 자리 확보와 연결 시도 사이에 종료·C 도달을 허용한다.",
       "boundaries": [
         {
           "id": "B1",
           "description": "뷰어가 마지막 자리를 차지해 대상 자리가 없음",
-          "coverage": "partial",
+          "coverage": "direct",
           "checks": [
             "relay-stream/RelayStream/OneTargetPermit",
-            "relay-stream/RelayStream/FailureReleasesEverything"
+            "relay-stream/RelayStream/FailureReleasesEverything",
+            "relay-stream/RelayStream/PermitBeforeConnect"
           ],
-          "note": "빈 자리 분기는 있지만 허가 없이 연결 시도 금지를 직접 검사하지 않는다",
           "properties": {
             "coverage": "direct",
             "checks": [
@@ -10173,11 +10441,11 @@
         }
       ],
       "properties": {
-        "coverage": "partial",
+        "coverage": "direct",
         "checks": [
           "exchange/generated"
         ],
-        "note": "L은 permit 수로 관찰했다. 실제 TCP 소켓 수는 세지 않았다."
+        "note": "제어 connector의 호출과 자리 수에 더해 실제 TCP·WSS 뷰어가 마지막 L을 쓸 때 대상 수락 대기열에 연결이 생기지 않고 자리 회복 후 첫 연결로 데이터가 전달되는지 본다. 패킷 캡처는 하지 않는다."
       }
     },
     {
@@ -10532,7 +10800,7 @@
         "checks": [
           "credentials/generated"
         ],
-        "note": "Windows 가상 콘솔(ConPTY)의 `admin passwd`만 실행했다. Unix 터미널 경로는 이 호스트에서 실행하지 않는다. 오류 뒤 복원은 입력 종료·길이 부족·불일치까지이며, 콘솔 읽기 API 자체의 실패는 유발하지 않았다."
+        "note": "Windows ConPTY에서 admin add·passwd의 입력·확인 중 Ctrl+C, 입력 종료, 길이 부족, 불일치, 성공에서 화면·숨김·모드 복원을 본다. Unix 신호와 콘솔 읽기 API 자체의 실패는 제외한다."
       }
     },
     {
@@ -10724,7 +10992,7 @@
             "checks": [
               "credentials/generated"
             ],
-            "note": "Windows 상속 ACL만 확인했다. 기존의 넓은 Unix 모드를 0600으로 바꾸는 분기는 이 호스트에서 실행하지 않았다."
+            "note": "Windows의 기존 파일 추가 권한이 사라지며 실패 시 기존 ACL과 바이트가 유지된다. Unix 권한은 이 호스트에서 판정하지 않는다."
           }
         }
       ],
@@ -10733,7 +11001,7 @@
         "checks": [
           "credentials/generated"
         ],
-        "note": "Windows에서는 새 계정 파일이 디렉터리의 상속 보호를 받는지를 SDDL로 확인한다(제품은 명시 ACL을 만들지 않으며 ACL은 운영자 책임). Unix 0600 분기는 이 호스트에서 실행하지 않았다."
+        "note": "Windows에서 새 파일·교체 성공 뒤의 상속 ACL과 교체를 OS가 거절한 뒤의 ACL·기존 바이트·임시 파일 정리를 확인한다. 디렉터리 ACL은 운영자가 제한한다. Unix 0600 경로는 Windows 실행 근거에 포함되지 않는다."
       }
     },
     {
@@ -11016,7 +11284,7 @@
         "checks": [
           "reload/generated"
         ],
-        "note": "tokio 가상 시계로 판정합니다. 실제 파일 읽기·검증 시간과 OS 알림 지연은 상한에 포함하지 않습니다."
+        "note": "가상 시계에서 알림을 놓친 뒤 첫 폴링과 안정화 도중 299·301·399ms에 마지막 저장이 온 경우를 확인한다. 마지막 파일의 적용·거절과 시간 상한을 대조하며 OS 지연과 실제 읽기·검증 소요 시간은 제외한다."
       }
     },
     {
@@ -11467,11 +11735,11 @@
         }
       ],
       "properties": {
-        "coverage": "partial",
+        "coverage": "direct",
         "checks": [
           "exchange/generated"
         ],
-        "note": "시험용 settings source를 바꿨다. 설정 API와 파일 재로드 경로는 거치지 않았다."
+        "note": "실행 중 파일과 관리 API로 루프백 대상을 제거·재허용한다. 교체 전후에 접속한 TCP·WSS 뷰어의 새 요청, 대상의 실제 연결 여부와 기존 세션 양방향 전송을 확인한다. 시도 도중 교체는 제어 스트림에서 검사한다."
       }
     },
     {
@@ -11494,7 +11762,7 @@
             "checks": [
               "network/generated"
             ],
-            "note": "기존·새 연결의 저장값과 적용 인자를 비교. Windows에서는 소켓에서 K를 다시 읽지 않음"
+            "note": "설정 교체 전후 B와 K 인자·탐지 횟수·keepalive 활성화를 확인한다. Windows에서는 유휴 시간·간격의 실제 소켓 값은 제외한다."
           }
         }
       ],
@@ -11503,7 +11771,7 @@
         "checks": [
           "network/generated"
         ],
-        "note": "Windows는 set_keepalive에 전달한 K와 keepalive·nodelay 활성만 확인하고 유휴·간격·횟수 읽기는 Linux에서만. B가 중계 버퍼에 미치는 효과와 업그레이드 시점 M·Kw는 판정하지 않음"
+        "note": "기존·수락 후 업그레이드·새 연결의 B·M·Kw를 실제 프레임·Close·Ping으로 비교한다. Mode I 대상을 포함해 TCP 옵션을 확인하지만 Windows에서 K의 유휴 시간과 간격은 소켓에서 다시 읽지 않는다."
       }
     },
     {
@@ -11522,20 +11790,21 @@
           "coverage": "none",
           "note": "기한 만료와 설정 교체가 서로 다른 시나리오다",
           "properties": {
-            "coverage": "partial",
+            "coverage": "direct",
             "checks": [
               "exchange/generated"
-            ],
-            "note": "G만 검사했고 요청 코드(serve.rs)의 G 읽기는 시험 코드가 대신했다."
+            ]
           }
         }
       ],
       "properties": {
-        "coverage": "partial",
+        "coverage": "direct",
         "checks": [
-          "exchange/generated"
+          "exchange/generated",
+          "network/generated",
+          "upgrade/generated"
         ],
-        "note": "H를 entry point가 설정에서 읽는 코드(net.rs)와 serve.rs가 G를 읽는 코드, 실제 설정 PATCH 경로는 거치지 않았다."
+        "note": "파일·PATCH 전후 실제 TCP·WSS의 H와 Windows 콘솔 종료의 G, 설정 교체 전후 관리 리스너·WS의 U, 가상 시계에서 W·C·E의 시작 값을 대조한다. U는 관리 소켓 및 WS 업그레이드 경로를 나눠 확인하며 Unix 종료 신호는 제외한다."
       }
     },
     {
@@ -12028,20 +12297,22 @@
       ],
       "source": "crates/adapters/src/config_edit.rs:replace_file",
       "description": "임시 파일 쓰기·교체 실패 시 디스크와 실행 값을 모두 유지한다",
-      "coverage": "none",
-      "note": "PatchRename은 항상 성공하고 임시 파일 정리 상태가 없다",
+      "coverage": "direct",
+      "note": "임시 파일 준비 또는 이름 변경 실패가 직전 디스크와 실행 값을 보존하는지 확인한다. 임시 파일 자체의 정리와 전원 장애는 제외한다.",
       "boundaries": [
         {
           "id": "B1",
           "description": "임시 파일 동기화 성공 뒤 이름 변경 실패",
-          "coverage": "none",
-          "note": "PatchRename은 항상 성공하고 임시 파일 정리 상태가 없다",
+          "coverage": "direct",
           "properties": {
             "coverage": "direct",
             "checks": [
               "config/generated"
             ]
-          }
+          },
+          "checks": [
+            "reload/ReloadConfig/FailedEditPreservesState"
+          ]
         }
       ],
       "properties": {
@@ -12049,8 +12320,11 @@
         "checks": [
           "config/generated"
         ],
-        "note": "임시 파일 write/flush/sync 호출 자체의 OS 오류는 만들지 않고 생성 직후·동기화 직후 비공개 훅 오류로 대신한다. 이름 변경 실패는 실제 파일시스템(임시 파일 삭제, Windows 삭제 공유 거부)으로 만든다. Unix 고유의 권한 실패는 만들지 않는다."
-      }
+        "note": "서비스 검사와 Windows 실행 파일에서 이름 변경을 OS가 거부하도록 하여 원본 바이트·revision·실행 값·임시 파일·사건을 확인한다. 임시 파일 쓰기·flush·sync 호출 자체의 OS 오류와 Unix 권한 오류는 제외한다."
+      },
+      "checks": [
+        "reload/ReloadConfig/FailedEditPreservesState"
+      ]
     },
     {
       "id": "FV-256",
@@ -12160,11 +12434,12 @@
       ],
       "source": "crates/app/src/management/config.rs:ConfigEditService::patch",
       "description": "유예 중 편집 경로는 유지하되 재로드 서비스가 닫힌 뒤에는 파일을 쓰지 않는다",
-      "coverage": "partial",
+      "coverage": "direct",
       "checks": [
-        "reload/ReloadConfig/NoWriteAfterClose"
+        "reload/ReloadConfig/NoWriteAfterClose",
+        "reload/ReloadConfig/GraceEdit"
       ],
-      "note": "닫힘 뒤 쓰기는 직접 검사하지만 유예 중 정상 편집 성공은 요구하지 않는다",
+      "note": "감시 정지 요청과 reload.close 사이의 유효 요청 수락 및 교체 성공 뒤 게시를 확인한다. 전달 시간이나 처리 완료까지의 지연은 제외한다.",
       "boundaries": [
         {
           "id": "B1",
@@ -12186,7 +12461,7 @@
         "checks": [
           "config/generated"
         ],
-        "note": "유예 중 실제 서버 프로세스 편집은 Windows ConPTY에서만 판정한다(tests/windows_console.rs 첨부, Unix 미실행). 닫힌 뒤 거절은 실제 ReloadService::close를 직접 호출하며 serve.rs의 종료 순서가 close를 호출하는 시점은 판정하지 않는다."
+        "note": "Windows에서 유예 중 연속 PATCH 후 실제 프로세스 종료를 조회·편집과 겹쳐 성공·응답 유실·최종 파일·종료 로그를 대조한다. 닫힘 뒤 잠금을 얻는 순서는 별도 서비스 시험만 강제하며 Unix 종료는 제외한다."
       }
     },
     {
@@ -15241,11 +15516,12 @@
       "coverage": "none",
       "note": "이 규칙을 판정하는 설계 검사가 없음",
       "properties": {
-        "coverage": "partial",
+        "coverage": "direct",
         "checks": [
-          "settings/generated"
+          "settings/generated",
+          "auth/generated"
         ],
-        "note": "참조 파일 내용 비표시는 응답에 끼운 여분 필드가 화면에 나오지 않는 것까지만 확인했다. 실제 서버 응답에 파일 내용이 없는지는 이 화면 시험의 범위가 아니다."
+        "note": "화면에서 키 순서·구역과 실행 값·파일 차이, 여분 필드 비표시를 확인한다. 실제 설정 조회·편집에서는 계정 파일, WSS 인증서·개인키, 뷰어 ticket 공개 키의 경로와 내용을 구분하고 유효하지 않은 참조 파일의 진단까지 검사한다."
       }
     },
     {
@@ -15477,11 +15753,11 @@
       "coverage": "none",
       "note": "이 규칙을 판정하는 설계 검사가 없음",
       "properties": {
-        "coverage": "partial",
+        "coverage": "direct",
         "checks": [
           "auth/generated"
         ],
-        "note": "활성 중계·스트림 바이트는 실제 serve 프로세스의 Mode I TCP 한 가지로만 확인. 대기 목록에 항목이 있는 응답, WS/WSS·Mode II 스트림은 미포함. 종료 실패 응답은 통제한 relay owner(실패 결과·채널 닫힘)로만 확인"
+        "note": "실제 프로세스의 Mode I TCP와 Mode II TCP·WS·WSS 대기·활성·종료 응답, 인증·종료 거절과 설정 응답에서 비밀과 원시 바이트를 검사한다. 종료 실패 500은 제어한 중계 작업으로 확인하며 임의 인코딩은 다루지 않는다."
       }
     },
     {
@@ -15501,7 +15777,7 @@
         "checks": [
           "logging/generated"
         ],
-        "note": "직접 호출한 로그 경로 오류와 실행 파일의 생성 비밀(중계 ID, 양방향 바이트, 잘못된 ID, ticket·공개 키, 헤더, 로그인 암호·계정명, 거절된 설정 값)만 판정했다. 관리 세션 쿠키·CSRF 토큰·암호 해시·TLS 개인키·Mode I 바이트·전달 주소 원문은 생성하지 않았고, 세션 생성·편집 API 경로와 Windows 서비스 출력은 빠졌다."
+        "note": "실제 서버의 HTTP·HTTPS 관리, WS·WSS 양 역할 ticket과 중계, TLS 거절·설정 오류에서 운영 로그·표준 출력·stderr·상태 답변·최근 로그와 관리 조회를 대조한다. 원문·16진수(대소문자)·10진 바이트 목록을 찾는다. Windows 서비스 실행과 임의 인코딩은 제외한다."
       }
     },
     {
@@ -15549,11 +15825,11 @@
       "coverage": "none",
       "note": "이 규칙을 판정하는 설계 검사가 없음",
       "properties": {
-        "coverage": "partial",
+        "coverage": "direct",
         "checks": [
           "config/generated"
         ],
-        "note": "편집 꺼짐·재시작 필요 해소의 '재시작'은 같은 파일로 새 ReloadService·ConfigEditService를 구성해 대신한다. 프로세스 재시작과 재로그인, 대시보드의 명시적 재요청 흐름은 판정하지 않는다."
+        "note": "실제 Windows 서버에서 편집 꺼짐·재시작 필요·쓰기 실패를 해소하고 필요할 때 재시작한다. 이전 세션·리비전 거절, 재로그인과 최신 요청 한 번만 게시, 파일·실행 값·사건을 검사한다. 대시보드 조작이 아닌 API 판정이다."
       }
     },
     {
@@ -15570,9 +15846,10 @@
       "properties": {
         "coverage": "partial",
         "checks": [
-          "reload/generated"
+          "reload/generated",
+          "config/generated"
         ],
-        "note": "다음 시작 적용은 실제 바이너리에서 tcp_viewer.listen과 metrics.enabled 두 값만 확인합니다. 나머지 재시작 키는 재로드 거절과 되돌림만 확인합니다."
+        "note": "실행 파일에서 tcp_viewer.listen·metrics.enabled와 management.config_edit·dashboard.poll_secs·recent_closed.max_entries의 재시작 적용을 확인한다. 나머지 재시작 키는 재로드 거절·되돌림 위주다."
       }
     },
     {
@@ -15676,14 +15953,17 @@
       ],
       "source": "crates/adapters/src/tls_listener.rs:poll_handshake",
       "description": "WSS와 관리 HTTPS는 TLS 협상이 실패하면 HTTP를 처리하거나 평문으로 전환하지 않는다",
-      "coverage": "none",
-      "note": "이 규칙을 판정하는 설계 검사가 없음",
+      "coverage": "direct",
+      "checks": [
+        "tls/Tls/NoPlaintext"
+      ],
+      "note": "두 리스너가 공통으로 쓰는 TlsIo에서 협상 성공 없이 HTTP 입력·출력을 허용하지 않는다. 리스너 조립과 라이브러리 내부는 모델 밖이다.",
       "properties": {
-        "coverage": "partial",
+        "coverage": "direct",
         "checks": [
           "tls/generated"
         ],
-        "note": "두 리스너의 TlsIo에서 협상 거절 후 평문 읽기·쓰기가 모두 실패하는지 판정한다. 요청 라우터 호출은 직접 관찰하지 않는다."
+        "note": "TlsIo의 협상 실패 뒤 읽기·쓰기 거절과 실제 HTTPS·WSS의 HTTP 응답 없음, 로그인 비밀번호 검사·ticket 소비·등록 없음을 확인한다. 같은 요청을 정상 TLS로 보내 성공하는지도 대조한다."
       }
     },
     {
@@ -15713,11 +15993,11 @@
       "coverage": "none",
       "note": "이 규칙을 판정하는 설계 검사가 없음",
       "properties": {
-        "coverage": "partial",
+        "coverage": "direct",
         "checks": [
           "logging/generated"
         ],
-        "note": "사건 형식 함수와 실행 파일의 TCP·WS 시작·수락 줄을 판정했다. WSS 수락 줄과 재로드 단계 경고의 실제 발행은 실행 파일로 만들지 않았다."
+        "note": "TCP·WS·WSS 수락, 시작 log_contract, 시작·재로드 경고의 listener·role·단계·항목을 실행 파일에서 검사한다. 외부에 실제로 바인드하지 않는다."
       }
     },
     {
@@ -15734,7 +16014,7 @@
         "checks": [
           "startup/generated"
         ],
-        "note": "config-v4 §1.2는 루프백을 권장하며 외부 주소를 금지하지 않는다. 주소 선택·경고·응답 분리를 확인하지만 목록의 루프백 전용 조건은 계약과 충돌한다."
+        "note": "OPS-032의 배포 예제는 루프백·관리 주소 분리·메트릭 꺼짐을 요구한다. 실제 응답의 본문·헤더에서 세션·주소·인증 표식의 부재를 판정한다. 명시적 외부 주소는 config-v4 §1.2에서 경고와 함께 허용하므로 모든 설정에서 루프백만 허용한다는 조건은 충족하지 않는다."
       }
     },
     {
@@ -15927,12 +16207,13 @@
       "scenarios": [],
       "source": "crates/tray/src/worker.rs:probe_readyz",
       "description": "실행 중은 SCM 실행 중, 설정 읽힘, 완전한 /readyz 200 상태 줄을 모두 확인한 경우에만 보인다",
-      "coverage": "partial",
+      "coverage": "direct",
       "checks": [
         "tray/Tray/RunningMeansReady",
-        "tray/Tray/ProbeComplete"
+        "tray/Tray/ProbeComplete",
+        "tray/Tray/ReadySnapshot"
       ],
-      "note": "상태 줄의 바이트 문법과 1초 마감은 축소해 검사",
+      "note": "한 조회에서 SCM 실행·설정 읽힘·요청 전송 완료·상태 줄의 LF와 200 여부를 결합한다. HTTP 문법은 유효 여부로 받고 실제 1초 대기는 제외한다.",
       "properties": {
         "coverage": "partial",
         "checks": [
@@ -15985,9 +16266,10 @@
       "coverage": "partial",
       "checks": [
         "tray/Tray/QuotedToken",
-        "tray/Tray/UniqueConfig"
+        "tray/Tray/UniqueConfig",
+        "tray/Tray/ReadOnlyResolvedConfig"
       ],
-      "note": "역슬래시 개수와 경로 문자는 축소해 검사",
+      "note": "인용부·경로 중복과 해석 뒤 파일 읽기 여부를 확인한다. 임의의 역슬래시 수와 전체 경로 문자열은 모델에 없다.",
       "properties": {
         "coverage": "partial",
         "checks": [
@@ -16116,15 +16398,16 @@
       "description": "ticket 키 생성이 실패하면 이번에 만든 개인키·공개 키의 한쪽만 남기지 않는다",
       "coverage": "partial",
       "checks": [
-        "tooling/Tooling/FailedKeysLeaveNoHalfPair"
+        "tooling/Tooling/FailedKeysLeaveNoHalfPair",
+        "tooling/Tooling/NamesRetainedKeys"
       ],
-      "note": "삭제까지 실패하는 경우는 검사 대상에서 제외",
+      "note": "공개 키와 개인키의 생성·쓰기·삭제를 분리한다. 삭제 거절 시 남은 경로마다 오류에 명시한다. OS가 삭제를 거부하면 파일이 전혀 남지 않음을 보장할 수 없다.",
       "properties": {
         "coverage": "partial",
         "checks": [
           "xtask/generated"
         ],
-        "note": "개인키·공개 키의 write_all 실패(디스크 가득 참 등)와 write_keys 안에서 삭제까지 실패하는 경로는 주입 수단이 없어 실행하지 않았다(discard의 삭제 실패는 직접 호출로만 확인). 공개 키 생성 실패는 존재 검사에 안 보이는 링크(Windows junction)로만 만들었다."
+        "note": "Windows에서 양 역할의 개인키·공개 키 파일을 생성한 뒤 실제 쓰기 실패와 제거를 확인한다. 두 파일을 모두 지우지 못하면 각 경로를 오류에 남겨야 한다. write_keys 전체에서 쓰기·삭제 실패를 동시에 강제하지는 않는다."
       }
     },
     {

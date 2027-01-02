@@ -1,5 +1,5 @@
 // attach: tests/windows_console.rs::pseudo_console
-//! FV-210: hidden entry of the real `vnc-relay admin passwd` in a real Windows
+//! FV-210: hidden entry of `vnc-relay admin add|passwd` in a real Windows
 //! pseudo console. A helper attached to the same console reads the input mode
 //! while the password is read and again after the command ended. The mode a
 //! console has at a visible prompt is the reference for "restored".
@@ -131,7 +131,7 @@ fn admin(fixture: &Fixture, command: &str) -> ConsoleProcess {
         &[
             OsStr::new("admin"),
             OsStr::new(command),
-            OsStr::new("alice"),
+            OsStr::new(if command == "add" { "bob" } else { "alice" }),
             OsStr::new("--config"),
             fixture.config.as_os_str(),
         ],
@@ -202,7 +202,8 @@ fn fv_console_password_entry_hides_and_restores() {
     ];
     let mut rng = Rng(0x0210_0001);
     let rounds = if crate::fv::extended() { 4 } else { 1 };
-    for round in 0..rounds {
+    for (round, command) in (0..rounds).flat_map(|n| [(n, "passwd"), (n, "add")]) {
+        let original = fs::read(&accounts).unwrap();
         for entry in entries {
             let password = rng.canary();
             let other = rng.canary();
@@ -223,10 +224,14 @@ fn fv_console_password_entry_hides_and_restores() {
                 Entry::Saved => (vec![line(&password), line(&password)], None),
             };
             let before = fs::read(&accounts).unwrap();
-            let mut terminal = admin(&fixture, "passwd");
+            let mut terminal = admin(&fixture, command);
             let mut observed = None;
             for (index, input) in inputs.iter().enumerate() {
-                let prompt = ["새 비밀번호:", "비밀번호 확인:"][index];
+                let prompt = match (index, command) {
+                    (0, "add") => "비밀번호:",
+                    (0, _) => "새 비밀번호:",
+                    _ => "비밀번호 확인:",
+                };
                 terminal.wait_for(prompt);
                 if index + 1 == inputs.len() {
                     // Stays attached until the command ended.
@@ -275,6 +280,10 @@ fn fv_console_password_entry_hides_and_restores() {
                 Entry::InterruptTyping | Entry::InterruptConfirming => crate::fv::hit("210 210/B1"),
                 _ => crate::fv::hit("210"),
             }
+        }
+        // The successful add was last. Each new round needs bob absent.
+        if command == "add" {
+            fs::write(&accounts, original).unwrap();
         }
     }
 }

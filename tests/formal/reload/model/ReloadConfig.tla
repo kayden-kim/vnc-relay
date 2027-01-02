@@ -24,6 +24,10 @@
 \* fault: no_generation_veto NoStaleCommit
 \* fault: no_stop_veto NoPublishAfterStop
 \* fault: no_closed_check NoWriteAfterClose
+\* fault: reject_grace GraceEdit
+\* fault: skip_grace_commit GraceEdit
+\* fault: publish_failed_temp FailedEditPreservesState
+\* fault: lose_file_on_rename_error FailedEditPreservesState
 \* fault: skip_final_check NoClobber
 \* fault: register_after_read StartupQueued
 \* fault: no_retry RetryHeals
@@ -71,7 +75,7 @@ vars == <<sc, disk, writes, pub, checked, held, boot, watched, proc, cpaths,
           ppc, rev, prep, late, stop, closed, pending, mixed, bad>>
 
 WatcherLocked == wpc \in {"validate", "commit"}
-PatchLocked == ppc \in {"check", "rename", "commit"}
+PatchLocked == ppc \in {"temp", "check", "rename", "commit"}
 (* The same predicate starts a poll episode and determines whether polling
    still has work. A PATCH can leave disk equal to the old baseline. *)
 PollDiff == pending \/ (\E p \in watched : disk[p] # proc[p])
@@ -301,17 +305,36 @@ PatchGet ==
 PatchStart ==
     /\ ppc = "ready" /\ ~WatcherLocked
     /\ \E next \in {"A", "B"} \ {rev} :
-         IF /\ (~closed \/ Break = "no_closed_check")
-            /\ disk.cfg = rev
-            /\ rev \in {"A", "B"}
-            /\ disk[AuxOf(disk.cfg)] # "bad"
-            /\ disk[AuxOf(next)] # "bad"
-         THEN /\ prep' = [c |-> next, k |-> disk[AuxOf(next)]]
-              /\ ppc' = "check"
-         ELSE ppc' = "done" /\ UNCHANGED prep
+         LET valid == /\ disk.cfg = rev /\ rev \in {"A", "B"}
+                      /\ disk[AuxOf(rev)] # "bad" /\ disk[AuxOf(next)] # "bad"
+         IN /\ IF valid /\ (~closed \/ Break = "no_closed_check")
+                  /\ ~(stop /\ Break = "reject_grace")
+               THEN /\ prep' = [c |-> next, k |-> disk[AuxOf(next)]]
+                    /\ ppc' = "temp"
+               ELSE ppc' = "done" /\ UNCHANGED prep
+            /\ bad' = Flag("grace", stop /\ ~closed /\ valid /\ ppc' # "temp")
     /\ UNCHANGED <<sc, disk, writes, pub, checked, held, boot, watched, proc,
                    cpaths, notify, failed, lost, wake, dirty, moved, wpc, cand,
-                   hashes, vk, rev, late, stop, closed, pending, mixed, bad>>
+                   hashes, vk, rev, late, stop, closed, pending, mixed>>
+
+(* Creation, write, flush and sync have the same observable success boundary.
+   Only the original file is in disk. An external save is a separate step. *)
+PatchTemp ==
+    /\ ppc = "temp" /\ ppc' = "check"
+    /\ UNCHANGED <<sc, disk, writes, pub, checked, held, boot, watched, proc,
+                   cpaths, notify, failed, lost, wake, dirty, moved, wpc, cand,
+                   hashes, vk, rev, prep, late, stop, closed, pending, mixed, bad>>
+
+PatchFailed ==
+    /\ ppc \in {"temp", "rename"}
+    /\ disk' = IF ppc = "rename" /\ Break = "lose_file_on_rename_error"
+               THEN [disk EXCEPT !.cfg = "X"] ELSE disk
+    /\ pub' = IF ppc = "temp" /\ Break = "publish_failed_temp" THEN prep ELSE pub
+    /\ ppc' = "done" /\ prep' = NoPair /\ late' = FALSE /\ rev' = "-"
+    /\ bad' = Flag("failedEdit", disk' # disk \/ pub' # pub)
+    /\ UNCHANGED <<sc, writes, checked, held, boot, watched, proc, cpaths, notify,
+                   failed, lost, wake, dirty, moved, wpc, cand, hashes, vk,
+                   stop, closed, pending, mixed>>
 
 (* `replace_file`: the temp file is synced, then the revision is read again. *)
 PatchCheck ==
@@ -339,12 +362,14 @@ PatchRename ==
    consume it, even when a prior `ApplyCommit` is still awaiting refresh. *)
 PatchCommit ==
     /\ ppc = "commit"
-    /\ pub' = prep /\ checked' = prep
+    /\ pub' = IF stop /\ Break = "skip_grace_commit" THEN pub ELSE prep
+    /\ checked' = prep
+    /\ bad' = Flag("grace", stop /\ pub' # prep)
     /\ pending' = (Break # "revert_patch") /\ mixed' = FALSE
     /\ ppc' = "done" /\ prep' = NoPair /\ late' = FALSE /\ rev' = "-"
     /\ UNCHANGED <<sc, disk, writes, held, boot, watched, proc, cpaths, notify,
                    failed, lost, wake, dirty, moved, wpc, cand, hashes, vk,
-                   stop, closed, bad>>
+                   stop, closed>>
 
 (* `watch_stop.send_replace(true)` *)
 Stop ==
@@ -374,7 +399,8 @@ Next ==
     \/ BootReadConfig \/ BootRegister \/ BootReadAux \/ BootBaseline
     \/ NotifyFail \/ Wake \/ Tick \/ Quiet
     \/ ApplyRead \/ ApplyValidate \/ ApplyCommit \/ Refresh \/ WatcherExit
-    \/ PatchGet \/ PatchStart \/ PatchCheck \/ PatchRename \/ PatchCommit
+    \/ PatchGet \/ PatchStart \/ PatchTemp \/ PatchCheck \/ PatchRename \/ PatchCommit
+    \/ PatchFailed
     \/ Stop \/ Close \/ Done
 
 (***************************************************************************)
@@ -397,6 +423,8 @@ Atomic == pub = checked
 NoStaleCommit == "stale" \notin bad
 NoPublishAfterStop == "stopped" \notin bad
 NoWriteAfterClose == "closed" \notin bad
+GraceEdit == "grace" \notin bad
+FailedEditPreservesState == "failedEdit" \notin bad
 NoClobber == "clobber" \notin bad
 StartupQueued == "startup" \notin bad
 RetryHeals == "retry" \notin bad

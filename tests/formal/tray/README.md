@@ -21,6 +21,8 @@ uv run --script scripts/formal_tlc.py tray
 | `QuotedToken` | 따옴표 안의 공백은 인수를 나누지 않는다 | 공백이 있는 설정 경로가 잘린다 |
 | `UniqueConfig` | `--config`가 중복되면 경로를 채택하지 않는다 | 잘못된 설정 파일로 준비 상태를 조회한다 |
 | `ProbeComplete` | 요청을 끝까지 보내고 줄바꿈으로 끝난 올바른 HTTP 200 상태 줄을 받아야 성공한다 | 불완전한 응답을 준비 완료로 표시한다 |
+| `ReadOnlyResolvedConfig` | 명령행에서 경로 하나를 채택했을 때만 `refresh`가 파일 읽기를 시도한다 | 경로가 없을 때 다른 설정 파일을 읽는다 |
+| `ReadySnapshot` | 한 조회에서 SCM 실행 중, 설정 읽기 성공, 완전한 200 상태 줄이 모두 있어야 실행 중으로 발표한다 | 설정 누락이나 중간에 끊긴 응답을 정상으로 표시한다 |
 | `AtMostOneIcon` | 아이콘은 한 사용자에 하나다 | 아이콘이 둘 생기고 서로 다른 요청을 보낸다 |
 | `RejectOnlyWhileHeld` | 다른 프로세스가 잠금을 보유할 때만 조용히 끝난다 | 남은 `tray.lock` 파일 때문에 앱이 다시 켜지지 않는다 |
 | `HandlerBeforeIcon` | 아이콘 이벤트 처리기를 아이콘보다 먼저 건다 | 마우스 이동 이벤트가 한도 없는 채널에 쌓인다 |
@@ -78,6 +80,7 @@ uv run --script scripts/formal_tlc.py tray
 | `crates/tray/src/worker.rs` | `spawn` | `Receive`, `Tick`, `ProcessEnd`. 채널 FIFO, 수행 전에 `handled` 기록 |
 | `crates/tray/src/worker.rs` | `perform` | `Perform`. 결과와 `Failure` 전송이 한 단계 |
 | `crates/tray/src/worker.rs` | `refresh` | `act`: `ReadRun`, `ReadScm`. `view`: `Query`, `Probe`. 조회 사이에 밖의 상태가 바뀔 수 있다 |
+| `crates/tray/src/worker.rs` | `refresh`, `read_config` | `args`: 해석 종료 뒤 파일 읽기 여부를 별도로 기록한다. `probe`: 한 번 조회한 SCM·설정 결과에서 시작해 필요할 때만 요청하고 응답 판정 후 snapshot을 만든다. 파일 내용과 상태 줄 문법은 각각 성공 여부로 받는다. |
 | `crates/tray/src/rules.rs` | `split_command, config_path` | ParseStep은 이스케이프 판정 후 따옴표 전환·공백·일반 문자를, ConfigStep은 옵션과 값을 읽는다. 인용부 분리(QuotedToken)나 중복 경로 허용(UniqueConfig)은 다른 설정을 읽게 한다. |
 | `crates/tray/src/worker.rs` | `probe_readyz` | ProbeStep은 요청 전송 2단위·상태 줄 3단위 안에서 LF와 올바른 200 응답을 확인한다(ProbeComplete). 미완료를 성공으로 보면 준비 표시가 틀린다. |
 | `crates/tray/src/rules.rs` | `Pending` | `Click`의 gate, `ApplyReply`의 `answer` |

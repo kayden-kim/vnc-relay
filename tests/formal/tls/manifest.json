@@ -2,6 +2,7 @@
   "schema_version": 1,
   "inputs": [
     "docs/specs/operations.md",
+    "docs/specs/websocket.md",
     "scripts/formal_contract.py",
     "scripts/formal_tlc.py"
   ],
@@ -9,6 +10,7 @@
   "tools": ["git", "java"],
   "commands": {
     "tls/Tls/Classification": ["python", "scripts/formal_tlc.py", "tls"],
+    "tls/Tls/NoPlaintext": ["python", "scripts/formal_tlc.py", "tls"],
     "tls/Tls/OneRecord": ["python", "scripts/formal_tlc.py", "tls"],
     "tls/Tls/Released": ["python", "scripts/formal_tlc.py", "tls"],
     "tls/Tls/StableAcceptor": ["python", "scripts/formal_tlc.py", "tls"]

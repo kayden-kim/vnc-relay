@@ -181,8 +181,9 @@ async fn over_websocket(
     bytes
 }
 
-async fn over_tcp(trailing: &[u8], up: &[u8], down: &[u8]) -> [u64; 2] {
-    let running = Running::start(false, Settings::default()).await;
+/// A TCP Viewer whose first bytes are `initial`, up to and including the
+/// greeting it gets back.
+async fn tcp_viewer(running: &Running, initial: &[u8]) -> (TcpStream, JoinHandle<()>) {
     let listener = target().await;
     let address = listener
         .local_addr()
@@ -190,6 +191,24 @@ async fn over_tcp(trailing: &[u8], up: &[u8], down: &[u8]) -> [u64; 2] {
     let (client, accepted) = tokio::join!(TcpStream::connect(address), listener.accept());
     let mut client = client.unwrap_or_else(|error| panic!("viewer connects: {error}"));
     let (accepted, peer) = accepted.unwrap_or_else(|error| panic!("accept: {error}"));
+    client
+        .write_all(initial)
+        .await
+        .unwrap_or_else(|error| panic!("request: {error}"));
+    let task = dispatch(
+        running,
+        TcpRelayStream::new(accepted),
+        context(running, EntryPoint::TcpViewer, peer),
+    );
+    let mut greeting = [0; VIEWER_GREETING.len()];
+    bounded(client.read_exact(&mut greeting))
+        .await
+        .unwrap_or_else(|error| panic!("greeting: {error}"));
+    (client, task)
+}
+
+async fn over_tcp(trailing: &[u8], up: &[u8], down: &[u8]) -> [u64; 2] {
+    let running = Running::start(false, Settings::default()).await;
     let mut server = bounded(TcpStream::connect(running.server_addr))
         .await
         .unwrap_or_else(|error| panic!("server connects: {error}"));
@@ -203,19 +222,7 @@ async fn over_tcp(trailing: &[u8], up: &[u8], down: &[u8]) -> [u64; 2] {
         .await;
     let mut initial = request("ID:100").to_vec();
     initial.extend_from_slice(trailing);
-    client
-        .write_all(&initial)
-        .await
-        .unwrap_or_else(|error| panic!("request: {error}"));
-    let task = dispatch(
-        &running,
-        TcpRelayStream::new(accepted),
-        context(&running, EntryPoint::TcpViewer, peer),
-    );
-    let mut greeting = [0; VIEWER_GREETING.len()];
-    bounded(client.read_exact(&mut greeting))
-        .await
-        .unwrap_or_else(|error| panic!("greeting: {error}"));
+    let (mut client, task) = tcp_viewer(&running, &initial).await;
     client
         .write_all(up)
         .await
@@ -294,6 +301,194 @@ fn websocket_endpoint(running: &Running, entry_point: EntryPoint) -> (Client, Jo
         },
         task,
     )
+}
+
+/// E of the sessions below. Reverse data is placed at half of it, so a slow
+/// machine has a second to spare.
+const CLOSE: Duration = Duration::from_secs(2);
+
+/// One endpoint as its client sees it.
+enum End {
+    Tcp(TcpStream),
+    WebSocket(Client),
+}
+
+impl End {
+    async fn send(&mut self, bytes: &[u8]) {
+        match self {
+            Self::Tcp(stream) => bounded(stream.write_all(bytes))
+                .await
+                .unwrap_or_else(|error| panic!("TCP payload: {error}")),
+            Self::WebSocket(client) => client.binary(bytes).await,
+        }
+    }
+
+    async fn receive(&mut self, len: usize) -> Vec<u8> {
+        match self {
+            Self::Tcp(stream) => read_tcp(stream, len).await,
+            Self::WebSocket(client) => receive_ws(client, len).await,
+        }
+    }
+
+    /// Ends this side's own direction: FIN on TCP, Close 1000 on WebSocket.
+    async fn finish(&mut self) {
+        match self {
+            Self::Tcp(stream) => bounded(stream.shutdown())
+                .await
+                .unwrap_or_else(|error| panic!("TCP half-close: {error}")),
+            Self::WebSocket(client) => client.close(Some(1000)).await,
+        }
+    }
+
+    /// The relay ends its direction towards this side, with no data before it.
+    async fn sees_end(&mut self) {
+        match self {
+            Self::Tcp(stream) => {
+                let mut byte = [0];
+                let count = bounded(stream.read(&mut byte))
+                    .await
+                    .unwrap_or_else(|error| panic!("TCP end: {error}"));
+                assert_eq!(count, 0, "data instead of the end");
+            }
+            Self::WebSocket(client) => {
+                let close = payload_frame(client).await;
+                assert_eq!(close.opcode, 8, "data instead of the Close");
+                assert_eq!(close.payload, 1000_u16.to_be_bytes());
+            }
+        }
+    }
+
+    /// The relay drops the transport without sending another byte.
+    async fn sees_drop(&mut self) {
+        let wire: &mut dyn Wire = match self {
+            Self::Tcp(stream) => stream,
+            Self::WebSocket(client) => &mut *client.wire,
+        };
+        let mut bytes = Vec::new();
+        let ended = time::timeout(CLOSE * 3, wire.read_to_end(&mut bytes)).await;
+        assert!(ended.is_ok(), "the session outlives E");
+        assert!(bytes.is_empty(), "{} bytes after the end", bytes.len());
+    }
+}
+
+/// One side ends first and the other never does. The reverse direction of a
+/// half-closed TCP side keeps flowing; a WebSocket side that sent Close gets
+/// its answer and nothing else. Either way the session ends at E.
+async fn second_end_never_comes(transports: [Transport; 2], first: usize, seed: u64) {
+    let case = format!("{transports:?} first={first}");
+    let mut rng = Rng(seed);
+    let settings = Settings {
+        close: CLOSE,
+        ..Settings::default()
+    };
+    let running = Running::start(transports[0] == Transport::Wss, settings).await;
+    let mut owners = Vec::new();
+    let mut server = if transports[1] == Transport::Tcp {
+        let stream = bounded(TcpStream::connect(running.server_addr))
+            .await
+            .unwrap_or_else(|error| panic!("server connects: {error}"));
+        End::Tcp(stream)
+    } else {
+        let (client, owner) = websocket_endpoint(&running, EntryPoint::WsServer);
+        owners.push(owner);
+        End::WebSocket(client)
+    };
+    server.send(&request("ID:38")).await;
+    running
+        .events
+        .wait(|line| line["event"] == "waiting_registered")
+        .await;
+    let viewer = if transports[0] == Transport::Tcp {
+        let (stream, owner) = tcp_viewer(&running, &request("ID:38")).await;
+        owners.push(owner);
+        End::Tcp(stream)
+    } else {
+        let mut client = running.connect().await;
+        client.binary(&request("ID:38")).await;
+        End::WebSocket(client)
+    };
+    let (mut closer, mut other) = if first == 0 {
+        (viewer, server)
+    } else {
+        (server, viewer)
+    };
+    let mut payload = || {
+        let len = 1 + rng.below(4_000);
+        rng.bytes(len)
+    };
+    let (before, mut reverse) = (payload(), payload());
+    other.send(&reverse).await;
+    assert_eq!(closer.receive(reverse.len()).await, reverse, "{case}");
+    closer.send(&before).await;
+    let began = time::Instant::now();
+    closer.finish().await;
+    assert_eq!(other.receive(before.len()).await, before, "{case}");
+    other.sees_end().await;
+    let half_closed = transports[first] == Transport::Tcp;
+    if !half_closed {
+        closer.sees_end().await;
+    }
+    for at in [Duration::ZERO, CLOSE / 2] {
+        time::sleep_until(began + at).await;
+        let late = payload();
+        other.send(&late).await;
+        if half_closed {
+            assert_eq!(closer.receive(late.len()).await, late, "{case} at {at:?}");
+            reverse.extend(late);
+        }
+    }
+    closer.sees_drop().await;
+    let elapsed = began.elapsed();
+    assert!(elapsed >= CLOSE, "{case}: ended after {elapsed:?}");
+    assert!(
+        elapsed < CLOSE + Duration::from_secs(3),
+        "{case}: ended after {elapsed:?}"
+    );
+    let closed = running
+        .events
+        .wait(|line| line["event"] == "session_closed")
+        .await;
+    assert_eq!(closed["close_cause"], "close_timeout", "{case}");
+    assert_eq!(closed["side"], ["viewer", "server"][first], "{case}");
+    let bytes = recent_bytes(&running, &closed).await;
+    assert_eq!(bytes[first], before.len() as u64, "{case}");
+    assert_eq!(bytes[1 - first], reverse.len() as u64, "{case}");
+    drop(other);
+    for owner in owners {
+        bounded(owner)
+            .await
+            .unwrap_or_else(|error| panic!("{case}: owner: {error}"));
+    }
+    running.assert_empty();
+    running.finish().await;
+    crate::fv::hit("038 038/B1");
+}
+
+/// Real TCP, WS and WSS adapters, each ending first once. The eight sessions
+/// wait for E side by side.
+#[tokio::test]
+async fn fv_duplex_wire_second_end_is_awaited_until_e() {
+    use Transport::{Tcp, Ws, Wss};
+    let rounds = if crate::fv::extended() { 4 } else { 1 };
+    for round in 0..rounds {
+        let run = |viewer: Transport, server: Transport, first: usize, seed: u64| {
+            Box::pin(second_end_never_comes(
+                [viewer, server],
+                first,
+                0x0382 + round * 8 + seed,
+            ))
+        };
+        tokio::join!(
+            run(Tcp, Tcp, 0, 0),
+            run(Tcp, Tcp, 1, 1),
+            run(Ws, Tcp, 0, 2),
+            run(Ws, Tcp, 1, 3),
+            run(Wss, Tcp, 0, 4),
+            run(Wss, Tcp, 1, 5),
+            run(Ws, Ws, 0, 6),
+            run(Ws, Ws, 1, 7),
+        );
+    }
 }
 
 /// Both endpoints are WebSocket. Whichever closes first gets no later data,

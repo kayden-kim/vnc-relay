@@ -30,6 +30,7 @@
     "tests/properties/auth/app_auth.rs",
     "tests/properties/auth/http.rs",
     "tests/properties/auth/restart.rs",
+    "tests/properties/auth/secrets.rs",
     "tests/properties/auth/slots.rs",
     "tests/relay_dead_peer_linux.rs",
     "tests/relay_entry_scenarios.rs",

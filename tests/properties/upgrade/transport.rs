@@ -543,6 +543,52 @@ async fn fv_upgrade_no_answer_starts_once_u_has_passed() {
     }
 }
 
+/// OPS-050: the age is between the two limits. A fresh accept and one
+/// retained across the same reload must therefore give opposite answers.
+#[tokio::test]
+async fn fv_upgrade_replacing_u_does_not_retime_an_accepted_connection() {
+    for role in [Role::Viewer, Role::Server] {
+        for (old, new) in [(1, 30), (30, 1)] {
+            let world = World::new(base(), false);
+            let mut settings = base();
+            settings.timeouts.tls_upgrade = Duration::from_secs(old);
+            world
+                .cell
+                .replace(ReloadSnapshot::new(candidate(settings.clone()), None, None));
+            let age = Duration::from_secs(5);
+            let (first, client) = pair();
+            let mut before = accepted(&client, Duration::ZERO, age);
+            before.settings = AcceptedSettings::from_settings(&world.cell.current().settings);
+            settings.timeouts.tls_upgrade = Duration::from_secs(new);
+            world
+                .cell
+                .replace(ReloadSnapshot::new(candidate(settings), None, None));
+            let (second, next) = pair();
+            let mut after = accepted(&next, Duration::ZERO, age);
+            after.settings = AcceptedSettings::from_settings(&world.cell.current().settings);
+            for (server, mut client, conn, limit) in
+                [(first, client, before, old), (second, next, after, new)]
+            {
+                client.write_all(&request(role, &[])).unwrap();
+                let mut wire = Wire::Plain(server);
+                let step = upgrade(&mut wire, &conn, &world.shared, &mut None, &mut None)
+                    .await
+                    .unwrap();
+                drop(wire);
+                let answer = drain(&mut client);
+                if limit == 1 {
+                    assert!(matches!(step, Step::TimedOut));
+                    assert!(answer.is_empty());
+                } else {
+                    assert!(matches!(step, Step::Switched { .. }));
+                    assert!(answer.starts_with(b"HTTP/1.1 101 "));
+                }
+                crate::fv::hit("239");
+            }
+        }
+    }
+}
+
 #[tokio::test]
 async fn fv_upgrade_hands_over_only_after_the_101_is_written() {
     let signer = Signer::generate();

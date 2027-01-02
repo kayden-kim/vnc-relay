@@ -5,6 +5,7 @@ CONSTANT Break
 \* fault: keep_capture Released
 \* fault: switch_acceptor StableAcceptor
 \* fault: guess_version Classification
+\* fault: plaintext_fallback NoPlaintext
 VARIABLES phase, current, selected, used, size, capture, hello, rejected
 vars == <<phase,current,selected,used,size,capture,hello,rejected>>
 Init == /\ phase = "accept" /\ current \in {"none","A"} /\ selected = "none" /\ used = "none"
@@ -23,12 +24,19 @@ Succeed == /\ phase = "handshake" /\ size = 2 /\ hello # "legacy"
 Fail == /\ phase = "handshake" /\ phase' = "failed" /\ capture' = FALSE /\ size' = 0
         /\ rejected' = (hello = "legacy" \/ (hello = "incomplete" /\ Break = "guess_version"))
         /\ UNCHANGED <<current,selected,used,hello>>
+\* One application I/O attempt after poll_handshake returns. Reads expose
+\* request bytes to HTTP; writes expose response bytes to the peer.
+ApplicationIO == /\ phase \in {"established", "failed"}
+                 /\ phase' \in IF phase = "established" \/ Break = "plaintext_fallback"
+                               THEN {"httpRead", "httpWrite"} ELSE {"refused"}
+                 /\ UNCHANGED <<current,selected,used,size,capture,hello,rejected>>
 Shutdown == /\ phase # "accept" /\ phase # "closed" /\ phase' = "closed" /\ capture' = FALSE /\ size' = 0
             /\ UNCHANGED <<current,selected,used,hello,rejected>>
 Done == phase = "closed" /\ UNCHANGED vars
-Next == Accept \/ Reload \/ Read \/ Succeed \/ Fail \/ Shutdown \/ Done
+Next == Accept \/ Reload \/ Read \/ Succeed \/ Fail \/ ApplicationIO \/ Shutdown \/ Done
 OneRecord == size <= 2
 Released == phase # "handshake" => ~capture /\ size = 0
 StableAcceptor == used # "none" => used = selected
 Classification == rejected => hello = "legacy"
+NoPlaintext == phase \in {"httpRead", "httpWrite"} => used # "none"
 =============================================================================

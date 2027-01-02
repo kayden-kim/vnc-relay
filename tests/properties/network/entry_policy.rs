@@ -1,12 +1,13 @@
 // attach: crates/adapters/tests/websocket_scenarios.rs
 //! The six real entry points of one relay: address policy, allow-list
-//! replacement around live connections, idle keepalive, and the reclaim after
-//! a dead-peer verdict.
+//! replacement around live connections, limits fixed per connection, idle
+//! keepalive, and the reclaim after a dead-peer verdict on every transport and
+//! on Mode I targets.
 use super::*;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use vnc_relay_adapters::net::TcpRelayStream;
-use vnc_relay_application::ports::RelayStreamError;
+use vnc_relay_application::ports::{RelayStreamError, TargetError, TargetGateway};
 use vnc_relay_application::settings::Settings;
 use vnc_relay_domain::deny_list::{DenyEntry, DenyList};
 
@@ -187,15 +188,79 @@ async fn until(mut done: impl FnMut() -> bool) {
     .await;
 }
 
-async fn drained(running: &Running) {
+/// Waits until `sessions` active sessions hold every remaining resource.
+async fn settled<C>(running: &Running, runtime: &RelayRuntime<C>, sessions: usize) {
     until(|| {
-        let snapshot = running.runtime.snapshot(running.clock.as_ref());
-        running.budget.current() == 0
+        let snapshot = runtime.snapshot(running.clock.as_ref());
+        running.budget.current() as usize == 2 * sessions
             && running.waiting_budget.current() == 0
+            && snapshot.target_connecting == 0
             && snapshot.waiting.is_empty()
-            && snapshot.active.is_empty()
+            && snapshot.active.len() == sessions
     })
     .await;
+}
+
+async fn drained(running: &Running) {
+    settled(running, &running.runtime, 0).await;
+}
+
+/// An endpoint that waits under `id`.
+async fn registered(running: &Running, transport: Transport, server: bool, id: &str) -> Peer {
+    let first = mark(running);
+    let mut peer = open(running, transport, server, 1).await;
+    peer.send(&request(id)).await;
+    line_since(running, first, |line| line["event"] == "waiting_registered").await;
+    peer
+}
+
+/// Sends the relay request that completes a session.
+async fn started(running: &Running, peer: &mut Peer, value: &str) -> Value {
+    let first = mark(running);
+    peer.send(&request(value)).await;
+    line_since(running, first, |line| line["event"] == "session_started").await
+}
+
+/// Whole seconds left on the kernel keepalive timer of each established
+/// socket that `picks` selects by local and remote port. `None` while the
+/// socket has another timer, such as a retransmission, or none at all.
+#[cfg(target_os = "linux")]
+fn keepalive_left(picks: impl Fn(u16, u16) -> bool) -> Vec<Option<u64>> {
+    let table = std::fs::read_to_string("/proc/self/net/tcp")
+        .unwrap_or_else(|e| panic!("socket table: {e}"));
+    let port = |address: &str| {
+        let (_, port) = address.split_once(':')?;
+        u16::from_str_radix(port, 16).ok()
+    };
+    table
+        .lines()
+        .skip(1)
+        .filter_map(|line| {
+            // sl, local, remote, state, queues, timer:ticks, ...
+            let fields: Vec<&str> = line.split_whitespace().collect();
+            let &[_, local, remote, state, _, timer, ..] = fields.as_slice() else {
+                return None;
+            };
+            if state != "01" || !picks(port(local)?, port(remote)?) {
+                return None;
+            }
+            let (kind, ticks) = timer.split_once(':')?;
+            let ticks = u64::from_str_radix(ticks, 16).ok()?;
+            // Timer 2 is keepalive. The table counts 100 ticks per second.
+            Some((kind == "02").then_some(ticks / 100))
+        })
+        .collect()
+}
+
+#[cfg(target_os = "linux")]
+fn entry_ports(running: &Running) -> [u16; 4] {
+    [
+        running.viewer_addr,
+        running.server_addr,
+        running.ws_addr,
+        running.wss_addr,
+    ]
+    .map(|address| address.port())
 }
 
 async fn closed_silently(tcp: &mut TcpStream) {
@@ -595,6 +660,7 @@ async fn fv_network_idle_connections_outlive_the_keepalive_period() {
         }
     }
     // Mode I: the relay's own target sockets idle as well.
+    let mut target_ports = Vec::new();
     for (index, transport) in TRANSPORTS.into_iter().enumerate() {
         let listener = target().await;
         let to = listener
@@ -609,6 +675,7 @@ async fn fv_network_idle_connections_outlive_the_keepalive_period() {
         line_since(&running, first, |line| line["event"] == "session_started").await;
         let mut server = Peer::Tcp(accepted);
         exchange(&mut viewer, &mut server, index as u8, 32).await;
+        target_ports.push(to.port());
         pairs.push((viewer, server));
     }
     let id = request("ID:40100");
@@ -622,6 +689,24 @@ async fn fv_network_idle_connections_outlive_the_keepalive_period() {
 
     // K is at most 12 s here. Nothing is sent meanwhile.
     time::sleep(Duration::from_secs(14)).await;
+
+    // Every relay socket idled longer than its 10 s, so the kernel has probed
+    // it. Without an answer it would be closed by now.
+    #[cfg(target_os = "linux")]
+    {
+        let entries = entry_ports(&running);
+        until(|| {
+            let left = keepalive_left(|local, remote| {
+                entries.contains(&local) || target_ports.contains(&remote)
+            });
+            // Both ends of 9 Mode II and 3 Mode I sessions, and one waiting.
+            left.len() == 2 * 12 + 1
+                && left
+                    .iter()
+                    .all(|left| left.is_some_and(|seconds| seconds <= 10))
+        })
+        .await;
+    }
 
     assert_eq!(
         running
@@ -645,10 +730,229 @@ async fn fv_network_idle_connections_outlive_the_keepalive_period() {
     running.finish().await;
 }
 
+/// K as the socket itself reports it. socket2 reads the idle time and the
+/// interval back on Linux only.
+fn assert_keepalive(socket: &TcpStream, k: &KeepaliveSettings) {
+    let socket = socket2::SockRef::from(socket);
+    let got = |result: io::Result<u32>| result.unwrap_or_else(|e| panic!("keepalive: {e}"));
+    assert_eq!(got(socket.keepalive().map(u32::from)), 1);
+    assert_eq!(got(socket.tcp_keepalive_retries()), k.tcp_probes);
+    #[cfg(target_os = "linux")]
+    {
+        let got = |result: io::Result<Duration>| result.unwrap_or_else(|e| panic!("K: {e}"));
+        assert_eq!(got(socket.tcp_keepalive_time()), k.tcp_idle);
+        assert_eq!(got(socket.tcp_keepalive_interval()), k.tcp_interval);
+    }
+}
+
+fn websocket(peer: Peer) -> Client {
+    match peer {
+        Peer::WebSocket(client) => client,
+        Peer::Tcp(_) => panic!("expected a WebSocket peer"),
+    }
+}
+
+/// Receives `expected` at a WebSocket viewer. The relay sends each read from
+/// the other side as one frame, so the largest frame shows that side's B. A
+/// Ping here fails the case.
+async fn largest_frame(viewer: &mut Client, expected: &[u8]) -> usize {
+    let mut bytes = Vec::with_capacity(expected.len());
+    let mut largest = 0;
+    while bytes.len() < expected.len() {
+        let frame = viewer.frame().await;
+        assert!(
+            matches!(frame.opcode, 0 | 2),
+            "opcode {} on a viewer upgraded with a 30 s Ping",
+            frame.opcode
+        );
+        largest = largest.max(frame.payload.len());
+        bytes.extend_from_slice(&frame.payload);
+    }
+    assert!(bytes == expected, "relayed bytes changed");
+    largest
+}
+
+#[tokio::test]
+async fn fv_network_open_connections_keep_their_buffer_message_and_ping_limits() {
+    let mut rng = Rng(0x1238);
+    let running =
+        Running::start_configured(false, KEEPALIVE, Duration::from_secs(60), |settings| {
+            settings.limits.relay_connections = 16;
+            // Two connections stay half-way while the settings change.
+            settings.timeouts.handshake = Duration::from_secs(30);
+            settings.timeouts.tls_upgrade = Duration::from_secs(30);
+        })
+        .await;
+    let gateway = TcpTargetGateway::new(running.cell.clone());
+    let apply = |buffer: usize, message: usize, keepalive: KeepaliveSettings| {
+        update_settings(&running, |settings| {
+            settings.limits.buffer_bytes = buffer as u32;
+            settings.limits.ws_message_bytes = message as u32;
+            settings.keepalive = keepalive;
+        });
+    };
+    for round in 0..if crate::fv::extended() { 24 } else { 6 } {
+        let transport = [Transport::Ws, Transport::Wss][round % 2];
+        // The test client accepts frames up to M, the smallest message limit.
+        let old_buffer = 40_000 + rng.below(20_000) as usize;
+        let new_buffer = B + rng.below(B as u64 / 2) as usize;
+        let old_k = KeepaliveSettings {
+            tcp_idle: Duration::from_secs(3600),
+            tcp_probes: 4 + rng.below(17) as u32,
+            ..KEEPALIVE
+        };
+        let new_k = KeepaliveSettings {
+            tcp_idle: Duration::from_secs(10),
+            tcp_interval: Duration::from_secs(1),
+            tcp_probes: 1 + rng.below(3) as u32,
+            ws_ping: Duration::from_millis(200),
+            ws_pong_timeout: Duration::from_secs(10),
+        };
+        apply(old_buffer, 2 * M, old_k);
+
+        let ids: [String; 4] = std::array::from_fn(|i| format!("ID:{}", 70_000 + 4 * round + i));
+        let mut viewers = Vec::new();
+        for id in &ids {
+            viewers.push(websocket(registered(&running, transport, false, id).await));
+        }
+        // Mode I: this viewer names its target only after the change.
+        viewers.push(websocket(open(&running, transport, false, 1).await));
+        let mut early = open(&running, Transport::Tcp, true, 1).await;
+        started(&running, &mut early, &ids[0]).await;
+        // Accepted before the change, upgraded after it.
+        let late = from(1, running.ws_addr).await;
+        until(|| running.budget.current() == 7).await;
+        let listener = target().await;
+        let to = listener
+            .local_addr()
+            .unwrap_or_else(|e| panic!("target address: {e}"));
+        let dialed = target().await;
+        let dial = dialed
+            .local_addr()
+            .unwrap_or_else(|e| panic!("dialed address: {e}"));
+        let old_target = gateway
+            .connect(dial)
+            .await
+            .unwrap_or_else(|e| panic!("dial before the change: {e}"))
+            .into_inner();
+
+        apply(new_buffer, M, new_k);
+
+        let new_target = gateway
+            .connect(dial)
+            .await
+            .unwrap_or_else(|e| panic!("dial after the change: {e}"))
+            .into_inner();
+        assert_keepalive(&old_target, &old_k);
+        assert_keepalive(&new_target, &new_k);
+        let mut late = wrap(late, false).await;
+        let response = late.http(&upgrade_from(true, 1)).await;
+        assert!(response.starts_with("HTTP/1.1 101 "), "{response}");
+        let mut late = Peer::WebSocket(late);
+        started(&running, &mut late, &ids[1]).await;
+        let mut fresh_tcp = open(&running, Transport::Tcp, true, 1).await;
+        started(&running, &mut fresh_tcp, &ids[2]).await;
+        let mut fresh_ws = open(&running, Transport::Ws, true, 1).await;
+        started(&running, &mut fresh_ws, &ids[3]).await;
+        let first = mark(&running);
+        viewers[4].binary(&request(&to.to_string())).await;
+        let (accepted, _) = bounded(listener.accept())
+            .await
+            .unwrap_or_else(|e| panic!("target accept: {e}"));
+        line_since(&running, first, |line| line["event"] == "session_started").await;
+        let mut servers = [early, late, fresh_tcp, fresh_ws, Peer::Tcp(accepted)];
+
+        // K of the sockets inside the real entry points and of the target.
+        #[cfg(target_os = "linux")]
+        {
+            let entries = entry_ports(&running);
+            until(|| {
+                let left = keepalive_left(|local, _| entries.contains(&local));
+                let count = |wanted: fn(u64) -> bool| {
+                    left.iter().filter(|left| left.is_some_and(wanted)).count()
+                };
+                // Five viewers and two servers were accepted before the change.
+                left.len() == 9
+                    && count(|seconds| seconds > 600) == 7
+                    && count(|seconds| seconds <= 10) == 2
+            })
+            .await;
+            until(|| {
+                let left = keepalive_left(|_, remote| remote == to.port());
+                left.len() == 1 && left[0].is_some_and(|seconds| seconds <= 10)
+            })
+            .await;
+        }
+
+        // Kw is fixed at the upgrade: 200 ms here, and 30 s on every viewer.
+        for index in [1, 3] {
+            let Peer::WebSocket(server) = &mut servers[index] else {
+                panic!("WebSocket server");
+            };
+            let frame = server.frame().await;
+            assert_eq!(frame.opcode, 9, "Ping with the interval of the upgrade");
+            server.send(10, true, &frame.payload).await;
+        }
+        for (index, (viewer, server)) in viewers.iter_mut().zip(&mut servers).enumerate() {
+            let seed = (16 * round + index) as u8;
+            // B is fixed at accept. A target uses the B of its viewer.
+            let accepted_before = matches!(index, 0 | 1 | 4);
+            let bytes = payload(seed, M);
+            let mut largest = 0;
+            for _ in 0..4 {
+                server.send(&bytes).await;
+                largest = largest.max(largest_frame(viewer, &bytes).await);
+            }
+            if accepted_before {
+                assert!(
+                    largest > new_buffer && largest <= old_buffer,
+                    "case {index}: {largest} bytes with B {old_buffer}, then {new_buffer}"
+                );
+            } else {
+                assert!(
+                    largest <= new_buffer,
+                    "case {index}: {largest} bytes with B {new_buffer}"
+                );
+            }
+            // M is fixed at the upgrade, and every viewer upgraded with 2 M.
+            let large = payload(!seed, M + 1);
+            viewer.binary(&large).await;
+            assert!(
+                server.data(large.len()).await == large,
+                "case {index}: message above the later M"
+            );
+            crate::fv::hit("238 238/B1");
+        }
+        for index in [1, 3] {
+            let Peer::WebSocket(server) = &mut servers[index] else {
+                panic!("WebSocket server");
+            };
+            // The frame header alone already exceeds M.
+            bounded(server.wire.write_all(&masked_header(2, true, M + 1)))
+                .await
+                .unwrap_or_else(|e| panic!("oversized header: {e}"));
+            let close = loop {
+                let frame = server.frame().await;
+                if frame.opcode != 9 {
+                    break frame;
+                }
+            };
+            assert_eq!(close.opcode, 8);
+            assert_eq!(&close.payload[..2], &1009_u16.to_be_bytes());
+            crate::fv::hit("238");
+        }
+        drop((viewers, servers));
+        drained(&running).await;
+    }
+    running.finish().await;
+}
+
 /// Stands in for the socket error that the kernel raises after K: the
 /// transport reports a dead peer on demand.
 #[derive(Default)]
 struct DeadSwitch {
+    /// Raise the plain kernel error, for a socket whose owner classifies it.
+    kernel: bool,
     dead: AtomicBool,
     wakers: Mutex<Vec<Waker>>,
 }
@@ -657,7 +961,11 @@ impl DeadSwitch {
     fn poll(&self, cx: &Context<'_>) -> io::Result<()> {
         let mut wakers = lock(&self.wakers);
         if self.dead.load(Ordering::SeqCst) {
-            return Err(RelayStreamError::DeadConnection.into_io_error());
+            return Err(if self.kernel {
+                io::ErrorKind::TimedOut.into()
+            } else {
+                RelayStreamError::DeadConnection.into_io_error()
+            });
         }
         if !wakers.iter().any(|waker| waker.will_wake(cx.waker())) {
             wakers.push(cx.waker().clone());
@@ -675,12 +983,13 @@ impl DeadSwitch {
     }
 }
 
-struct DyingStream {
-    inner: TcpRelayStream,
+/// A TCP relay stream, or the socket below TLS and WebSocket frames.
+struct DyingStream<S> {
+    inner: S,
     switch: Arc<DeadSwitch>,
 }
 
-impl AsyncRead for DyingStream {
+impl<S: AsyncRead + Unpin> AsyncRead for DyingStream<S> {
     fn poll_read(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
@@ -692,7 +1001,7 @@ impl AsyncRead for DyingStream {
     }
 }
 
-impl AsyncWrite for DyingStream {
+impl<S: AsyncWrite + Unpin> AsyncWrite for DyingStream<S> {
     fn poll_write(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
@@ -701,6 +1010,20 @@ impl AsyncWrite for DyingStream {
         let this = self.get_mut();
         this.switch.poll(cx)?;
         Pin::new(&mut this.inner).poll_write(cx, bytes)
+    }
+
+    fn poll_write_vectored(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buffers: &[io::IoSlice<'_>],
+    ) -> Poll<io::Result<usize>> {
+        let this = self.get_mut();
+        this.switch.poll(cx)?;
+        Pin::new(&mut this.inner).poll_write_vectored(cx, buffers)
+    }
+
+    fn is_write_vectored(&self) -> bool {
+        self.inner.is_write_vectored()
     }
 
     fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
@@ -712,7 +1035,7 @@ impl AsyncWrite for DyingStream {
     }
 }
 
-impl RelayStream for DyingStream {
+impl RelayStream for DyingStream<TcpRelayStream> {
     fn transport(&self) -> Transport {
         self.inner.transport()
     }
@@ -730,28 +1053,142 @@ impl RelayStream for DyingStream {
     }
 }
 
-/// A TCP endpoint of the real relay service whose transport can turn dead.
-async fn dying(running: &Running, server: bool, id: &str) -> (TcpStream, Arc<DeadSwitch>) {
+/// The real target gateway, with a switch on each socket it connects.
+struct DyingGateway {
+    inner: TcpTargetGateway,
+    dialed: Arc<Mutex<Vec<Arc<DeadSwitch>>>>,
+}
+
+impl TargetGateway for DyingGateway {
+    type Stream = DyingStream<TcpRelayStream>;
+
+    async fn resolve(&self, name: &str) -> Result<Vec<std::net::IpAddr>, TargetError> {
+        self.inner.resolve(name).await
+    }
+
+    async fn connect(&self, address: SocketAddr) -> Result<Self::Stream, TargetError> {
+        let inner = self.inner.connect(address).await?;
+        let switch = Arc::new(DeadSwitch::default());
+        lock(&self.dialed).push(Arc::clone(&switch));
+        Ok(DyingStream { inner, switch })
+    }
+}
+
+/// A second registry of the same service and budgets whose targets can die.
+struct Targets {
+    runtime: Arc<RelayRuntime<DyingGateway>>,
+    dialed: Arc<Mutex<Vec<Arc<DeadSwitch>>>>,
+}
+
+impl Targets {
+    fn new(running: &Running) -> Self {
+        let dialed = Arc::default();
+        let gateway = DyingGateway {
+            inner: TcpTargetGateway::new(running.cell.clone()),
+            dialed: Arc::clone(&dialed),
+        };
+        let runtime = Arc::new(RelayRuntime::new(
+            gateway,
+            Arc::new(RelayIdKey::generate().unwrap_or_else(|e| panic!("relay key: {e:?}"))),
+            Arc::new(SessionIdKey::from_bytes(&[0x62; 32])),
+            Arc::clone(&running.budget),
+            Arc::clone(&running.waiting_budget),
+            RelayRuntimeConfig { recent_closed: 32 },
+            running.cell.clone(),
+        ));
+        Self { runtime, dialed }
+    }
+}
+
+/// Runs the initial exchange of `stream` in the real relay service and hands
+/// it to the registry of the entry points, or to `targets`.
+async fn relayed<S: RelayStream + 'static>(
+    running: &Running,
+    targets: Option<&Targets>,
+    stream: S,
+    context: ConnectionContext,
+    mut peer: Peer,
+    value: &str,
+) -> Peer {
+    let permit = running
+        .budget
+        .try_acquire(8)
+        .unwrap_or_else(|| panic!("admission"));
+    let lifecycle = match targets {
+        Some(targets) => targets.runtime.lifecycle(),
+        None => running.runtime.lifecycle(),
+    };
+    let prepare = running
+        .service
+        .handle_connection(stream, context, None, permit, lifecycle);
+    let send = async {
+        if matches!(
+            context.entry_point,
+            EntryPoint::TcpViewer | EntryPoint::WsViewer | EntryPoint::WssViewer
+        ) {
+            match &mut peer {
+                Peer::Tcp(tcp) => {
+                    assert_eq!(read_tcp(tcp, VIEWER_GREETING.len()).await, VIEWER_GREETING);
+                }
+                Peer::WebSocket(client) => client.greeting().await,
+            }
+        }
+        peer.send(&request(value)).await;
+    };
+    let (prepared, ()) = bounded(async { tokio::join!(prepare, send) }).await;
+    let prepared = prepared.unwrap_or_else(|e| panic!("prepared: {e:?}"));
+    let service = Arc::clone(&running.service);
+    match targets {
+        Some(targets) => {
+            let runtime = Arc::clone(&targets.runtime);
+            tokio::spawn(async move {
+                let _ = service.dispatch(prepared, &runtime).await;
+            });
+        }
+        None => {
+            let runtime = Arc::clone(&running.runtime);
+            tokio::spawn(async move {
+                let _ = service.dispatch(prepared, &runtime).await;
+            });
+        }
+    }
+    peer
+}
+
+/// An endpoint of the real relay service whose socket can turn dead. WS and
+/// WSS fail below the frames and TLS, where the kernel reports it.
+async fn dying(
+    running: &Running,
+    targets: Option<&Targets>,
+    transport: Transport,
+    server: bool,
+    value: &str,
+) -> (Peer, Arc<DeadSwitch>) {
     let listener = target().await;
     let to = listener
         .local_addr()
         .unwrap_or_else(|e| panic!("address: {e}"));
     let (client, accepted) = tokio::join!(TcpStream::connect(to), listener.accept());
-    let mut client = client.unwrap_or_else(|e| panic!("connect: {e}"));
+    let client = client.unwrap_or_else(|e| panic!("connect: {e}"));
     let (tcp, addr) = accepted.unwrap_or_else(|e| panic!("accept: {e}"));
-    let switch = Arc::new(DeadSwitch::default());
-    let stream = DyingStream {
-        inner: TcpRelayStream::with_keepalive(tcp, &KEEPALIVE)
-            .unwrap_or_else(|e| panic!("keepalive: {e}")),
-        switch: Arc::clone(&switch),
-    };
+    let tcp = TcpRelayStream::with_keepalive(tcp, &KEEPALIVE)
+        .unwrap_or_else(|e| panic!("keepalive: {e}"));
+    // The product classifies the kernel error of these sockets on Linux only.
+    let kernel = cfg!(target_os = "linux") && transport != Transport::Tcp;
+    let switch = Arc::new(DeadSwitch {
+        kernel,
+        ..DeadSwitch::default()
+    });
     let now = running.clock.monotonic();
     let context = ConnectionContext {
         conn_id: ConnId::next(),
-        entry_point: if server {
-            EntryPoint::TcpServer
-        } else {
-            EntryPoint::TcpViewer
+        entry_point: match (transport, server) {
+            (Transport::Tcp, false) => EntryPoint::TcpViewer,
+            (Transport::Tcp, true) => EntryPoint::TcpServer,
+            (Transport::Ws, false) => EntryPoint::WsViewer,
+            (Transport::Ws, true) => EntryPoint::WsServer,
+            (Transport::Wss, false) => EntryPoint::WssViewer,
+            (Transport::Wss, true) => EntryPoint::WssServer,
         },
         peer_ip: PeerIp::from(addr),
         forwarded_ip: None,
@@ -762,44 +1199,70 @@ async fn dying(running: &Running, server: bool, id: &str) -> (TcpStream, Arc<Dea
         buffer_bytes: B,
         handshake: Duration::from_secs(3),
     };
-    let permit = running
-        .budget
-        .try_acquire(8)
-        .unwrap_or_else(|| panic!("admission"));
-    let prepare = running.service.handle_connection(
-        stream,
-        context,
-        None,
-        permit,
-        running.runtime.lifecycle(),
-    );
-    let send = async {
-        if !server {
-            assert_eq!(
-                read_tcp(&mut client, VIEWER_GREETING.len()).await,
-                VIEWER_GREETING
-            );
-        }
-        bounded(client.write_all(&request(id)))
-            .await
-            .unwrap_or_else(|e| panic!("request: {e}"));
+    let peer = if transport == Transport::Tcp {
+        let stream = DyingStream {
+            inner: tcp,
+            switch: Arc::clone(&switch),
+        };
+        relayed(running, targets, stream, context, Peer::Tcp(client), value).await
+    } else {
+        let socket = DyingStream {
+            inner: tcp.into_inner(),
+            switch: Arc::clone(&switch),
+        };
+        let secure = transport == Transport::Wss;
+        let tls = acceptor();
+        let accept = async {
+            let wire: Box<dyn Wire> = if secure {
+                Box::new(
+                    tls.accept(socket)
+                        .await
+                        .unwrap_or_else(|e| panic!("TLS accept: {e}")),
+                )
+            } else {
+                Box::new(socket)
+            };
+            wire
+        };
+        let (wire, client) = bounded(async { tokio::join!(accept, wrap(client, secure)) }).await;
+        let stream = WsRelayStream::new(wire, Vec::new(), M, B, transport, KEEPALIVE);
+        let client = Peer::WebSocket(client);
+        relayed(running, targets, stream, context, client, value).await
     };
-    let (prepared, ()) = bounded(async { tokio::join!(prepare, send) }).await;
-    let prepared = prepared.unwrap_or_else(|e| panic!("prepared: {e:?}"));
-    let service = Arc::clone(&running.service);
-    let runtime = Arc::clone(&running.runtime);
-    tokio::spawn(async move {
-        let _ = service.dispatch(prepared, &runtime).await;
-    });
-    (client, switch)
+    (peer, switch)
 }
 
-async fn gone(client: &mut TcpStream) {
+/// The dead endpoint loses its socket. Nothing can reach it any more, so it
+/// sees neither data nor a Close frame.
+async fn gone(peer: &mut Peer) {
     let mut bytes = Vec::new();
-    match bounded(client.read_to_end(&mut bytes)).await {
+    let end = match peer {
+        Peer::Tcp(tcp) => bounded(tcp.read_to_end(&mut bytes)).await,
+        Peer::WebSocket(client) => bounded(client.wire.read_to_end(&mut bytes)).await,
+    };
+    match end {
         Ok(_) => {}
-        Err(error) if error.kind() == io::ErrorKind::ConnectionReset => {}
+        // TLS reports a socket that ends without close_notify as UnexpectedEof.
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::ConnectionReset
+                    | io::ErrorKind::ConnectionAborted
+                    | io::ErrorKind::UnexpectedEof
+            ) => {}
         Err(error) => panic!("dead endpoint: {error}"),
+    }
+    assert!(bytes.is_empty(), "bytes on a dead socket: {bytes:?}");
+}
+
+/// The survivor learns of the dead end and closes its own side in turn. TCP
+/// ends with a FIN. WS and WSS carry the reason in the Close frame.
+async fn released(survivor: &mut Peer) {
+    survivor.rejected(4006, "dead_connection").await;
+    if let Peer::Tcp(tcp) = survivor {
+        bounded(tcp.shutdown())
+            .await
+            .unwrap_or_else(|e| panic!("survivor FIN: {e}"));
     }
 }
 
@@ -807,32 +1270,29 @@ async fn gone(client: &mut TcpStream) {
 async fn fv_network_dead_waiting_peer_frees_its_id_and_places() {
     let mut rng = Rng(0x040);
     let running = Running::start(false).await;
-    for round in 0..if crate::fv::extended() { 48 } else { 8 } {
-        let server = round % 2 == 0;
-        let again = TRANSPORTS[rng.below(3) as usize];
+    // Each transport and role dies, and each transport takes the ID over.
+    for round in 0..if crate::fv::extended() { 90 } else { 18 } {
+        let transport = TRANSPORTS[round % 3];
+        let server = round / 3 % 2 == 0;
+        let again = TRANSPORTS[round / 6 % 3];
+        let partner = TRANSPORTS[rng.below(3) as usize];
         let id = format!("ID:{}", 50_000 + rng.below(1_000));
         let first = mark(&running);
-        let (mut client, switch) = dying(&running, server, &id).await;
-        line_since(&running, first, |line| {
+        let (mut dead, switch) = dying(&running, None, transport, server, &id).await;
+        let waiting = line_since(&running, first, |line| {
             line["event"] == "waiting_registered"
         })
         .await;
         switch.kill();
         let removed = line_since(&running, first, |line| line["event"] == "waiting_removed").await;
         assert_eq!(removed["reason"], "dead_connection", "{removed}");
+        assert_eq!(removed["conn_id"], waiting["conn_id"], "{removed}");
         drained(&running).await;
-        gone(&mut client).await;
+        gone(&mut dead).await;
 
-        let first = mark(&running);
-        let mut fresh = open(&running, again, server, 1).await;
-        fresh.send(&request(&id)).await;
-        line_since(&running, first, |line| {
-            line["event"] == "waiting_registered"
-        })
-        .await;
-        let mut partner = open(&running, Transport::Tcp, !server, 1).await;
-        partner.send(&request(&id)).await;
-        line_since(&running, first, |line| line["event"] == "session_started").await;
+        let fresh = registered(&running, again, server, &id).await;
+        let mut partner = open(&running, partner, !server, 1).await;
+        started(&running, &mut partner, &id).await;
         let (mut viewer, mut relayed) = if server {
             (partner, fresh)
         } else {
@@ -850,49 +1310,139 @@ async fn fv_network_dead_waiting_peer_frees_its_id_and_places() {
 async fn fv_network_dead_active_peer_ends_only_its_session() {
     let mut rng = Rng(0x1040);
     let running = Running::start(false).await;
-    let first = mark(&running);
-    let mut healthy_viewer = open(&running, Transport::Tcp, false, 1).await;
-    healthy_viewer.send(&request("ID:60000")).await;
+    let mut healthy_viewer = registered(&running, Transport::Tcp, false, "ID:60000").await;
     let mut healthy_server = open(&running, Transport::Tcp, true, 1).await;
-    healthy_server.send(&request("ID:60000")).await;
-    line_since(&running, first, |line| line["event"] == "session_started").await;
-    for round in 0..if crate::fv::extended() { 48 } else { 8 } {
-        let server = rng.below(2) == 1;
+    started(&running, &mut healthy_server, "ID:60000").await;
+    // Each transport and role dies while paired with each transport.
+    for round in 0..if crate::fv::extended() { 90 } else { 18 } {
+        let transport = TRANSPORTS[round % 3];
+        let server = round / 3 % 2 == 1;
+        let other = TRANSPORTS[round / 6 % 3];
+        let len = 1 + rng.below(4_096) as usize;
         let id = format!("ID:{}", 60_001 + round);
         let first = mark(&running);
-        let (mut client, switch) = dying(&running, server, &id).await;
-        let mut partner = from(1, address(&running, Transport::Tcp, !server)).await;
+        let (mut dead, switch) = dying(&running, None, transport, server, &id).await;
+        let mut partner = open(&running, other, !server, 1).await;
+        partner.send(&request(&id)).await;
+        let session = line_since(&running, first, |line| line["event"] == "session_started").await;
         if server {
-            read_tcp(&mut partner, VIEWER_GREETING.len()).await;
+            exchange(&mut partner, &mut dead, round as u8, len).await;
+        } else {
+            exchange(&mut dead, &mut partner, round as u8, len).await;
         }
-        bounded(partner.write_all(&request(&id)))
-            .await
-            .unwrap_or_else(|e| panic!("partner request: {e}"));
-        let started = line_since(&running, first, |line| line["event"] == "session_started").await;
         switch.kill();
+        released(&mut partner).await;
         let closed = line_since(&running, first, |line| line["event"] == "session_closed").await;
-        assert_eq!(closed["session_id"], started["session_id"]);
+        assert_eq!(closed["session_id"], session["session_id"]);
         assert_eq!(closed["close_cause"], "dead_connection", "{closed}");
         assert_eq!(
             closed["side"],
             if server { "server" } else { "viewer" },
             "{closed}"
         );
-        gone(&mut partner).await;
-        gone(&mut client).await;
-        until(|| running.budget.current() == 2).await;
+        gone(&mut dead).await;
+        settled(&running, &running.runtime, 1).await;
         exchange(&mut healthy_viewer, &mut healthy_server, round as u8, 128).await;
-        assert_eq!(
-            running
-                .runtime
-                .snapshot(running.clock.as_ref())
-                .active
-                .len(),
-            1
-        );
+
+        // The ID of the ended session is free for a new one.
+        let mut fresh = registered(&running, transport, server, &id).await;
+        let mut partner = open(&running, other, !server, 1).await;
+        let again = started(&running, &mut partner, &id).await;
+        assert_ne!(again["session_id"], session["session_id"]);
+        if server {
+            exchange(&mut partner, &mut fresh, !(round as u8), len).await;
+        } else {
+            exchange(&mut fresh, &mut partner, !(round as u8), len).await;
+        }
         crate::fv::hit("040");
+        drop((fresh, partner));
+        settled(&running, &running.runtime, 1).await;
     }
     drop((healthy_viewer, healthy_server));
     drained(&running).await;
+    running.finish().await;
+}
+
+/// A Mode I session. The switches are those of the viewer and the target.
+struct Dialed {
+    viewer: Peer,
+    target: Peer,
+    switches: [Arc<DeadSwitch>; 2],
+    session: Value,
+}
+
+async fn dial(
+    running: &Running,
+    targets: &Targets,
+    transport: Transport,
+    listener: &TcpListener,
+) -> Dialed {
+    let to = listener
+        .local_addr()
+        .unwrap_or_else(|e| panic!("target address: {e}"));
+    let first = mark(running);
+    let (viewer, viewer_switch) =
+        dying(running, Some(targets), transport, false, &to.to_string()).await;
+    let (target, _) = bounded(listener.accept())
+        .await
+        .unwrap_or_else(|e| panic!("target accept: {e}"));
+    let session = line_since(running, first, |line| line["event"] == "session_started").await;
+    assert_eq!(session["target_port"], to.port());
+    let target_switch = lock(&targets.dialed)
+        .pop()
+        .unwrap_or_else(|| panic!("dialed target"));
+    Dialed {
+        viewer,
+        target: Peer::Tcp(target),
+        switches: [viewer_switch, target_switch],
+        session,
+    }
+}
+
+#[tokio::test]
+async fn fv_network_dead_mode_one_end_closes_only_its_session() {
+    let mut rng = Rng(0x2040);
+    let running = Running::start(false).await;
+    let targets = Targets::new(&running);
+    let listener = target().await;
+    let mut healthy = dial(&running, &targets, Transport::Tcp, &listener).await;
+    // The target and the viewer die under each viewer transport.
+    for round in 0..if crate::fv::extended() { 48 } else { 6 } {
+        let transport = TRANSPORTS[round % 3];
+        let target_dies = round / 3 % 2 == 0;
+        let len = 1 + rng.below(4_096) as usize;
+        let listener = target().await;
+        let first = mark(&running);
+        let mut session = dial(&running, &targets, transport, &listener).await;
+        exchange(&mut session.viewer, &mut session.target, round as u8, len).await;
+        session.switches[usize::from(target_dies)].kill();
+        let (mut dead, mut survivor) = if target_dies {
+            (session.target, session.viewer)
+        } else {
+            (session.viewer, session.target)
+        };
+        released(&mut survivor).await;
+        let closed = line_since(&running, first, |line| line["event"] == "session_closed").await;
+        assert_eq!(closed["session_id"], session.session["session_id"]);
+        assert_eq!(closed["close_cause"], "dead_connection", "{closed}");
+        assert_eq!(
+            closed["side"],
+            if target_dies { "target" } else { "viewer" },
+            "{closed}"
+        );
+        gone(&mut dead).await;
+        // Both places of L come back, also the one the target held.
+        settled(&running, &targets.runtime, 1).await;
+        exchange(&mut healthy.viewer, &mut healthy.target, round as u8, 128).await;
+
+        let mut again = dial(&running, &targets, transport, &listener).await;
+        assert_ne!(again.session["session_id"], closed["session_id"]);
+        exchange(&mut again.viewer, &mut again.target, !(round as u8), len).await;
+        crate::fv::hit("040");
+        drop(again);
+        settled(&running, &targets.runtime, 1).await;
+    }
+    drop(healthy);
+    settled(&running, &targets.runtime, 0).await;
     running.finish().await;
 }

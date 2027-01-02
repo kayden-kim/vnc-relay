@@ -28,6 +28,7 @@
     "tooling/Tooling/IdsOnlyFromAcceptanceText": ["python", "scripts/formal_tlc.py", "tooling"],
     "tooling/Tooling/InjectedNeverForwarded": ["python", "scripts/formal_tlc.py", "tooling"],
     "tooling/Tooling/KeysNeverOverwrite": ["python", "scripts/formal_tlc.py", "tooling"],
+    "tooling/Tooling/NamesRetainedKeys": ["python", "scripts/formal_tlc.py", "tooling"],
     "tooling/Tooling/MarkerNeverDropped": ["python", "scripts/formal_tlc.py", "tooling"],
     "tooling/Tooling/MarkerOnlyOnTestFunction": ["python", "scripts/formal_tlc.py", "tooling"],
     "tooling/Tooling/NavigationReturnsNewDocument": ["python", "scripts/formal_tlc.py", "tooling"],

@@ -34,7 +34,14 @@ async fn request(addr: SocketAddr, method: &str, path: &str) -> (u16, String, St
     let mut stream = bounded(TcpStream::connect(addr))
         .await
         .unwrap_or_else(|error| panic!("status connect: {error}"));
-    let text = format!("{method} {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+    let extra = if path.contains('?') {
+        "Cookie: session=ses_private_probe\r\nAuthorization: Bearer auth_private_probe\r\n\
+         X-Forwarded-For: 192.0.2.114\r\n"
+    } else {
+        ""
+    };
+    let text =
+        format!("{method} {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n{extra}\r\n");
     bounded(stream.write_all(text.as_bytes()))
         .await
         .unwrap_or_else(|error| panic!("status request: {error}"));
@@ -76,7 +83,7 @@ const METHODS: [&str; 6] = ["GET", "POST", "PUT", "DELETE", "HEAD", "OPTIONS"];
 /// would be a place to leak a session, an address, or a secret.
 async fn probe(addr: SocketAddr, method: &str, path: &str, query: bool, model: Model) {
     let target = if query {
-        format!("{path}?relay_id=114&token=x")
+        format!("{path}?relay_id=114&token=query_private_probe")
     } else {
         path.to_owned()
     };
@@ -100,6 +107,20 @@ async fn probe(addr: SocketAddr, method: &str, path: &str, query: bool, model: M
         _ => (404, None),
     };
     assert_eq!(status, expected.0, "{method} {target} {model:?}: {body}");
+    for private in [
+        "ses_private_probe",
+        "auth_private_probe",
+        "query_private_probe",
+        "192.0.2.114",
+        "127.0.0.1",
+        "relay_id",
+    ] {
+        assert!(
+            !head.contains(private) && !body.contains(private),
+            "{private}"
+        );
+    }
+    assert!(!head.contains("set-cookie:") && !head.contains("www-authenticate:"));
     assert!(head.contains("cache-control: no-store"), "{head}");
     if status == 405 {
         assert!(head.contains("allow: get"), "{head}");
@@ -203,8 +224,10 @@ async fn fv_startup_status_listener_follows_the_lifecycle_model() {
             }
         }
         for path in PATHS {
-            probe(addr, "GET", path, false, model).await;
-            crate::fv::hit("380");
+            for query in [false, true] {
+                probe(addr, "GET", path, query, model).await;
+                crate::fv::hit("380");
+            }
         }
         stop_task(Some(task)).await;
     }

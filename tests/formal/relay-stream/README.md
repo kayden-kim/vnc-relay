@@ -58,8 +58,11 @@ uv run --script scripts/formal_tlc.py relay-stream
 | `ReleaseBeforeAbortEvent`, `OneInitialOutcome` | stream·permit을 놓은 뒤 event 하나를 남긴다 → 한도 누수, 로그 불일치 | `event_before_release`, `abort_without_event` |
 | `DeniedNeverConnects`, `OnlyAllowedAddressesTried` | 거부된 client나 허용 밖 주소로 연결하지 않는다 → 접근 통제 우회 | `skip_deny`, `skip_ip_policy` |
 | `OneTargetPermit`, `ConnectingBalanced`, `FailureReleasesEverything` | L 자리는 하나만 잡고 실패하면 모두 되돌린다 | `permit_per_candidate`, `connecting_leak`, `failure_keeps_viewer` |
+| `PermitBeforeConnect` | 뷰어 자리를 유지하면서 대상 자리를 얻은 뒤에만 연결을 시도한다. `free`는 첫 허용 후보에서 `try_acquire`가 본 여유다. `reserved` 뒤 실제 연결 전 C 또는 종료가 먼저 올 수 있다. 자리가 없으면 어느 후보도 시도하지 않는다. | `dial_without_slot` |
 | `HandoffInTime`, `ActivateOnlyRunning` | C 만료·종료 뒤 연결을 넘기거나 세션을 만들지 않는다 | `no_post_connect_check`, `activate_in_grace` |
 | `CountedIsDelivered`, `PeerEofDelivered` | 전달한 바이트만 세고, 정상 `peer_eof`는 읽은 데이터를 모두 전달했다 → 조용한 데이터 손실 | `count_on_read`, `read_over_buffer` |
+| `PreservedSlice` | `BufferedDirection::poll_step`의 읽기 또는 부분 쓰기 한 번 뒤에 `[start, end)`는 읽었지만 쓰지 못한 구간 전체이고 `end`는 B를 넘지 않는다. 덮어쓰거나 덜 쓴 꼬리를 버리면 전달 바이트가 사라진다. | `refill_partial`, `skip_partial_tail` |
+| `EndAtCleanupDeadline` | 첫 EOF 뒤 E가 도달한 다음 동기 판단에서 반환한다. 반대 방향을 다시 폴링하면 느린 상대가 자리를 계속 차지할 수 있다. | `ignore_eof_deadline` |
 | `NoPayloadAfterCause`, `SingleWsClose` | 원인이 정해지면 payload를 더 보내지 않고 WS Close는 한 번이다 | `payload_while_closing`, `close_once_ignores_sent` |
 | `FirstCauseStands`, `EofNotRelabelled`, `AcceptedCommandKeepsCause` | 첫 원인을 덮지 않고(관리자 종료의 `close_timeout`만 예외), 수락한 명령이 원인이 된다 → 감사 기록 오류 | `expire_relabels_error`, `expiry_after_eof`, `expiry_before_command` |
 | `FinishedHasCause`, `ClosedExactlyOnce`, `StreamsDroppedBeforeRecord` | 끝난 세션은 원인과 `session_closed` 하나를 가지며, 그 전에 socket을 놓는다 | `force_without_label`, `owner_loss_silent`, `record_before_drop` |
@@ -69,6 +72,7 @@ uv run --script scripts/formal_tlc.py relay-stream
 ## 범위와 빠진 것
 
 - `RelayStream.cfg`: 방향마다 chunk 1개, 후보 주소 2개, parser는 2단위(1단위 = 125바이트), 읽기 크기 1–3단위. WebSocket은 Viewer 쪽만 켜고 끈다. H/sx·C·E·G는 도달 여부만 본다. 초기 교환의 H와 `sx` 사유 구분, `MAX_TIMER_STEP`, E를 읽는 시점, reload 뒤의 값은 다루지 않는다.
+- `buffer`는 세션과 독립인 단방향이다. `BufferNext`에서 B=1~3, 선읽기 0~B, 서로 다른 6바이트의 모든 읽기·쓰기 분할과 쓰기 대기를 본다. `base`는 저장소 첫 바이트의 입력 위치다. 어댑터 내부 메모리와 전송 오류는 이 검사 밖이다. `EndAtCleanupDeadline`은 타이머 기동이나 스케줄 지연이 아닌 기한 도달 신호 이후만 검사한다.
 - [Active 중계 스펙](../../../docs/specs/relay.md) RLY-R21·R22, RLY-029~032 및 [WebSocket 계약 1.9.5절](../../../docs/contracts/websocket-relay-v2.md#195-101-뒤의-중계-id-대조와-세션-만료)을 따른다. `Ticket.cfg`는 `binding`, `wait`, `pair`를 독립적으로 시작한다. `binding`은 101 뒤 양 역할, `0123`·`123`·`124`, 접두어 유무, 선택한 모드의 활성 여부, 문법 결과와 같은 요청 ID의 반대 역할 대기자 0·1명이다. 정상 등록에는 빈 자리와 유효한 두 연결을 가정한다.
 - `wait`는 W=2, 각 `sx`는 없음(0) 또는 1·2·3, 관측 시각은 0~3이다. 기한의 순서·동률·경과를 나타내며 실제 초 단위가 아니다. `Ticket.cfg`는 예약할 때 같은 시각을 두 번 읽는 경우, `Arrival.cfg`는 두 번째 시각이 더 늦을 수도 있는 경우다. 활성화 직전 시각은 양쪽 설정에서 모두 독립적으로 진행한다. 기존 대기자만 재검사하고 도착자의 `sx`는 등록 전 유효한 경우로 한정한다.
 - `pair`는 각 끝이 TCP 또는 WS·WSS이며 `sx`를 가진 쪽은 WS·WSS다. 양쪽 기한이 없거나 한쪽만 있거나 둘 다 있을 수 있다. `actions`의 1은 TCP 종료다. 경합 없는 정상 정리에서 양쪽 종료 선택과 기록을 검사한다. Close 전달 성공, 종료 목록 보관·축출, 사건 필드 전체는 검사하지 않는다. 명령·종료·EOF와의 경합은 `RelayStream.cfg`의 단일 `sx` 신호로 검사한다.

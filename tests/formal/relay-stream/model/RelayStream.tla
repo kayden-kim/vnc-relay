@@ -1,5 +1,6 @@
 ---------------------------- MODULE RelayStream ----------------------------
-(* One relayed connection, in three disjoint scenarios chosen by Init:
+(* One relayed connection, in four disjoint scenarios chosen by Init:
+     buffer : one BufferedDirection; offsets before and after partial writes
      hs : the initial repeater exchange (relay/handshake.rs, RelayService::prepare)
      tg : the Mode I target connection (relay/target.rs)
      ss : activation, the session engine composed with the domain Session,
@@ -22,12 +23,16 @@ CONSTANT Break
 \* fault: skip_deny DeniedNeverConnects
 \* fault: skip_ip_policy OnlyAllowedAddressesTried
 \* fault: permit_per_candidate OneTargetPermit
+\* fault: dial_without_slot PermitBeforeConnect
 \* fault: connecting_leak ConnectingBalanced
 \* fault: no_post_connect_check HandoffInTime
 \* fault: failure_keeps_viewer FailureReleasesEverything
 \* fault: activate_in_grace ActivateOnlyRunning
 \* fault: count_on_read CountedIsDelivered
 \* fault: read_over_buffer PeerEofDelivered
+\* fault: refill_partial PreservedSlice
+\* fault: skip_partial_tail PreservedSlice
+\* fault: ignore_eof_deadline EndAtCleanupDeadline
 \* fault: payload_while_closing NoPayloadAfterCause
 \* fault: close_once_ignores_sent SingleWsClose
 \* fault: expire_relabels_error FirstCauseStands
@@ -129,9 +134,9 @@ TgCands(r) == IF r.byName THEN 2 ELSE 1
 TgFail(r) == [r EXCEPT !.out = "failed", !.pc = "failing"]
 
 TgNext(r, n) ==
-    \/ /\ r.pc \in {"admit", "resolve", "cand", "connect"} /\ ~r.due
+    \/ /\ r.pc \in {"admit", "resolve", "cand", "reserved", "connect"} /\ ~r.due
        /\ n = [r EXCEPT !.due = TRUE]
-    \/ /\ r.pc \in {"gate", "admit", "resolve", "cand", "connect"} /\ ~r.stop
+    \/ /\ r.pc \in {"gate", "admit", "resolve", "cand", "reserved", "connect"} /\ ~r.stop
        /\ n = [r EXCEPT !.stop = TRUE]
     \* Deny list is re-checked before any target work (OPS-R55).
     \/ /\ r.pc = "gate"
@@ -157,11 +162,16 @@ TgNext(r, n) ==
           ELSE IF r.idx \notin r.allowed /\ Break # "skip_ip_policy"
           THEN n = [r EXCEPT !.idx = @ + 1]
           ELSE IF r.stop \/ r.due THEN n = TgFail(r)
-          ELSE IF ~r.permit /\ ~r.free THEN n = TgFail(r)
+          ELSE IF ~r.permit /\ ~r.free
+          THEN n = IF Break = "dial_without_slot" THEN [r EXCEPT !.pc = "reserved"] ELSE TgFail(r)
           ELSE n = [r EXCEPT
                  !.acquired = IF ~r.permit \/ Break = "permit_per_candidate"
                               THEN @ + 1 ELSE @,
-                 !.permit = TRUE, !.tried = @ \cup {r.idx}, !.pc = "connect"]
+                 !.permit = TRUE, !.pc = "reserved"]
+    \* bounded checks shutdown and C again before polling the connector.
+    \/ /\ r.pc = "reserved"
+       /\ IF r.stop \/ r.due THEN n = TgFail(r)
+          ELSE n = [r EXCEPT !.tried = @ \cup {r.idx}, !.pc = "connect"]
     \* bounded(connect): stop and C are checked before and after it resolves.
     \/ /\ r.pc = "connect"
        /\ \/ /\ (r.stop \/ r.due) /\ n = TgFail(r)
@@ -225,6 +235,7 @@ ApplySx(r) ==
 ApplyE(r) ==
     IF r.ed
        /\ ~Active(r)
+       /\ ~(Break = "ignore_eof_deadline" /\ r.feof # "none")
        /\ (r.cause \in {"none", "admin"} \/ Break = "expire_relabels_error")
     THEN [r EXCEPT !.cause = "close_timeout",
                    !.first = IF @ = "none" THEN "close_timeout" ELSE @]
@@ -358,21 +369,49 @@ SsNext(r, n) ==
     \/ /\ r.pc = "returned" /\ n = Finalize(r)
 
 (***************************************************************************)
+(* poll_step for one direction. Byte identity is its offset in a stream of
+   six distinct bytes. base is the offset of storage[0]; start..end is live.
+   A blocked write leaves the interval unchanged. *)
+BufferInit ==
+    UNION { { [capacity |-> b, base |-> 0, start |-> 0, end |-> trailing,
+               read |-> trailing, sent |-> 0] : trailing \in 0..b } : b \in 1..3 }
+
+BufferNext(r, n) ==
+    \/ /\ r.start = r.end \/ (Break = "refill_partial" /\ r.start > 0)
+       /\ \E size \in 1..r.capacity :
+            /\ r.read + size <= 6
+            /\ n = [r EXCEPT !.base = r.read, !.start = 0, !.end = size,
+                              !.read = @ + size]
+    \/ /\ r.start < r.end
+       /\ \/ n = r
+          \/ \E size \in 1..(r.end - r.start) :
+                n = [r EXCEPT !.sent = @ + size,
+                              !.start = IF Break = "skip_partial_tail" THEN r.end ELSE @ + size]
+
+PreservedSlice ==
+    scen = "buffer" =>
+        /\ ss.start <= ss.end /\ ss.end <= ss.capacity
+        /\ ss.base + ss.start = ss.sent
+        /\ ss.base + ss.end = ss.read
+
 Init ==
     /\ tk = Off
     /\ \/ scen = "hs" /\ hs \in HsInit /\ tg = Off /\ ss = Off
        \/ scen = "tg" /\ tg \in TgInit /\ hs = Off /\ ss = Off
        \/ scen = "ss" /\ ss \in SsInit /\ hs = Off /\ tg = Off
+       \/ scen = "buffer" /\ ss \in BufferInit /\ hs = Off /\ tg = Off
 
 Terminal ==
     \/ scen = "hs" /\ hs.pc = "done"
     \/ scen = "tg" /\ tg.pc = "done"
     \/ scen = "ss" /\ ss.pc \in {"done", "refused"}
+    \/ scen = "buffer" /\ ss.sent = 6
 
 Next ==
     \/ scen = "hs" /\ HsNext(hs, hs') /\ UNCHANGED <<scen, tg, ss, tk>>
     \/ scen = "tg" /\ TgNext(tg, tg') /\ UNCHANGED <<scen, hs, ss, tk>>
     \/ scen = "ss" /\ SsNext(ss, ss') /\ UNCHANGED <<scen, hs, tg, tk>>
+    \/ scen = "buffer" /\ BufferNext(ss, ss') /\ UNCHANGED <<scen, hs, tg, tk>>
     \/ Terminal /\ UNCHANGED vars
 
 (***************************************************************************)
@@ -395,6 +434,9 @@ OneInitialOutcome ==
 DeniedNeverConnects == T(tg.denied => tg.tried = {})
 OnlyAllowedAddressesTried == T(tg.tried \subseteq tg.allowed)
 OneTargetPermit == T(tg.acquired <= 1)
+PermitBeforeConnect ==
+    T(/\ tg.pc = "connect" => tg.viewer /\ tg.permit /\ tg.acquired > 0
+      /\ ~tg.free => tg.tried = {})
 ConnectingBalanced == T(tg.pc = "done" => tg.connecting = 0)
 HandoffInTime == T(tg.out = "handoff" => ~tg.late)
 FailureReleasesEverything ==
@@ -409,6 +451,10 @@ PeerEofDelivered ==
         /\ BothDone(ss)
         /\ \A i \in Dirs : (ss.ws /\ i = "o" /\ ss.feof = "v")
                            \/ ss.d[i].pend + ss.d[i].got = 1)
+\* At E the next synchronous loop top must return, not poll the other direction.
+EndAtCleanupDeadline ==
+    S(ss.feof # "none" /\ ss.ed /\ ss.pc # "top" =>
+        ss.pc \in {"returned","done"} /\ ss.cause # "none")
 NoPayloadAfterCause == S(~ss.late)
 SingleWsClose == S(ss.closes <= 1)
 FirstCauseStands ==

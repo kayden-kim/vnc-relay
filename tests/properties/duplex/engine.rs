@@ -524,6 +524,139 @@ async fn fv_duplex_engine_reverse_direction_ends_at_e_after_first_eof() {
     }
 }
 
+/// What the peer does after a WebSocket endpoint sent Close first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AfterClose {
+    Silent,
+    /// It keeps sending but never ends its direction.
+    Sending,
+    /// Its write side never finishes closing, so the Close stays unanswered.
+    HalfClosePending,
+    EndsBeforeE,
+}
+
+/// A WebSocket endpoint has no half-close: after its Close nothing more reaches
+/// it, and the session waits for the peer's end until exactly E.
+#[tokio::test(start_paused = true)]
+async fn fv_duplex_engine_websocket_first_close_waits_until_e() {
+    let mut rng = Rng(0x0381);
+    let peers = [
+        AfterClose::Silent,
+        AfterClose::Sending,
+        AfterClose::HalfClosePending,
+        AfterClose::EndsBeforeE,
+    ];
+    for case in 0..cases(192, 1_920) {
+        let after = peers[case % 4];
+        let closer = case / 4 % 2;
+        let peer = 1 - closer;
+        let mut transports = [[Transport::Ws, Transport::Wss][case / 8 % 2]; 2];
+        transports[peer] = [Transport::Tcp, Transport::Ws, Transport::Wss][case / 16 % 3];
+        let clock = FakeClock::new();
+        let mut session = model(Mode::Mode2);
+        let e_ms = 4 + rng.below(3_000) as u64;
+        let case = format!("case {case} {transports:?} closer={closer} {after:?} E={e_ms}ms");
+        let before = {
+            let len = rng.below(90);
+            rng.bytes(len)
+        };
+        let (mut viewer, viewer_control) = stream(&[], false);
+        let (mut other, other_control) = stream(&[], false);
+        let controls = [viewer_control, other_control];
+        for i in 0..2 {
+            controls[i].change(|state| state.transport = transports[i]);
+        }
+        if after == AfterClose::HalfClosePending {
+            controls[peer].change(|state| state.half = CloseBehavior::Pending);
+        }
+        let (_lifecycle, lifecycle) = watch::channel(RelayLifecycle::Running);
+        let (_command, command) = watch::channel(None);
+        let settings = FakeRuntimeSettingsSource::new();
+        settings.change(|settings| settings.timeouts.close = Duration::from_millis(e_ms));
+        {
+            let mut relay = pin!(run_session_controlled(
+                &mut viewer,
+                &mut other,
+                Vec::new(),
+                Vec::new(),
+                &mut session,
+                clock.as_ref(),
+                lifecycle,
+                [32; 2],
+                settings.as_ref(),
+                command,
+                None,
+                |_, _| {},
+            ));
+            assert!(drive(&mut relay, 3).await.is_none());
+            time::advance(Duration::from_millis(rng.below(5_000) as u64)).await;
+            controls[closer].feed(&before, true);
+            assert!(drive(&mut relay, 120).await.is_none(), "{case}");
+            let closed_at = clock.monotonic();
+            assert_eq!(controls[peer].output(), before, "{case}: data before Close");
+            let mut elapsed = 0;
+            for _ in 0..rng.below(4) {
+                let step = rng.below((e_ms / 4) as usize + 1) as u64;
+                if elapsed + step > e_ms - 3 {
+                    break;
+                }
+                elapsed += step;
+                time::advance(Duration::from_millis(step)).await;
+                if after == AfterClose::Sending {
+                    let len = 1 + rng.below(90);
+                    controls[peer].feed(&rng.bytes(len), false);
+                }
+                assert!(drive(&mut relay, 30).await.is_none(), "{case}");
+            }
+            assert_eq!(
+                controls[closer]
+                    .actions()
+                    .contains(&RelayCloseAction::PeerEof),
+                after != AfterClose::HalfClosePending,
+                "{case}: the Close is answered once the peer's write side closed"
+            );
+            let mut result = if after == AfterClose::EndsBeforeE {
+                controls[peer].feed(&[], true);
+                drive(&mut relay, 60).await
+            } else {
+                time::advance(Duration::from_millis(e_ms - 2 - elapsed)).await;
+                assert!(
+                    drive(&mut relay, 5).await.is_none(),
+                    "{case}: ended before E"
+                );
+                time::advance(closed_at + Duration::from_millis(e_ms) - clock.monotonic()).await;
+                drive(&mut relay, 20).await
+            };
+            if result.is_none() && after != AfterClose::EndsBeforeE {
+                time::advance(Duration::from_millis(1)).await;
+                result = drive(&mut relay, 20).await;
+            }
+            assert!(result.is_some(), "{case}: the session is still open");
+            result.expect("finished").expect("relay");
+            assert!(
+                controls[closer].output().is_empty(),
+                "{case}: data sent after the Close"
+            );
+        }
+        let totals = [
+            session.bytes(Direction::ViewerToTarget),
+            session.bytes(Direction::TargetToViewer),
+        ];
+        assert_eq!(totals[closer], before.len() as u64, "{case}");
+        assert_eq!(totals[peer], 0, "{case}: discarded bytes are not counted");
+        let cause = finish(&mut session, &clock);
+        if after == AfterClose::EndsBeforeE {
+            assert_eq!(cause, CloseCause::PeerEof, "{case}");
+            crate::fv::hit("038");
+            continue;
+        }
+        assert_eq!(cause, CloseCause::CloseTimeout, "{case}");
+        let side = [Side::Viewer, Side::Server][closer];
+        assert_eq!(session.close_side(), Some(side), "{case}");
+        crate::fv::hit("038 038/B1");
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum First {
     Admin,

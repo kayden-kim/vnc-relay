@@ -573,6 +573,10 @@ def policy_problem(contract):
     return ''
 
 
+def missed_faults(workload):
+    return sorted(name for name, verdict in workload.get('tlc_faults', {}).items() if verdict != 'detected')
+
+
 def pass_problem(item, workload, contract):
     policy = contract.get('policy', {})
     required = REQUIRED_STAT.get(policy.get('kind'))
@@ -616,13 +620,15 @@ def pass_problem(item, workload, contract):
             return f'{name}: 필수 통계 누락 (최소 {minimum})'
         if workload[name] < minimum:
             return f'{name}: 최소 조건 미달 ({workload[name]} < {minimum})'
+    if missed := missed_faults(workload):
+        return f'TLC 고장 검출 실패: {missed}'
     return ''
 
 
 def validate_workload(data, key):
     fields(data, set(), MINIMUM_FIELDS | WORK_TIMES | {
         'states', 'proofs', 'bounds', 'class_hits', 'state_hits',
-        'rejected', 'test_cases', 'test_class_hits', 'checked_predicates', 'children'}, f'{key}.workload')
+        'rejected', 'test_cases', 'test_class_hits', 'checked_predicates', 'children', 'tlc_faults'}, f'{key}.workload')
     if not data:
         raise ValueError(f'{key}: 빈 탐색 통계입니다')
     for name, value in data.items():
@@ -635,6 +641,13 @@ def validate_workload(data, key):
             if type(total) is not int:
                 raise ValueError(f'{key}.{name}: 전체 사례 또는 상태 수가 필요합니다')
             hit_counts(value, f'{key}.{name}', minimum=0, total=total)
+        elif name == 'tlc_faults':
+            if not isinstance(value, dict) or not value:
+                raise ValueError(f'{key}.tlc_faults: 고장별 검출 결과가 필요합니다')
+            for fault, verdict in value.items():
+                text(fault, f'{key}.tlc_faults')
+                if verdict not in ('detected', 'survived', 'inconclusive'):
+                    raise ValueError(f'{key}.tlc_faults.{fault}: 잘못된 검출 판정')
         elif name == 'checked_predicates':
             names = unique_ids(value, f'{key}.checked_predicates')
             if 'proofs' in data:
@@ -843,6 +856,9 @@ def validate_evidence(result, key, revision, axis, contract):
             raise ValueError(f'{key}: 프로세스 생성 시간(spawn_ms)이 실행 시간 범위를 벗어납니다')
     if 'workload' in run:
         validate_workload(run['workload'], key)
+        # runner_batch validates the receipt before coverage supplies the adopted policy.
+        if 'tlc_faults' in run['workload'] and (axis != 'results' or contract['policy'].get('kind') not in (None, 'model')):
+            raise ValueError(f'{key}: tlc_faults는 모델 검사만 기록할 수 있습니다')
     if result['status'] == 'passed':
         if contract['policy'].get('native_inputs') and not run['observed']:
             raise ValueError(f'{key}: 필수 네이티브 입력 관찰 불완전')

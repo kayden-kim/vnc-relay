@@ -19,6 +19,8 @@
     "tray/Tray/MenuFollowsState": ["python", "scripts/formal_tlc.py", "tray"],
     "tray/Tray/OneIntentInFlight": ["python", "scripts/formal_tlc.py", "tray"],
     "tray/Tray/ProbeComplete": ["python", "scripts/formal_tlc.py", "tray"],
+    "tray/Tray/ReadOnlyResolvedConfig": ["python", "scripts/formal_tlc.py", "tray"],
+    "tray/Tray/ReadySnapshot": ["python", "scripts/formal_tlc.py", "tray"],
     "tray/Tray/QuotedToken": ["python", "scripts/formal_tlc.py", "tray"],
     "tray/Tray/ReenableOnlyAfterFreshRead": ["python", "scripts/formal_tlc.py", "tray"],
     "tray/Tray/RejectOnlyWhileHeld": ["python", "scripts/formal_tlc.py", "tray"],

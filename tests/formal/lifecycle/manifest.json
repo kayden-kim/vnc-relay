@@ -29,6 +29,7 @@
     "lifecycle/Lifecycle/PermitBalance": ["python", "scripts/formal_tlc.py", "lifecycle"],
     "lifecycle/Lifecycle/ReadyNeedsAll": ["python", "scripts/formal_tlc.py", "lifecycle"],
     "lifecycle/Lifecycle/ScmRunningOnlyReady": ["python", "scripts/formal_tlc.py", "lifecycle"],
+    "lifecycle/Lifecycle/ServiceControlOrder": ["python", "scripts/formal_tlc.py", "lifecycle"],
     "lifecycle/Lifecycle/ServiceNeedsLogFile": ["python", "scripts/formal_tlc.py", "lifecycle"],
     "lifecycle/Lifecycle/StopNeverUndone": ["python", "scripts/formal_tlc.py", "lifecycle"],
     "lifecycle/Lifecycle/StoppedIsClean": ["python", "scripts/formal_tlc.py", "lifecycle"],

@@ -1,7 +1,7 @@
 ---- MODULE Tray ----
 EXTENDS Naturals, Sequences, FiniteSets
 
-\* Model of crates/tray/src. Three disjoint scenarios, chosen in Init:
+\* Model of crates/tray/src. Disjoint scenarios, chosen in Init:
 \*   proc: single instance lock, startup order, loop exit (main.rs, single_instance.rs, ui.rs run, message_loop.rs)
 \*   act:  menu clicks, pending gates, worker, replies, Run value, exit (ui.rs, worker.rs, rules.rs Pending, registry.rs)
 \*   view: polling, service state to menu lines and enabled items (worker.rs refresh, rules.rs State, ui.rs Items)
@@ -305,6 +305,9 @@ ViewNext == WorldChange \/ Query \/ Probe \/ ViewApply \/ ShowFailure \/ ClearFa
 \* fault: split_inside_quotes QuotedToken
 \* fault: accept_duplicate UniqueConfig
 \* fault: accept_incomplete ProbeComplete
+\* fault: read_default_path ReadOnlyResolvedConfig
+\* fault: promote_missing_config ReadySnapshot
+\* fault: promote_partial_line ReadySnapshot
 ParseStep ==
     \/ s.done /\ UNCHANGED s
     \/ /\ ~s.done
@@ -313,15 +316,25 @@ ParseStep ==
           \/ s' = [s EXCEPT !.splitWrong = s.quoted /\ Break = "split_inside_quotes"]
           \/ UNCHANGED s
 ConfigStep ==
-    \/ s.done /\ UNCHANGED s
+    \/ s.checked /\ UNCHANGED s
+    \/ /\ s.done /\ ~s.checked
+       /\ s' = [s EXCEPT !.checked = TRUE, !.read = s.accepted \/ Break = "read_default_path"]
     \/ /\ ~s.done
        /\ \/ s' = [s EXCEPT !.done = TRUE, !.accepted = s.found /\ ~s.pending]
           \/ s' = [s EXCEPT !.done = TRUE]
           \/ ~s.pending /\ s' = [s EXCEPT !.pending = TRUE]
           \/ s' = [s EXCEPT !.pending = FALSE, !.found = TRUE, !.duplicate = s.found,
                             !.done = s.found /\ Break # "accept_duplicate"]
+\* refresh: an unsuccessful read or non-running service skips the HTTP request.
+\* After the probe, construct one snapshot from this same set of observations.
 ProbeStep ==
-    \/ s.done /\ UNCHANGED s
+    \/ s.published /\ UNCHANGED s
+    \/ /\ s.done /\ ~s.published
+       /\ s' = [s EXCEPT !.published = TRUE,
+                         !.running = (s.scm /\ s.config /\ s.ok)
+                           \/ (Break = "promote_missing_config" /\ s.scm /\ ~s.config)
+                           \/ (Break = "promote_partial_line" /\ s.scm /\ s.config
+                               /\ s.left = 0 /\ s.valid /\ ~s.lf)]
     \/ /\ ~s.done
        /\ \/ s' = [s EXCEPT !.done = TRUE]
           \/ s.left > 0 /\ s' = [s EXCEPT !.left = @ - 1]
@@ -332,8 +345,13 @@ ProbeStep ==
 
 Init ==
     \/ scn = "quote" /\ s = [quoted |-> FALSE, splitWrong |-> FALSE, done |-> FALSE]
-    \/ scn = "args" /\ s = [found |-> FALSE, pending |-> FALSE, duplicate |-> FALSE, done |-> FALSE, accepted |-> FALSE]
-    \/ scn = "probe" /\ \E v \in BOOLEAN : s = [left |-> 2, n |-> 0, valid |-> v, lf |-> FALSE, ok |-> FALSE, done |-> FALSE]
+    \/ scn = "args" /\ s = [found |-> FALSE, pending |-> FALSE, duplicate |-> FALSE,
+                             done |-> FALSE, accepted |-> FALSE, checked |-> FALSE, read |-> FALSE]
+    \/ /\ scn = "probe"
+       /\ \E v, scm, config \in BOOLEAN :
+            s = [left |-> 2, n |-> 0, valid |-> v, lf |-> FALSE, ok |-> FALSE,
+                 scm |-> scm, config |-> config, done |-> ~(scm /\ config),
+                 running |-> FALSE, published |-> FALSE]
     \/ scn = "proc" /\ s = InitProc
     \/ /\ scn = "act"
        /\ \/ \E svc \in {"stopped", "running"} : s = ActInit("svc", svc, "none")
@@ -361,6 +379,10 @@ Count(q, x) == Cardinality({i \in 1..Len(q) : q[i] = x})
 QuotedToken == scn = "quote" => ~s.splitWrong
 UniqueConfig == scn = "args" /\ s.accepted => ~s.duplicate
 ProbeComplete == scn = "probe" /\ s.ok => s.lf /\ s.valid /\ s.left = 0
+ReadOnlyResolvedConfig == scn = "args" /\ s.checked => s.read = s.accepted
+ReadySnapshot ==
+    scn = "probe" /\ s.published =>
+        s.running = (s.scm /\ s.config /\ s.left = 0 /\ s.lf /\ s.valid)
 
 AtMostOneIcon == scn = "proc" => Cardinality(s.icon) <= 1
 RejectOnlyWhileHeld == scn = "proc" => ~s.badReject

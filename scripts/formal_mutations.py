@@ -230,6 +230,13 @@ def _compare(pairs, order):
     return costs
 
 
+def detection_counts(verdicts):
+    counts = {key: verdicts.get(key, 0) for key in VERDICTS}
+    total = sum(counts.values())
+    return {'total': total, **counts,
+            'detected_percent': round(100 * counts['detected'] / total, 2) if total else None}
+
+
 def summarize(catalog, runs, report):
     """Return per-axis detection counts and per-mutation verdicts without touching the report.
 
@@ -315,11 +322,7 @@ def summarize(catalog, runs, report):
         fingerprints.update(hashes)
         pairs[key] = item
 
-    summary = {}
-    for axis, values in counts.items():
-        total = sum(values.values())
-        summary[axis] = {'total': total, **values,
-                         'detected_percent': round(100 * values['detected'] / total, 2) if total else None}
+    summary = {axis: detection_counts(values) for axis, values in counts.items()}
     output = {'summary': summary, 'items': items}
     if protected:
         output['unmet'] = [key for key in sorted(protected) if detection_problem(items[key])]

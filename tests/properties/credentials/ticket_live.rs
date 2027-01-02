@@ -156,35 +156,191 @@ async fn fv_live_restart_refuses_tickets_of_the_previous_process() {
     }
 }
 
-/// `sx` passes while the request waits for its record. Whatever the upgrade
-/// answers, the connection must not take part in a relay.
+/// WS-041: only exp has a five-second tolerance. Compare the reply, reason
+/// and consumption of the same jti at the last legal second and at expiry.
+#[tokio::test]
+async fn fv_live_expiry_at_check_controls_switch_and_consumption() {
+    let viewer = Signer::generate();
+    let server = Signer::generate();
+    let running = Running::start(Some(&viewer), Some(&server), 900).await;
+    for (role, signer) in [(Role::Viewer, &viewer), (Role::Server, &server)] {
+        for tls in [false, true] {
+            for exp in [NOW - 5, NOW - 4, NOW + 60] {
+                for sx in [None, Some(NOW - 1), Some(NOW), Some(NOW + 1)] {
+                    let jti = format!("edge-{tls}-{exp}-{sx:?}");
+                    let mut payload = claims(role, &jti);
+                    payload["iat"] = json!(exp - 60);
+                    payload["exp"] = json!(exp);
+                    if let Some(end) = sx {
+                        payload["sx"] = json!(end);
+                    }
+                    let before = running.uses.lock().unwrap().len();
+                    let ticket = signer.sign(&payload);
+                    if exp == NOW - 5 || sx.is_some_and(|end| end <= NOW) {
+                        running
+                            .rejected(
+                                tls,
+                                role,
+                                Some(&format!("binary, ticket.{ticket}")),
+                                "",
+                                401,
+                                RejectReason::Ticket(TicketError::Expired),
+                                Some(&jti),
+                            )
+                            .await;
+                        assert_eq!(running.uses.lock().unwrap().len(), before);
+                        let retry = signer.sign(&claims(role, &jti));
+                        assert_eq!(status(&running, tls, role, &retry).await, 101);
+                    } else {
+                        assert_eq!(status(&running, tls, role, &ticket).await, 101);
+                    }
+                    assert_eq!(running.uses.lock().unwrap().len(), before + 1);
+                    if exp == NOW - 4 && sx == Some(NOW) {
+                        crate::fv::hit("056 056/B1");
+                    } else {
+                        crate::fv::hit("056");
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The policy clock reads NOW, then the use record sees NOW + 1. A 101
+/// racing sx must be followed by a close, never even a viewer greeting.
 #[tokio::test]
 async fn fv_live_session_end_during_record_never_relays() {
-    let signer = Signer::generate();
-    let running = Running::start(Some(&signer), None, 900).await;
-    for tls in [false, true] {
-        running.clock.wall.store(NOW, Ordering::SeqCst);
-        running.clock.step.store(1, Ordering::SeqCst);
-        let mut payload = claims(Role::Viewer, &format!("sx-window-{tls}"));
-        payload["sx"] = json!(NOW + 1);
-        let (head, mut stream) = running
-            .ticket(tls, Role::Viewer, &signer.sign(&payload))
-            .await;
-        running.clock.step.store(0, Ordering::SeqCst);
-        if head.starts_with("HTTP/1.1 101 ") {
-            let close = loop {
-                let (opcode, payload) = frame(&mut stream).await;
-                if opcode == 8 {
-                    break payload;
-                }
-            };
-            assert_eq!(&close[..2], &4013_u16.to_be_bytes());
-        } else {
-            assert_status(&head, 401);
+    use vnc_relay_application::events::{AbortReason, Stage};
+
+    let viewer = Signer::generate();
+    let server = Signer::generate();
+    for (role, signer) in [(Role::Viewer, &viewer), (Role::Server, &server)] {
+        for tls in [false, true] {
+            let running = Running::start(Some(&viewer), Some(&server), 900).await;
+            running.clock.step.store(1, Ordering::SeqCst);
+            // exp + 5 is rechecked while recording. Equality there must
+            // reject the upgrade before writing any use record.
+            let mut expiring = claims(role, "record-window");
+            expiring["iat"] = json!(NOW - 64);
+            expiring["exp"] = json!(NOW - 4);
+            running
+                .rejected(
+                    tls,
+                    role,
+                    Some(&format!("binary, ticket.{}", signer.sign(&expiring))),
+                    "",
+                    401,
+                    RejectReason::Ticket(TicketError::Expired),
+                    Some("record-window"),
+                )
+                .await;
+            assert!(running.uses.lock().unwrap().is_empty());
+            assert_no_registration(&running);
+            crate::fv::hit("056");
+
+            running.clock.wall.store(NOW, Ordering::SeqCst);
+            let mut payload = claims(role, "sx-window");
+            payload["sx"] = json!(NOW + 1);
+            let (head, mut stream) = running.ticket(tls, role, &signer.sign(&payload)).await;
+            if head.starts_with("HTTP/1.1 101 ") {
+                let (opcode, close) = frame(&mut stream).await;
+                assert_eq!(opcode, 8, "application data after sx");
+                assert_eq!(&close[..2], &4013_u16.to_be_bytes());
+                drop(stream);
+                wait_for(&running, |event| {
+                    matches!(event, Event::ConnectionAborted {
+                        stage: Stage::InitialExchange,
+                        reason: AbortReason::SessionExpired,
+                        role: Some(actual),
+                        ..
+                    } if *actual == role)
+                })
+                .await;
+                assert_eq!(running.uses.lock().unwrap().len(), 1);
+            } else {
+                assert_status(&head, 401);
+                assert!(head.contains("WWW-Authenticate: VncRelayTicket\r\n"));
+                assert_eq!(
+                    last_reason(&running),
+                    RejectReason::Ticket(TicketError::Expired)
+                );
+                assert!(running.uses.lock().unwrap().is_empty());
+                assert_no_registration(&running);
+            }
+            let snapshot = running.runtime.snapshot(running.clock.as_ref());
+            assert!(snapshot.waiting.is_empty() && snapshot.active.is_empty());
+            assert_eq!(snapshot.target_connecting, 0);
+            assert!(!running.events.events().iter().any(|event| matches!(
+                event,
+                Event::WaitingRegistered { .. } | Event::SessionStarted { .. }
+            )));
+            crate::fv::hit("056");
         }
-        let snapshot = running.runtime.snapshot(running.clock.as_ref());
-        assert!(snapshot.waiting.is_empty() && snapshot.active.is_empty());
-        crate::fv::hit("056");
+    }
+}
+
+/// WS-041/042: policy at NOW, record at NOW+1, deadline sampled after
+/// flush at NOW+2. Only the last sample can distinguish the two outcomes.
+#[tokio::test]
+async fn fv_live_session_expiry_after_record_preserves_consumption() {
+    use vnc_relay_application::events::{AbortReason, Stage};
+
+    let viewer = Signer::generate();
+    let server = Signer::generate();
+    for (role, signer) in [(Role::Viewer, &viewer), (Role::Server, &server)] {
+        for tls in [false, true] {
+            for end in [NOW + 2, NOW + 30] {
+                let running = Running::start(Some(&viewer), Some(&server), 900).await;
+                running.clock.step.store(1, Ordering::SeqCst);
+                let mut payload = claims(role, "after-record");
+                payload["sx"] = json!(end);
+                let (head, mut stream) = running.ticket(tls, role, &signer.sign(&payload)).await;
+                assert_status(&head, 101);
+                if end == NOW + 2 {
+                    let (opcode, close) = frame(&mut stream).await;
+                    assert_eq!(opcode, 8, "application data at sx");
+                    assert_eq!(&close[..2], &4013_u16.to_be_bytes());
+                    assert_eq!(&close[2..], b"session_expired");
+                    wait_for(&running, |event| {
+                        matches!(event, Event::ConnectionAborted {
+                            stage: Stage::InitialExchange,
+                            reason: AbortReason::SessionExpired,
+                            role: Some(actual),
+                            ..
+                        } if *actual == role)
+                    })
+                    .await;
+                    assert!(!running.events.events().iter().any(|event| matches!(
+                        event,
+                        Event::WaitingRegistered { .. } | Event::SessionStarted { .. }
+                    )));
+                } else {
+                    if role == Role::Viewer {
+                        assert_data(&mut stream, b"RFB 000.000\n").await;
+                    }
+                    initial_request(&mut stream, "ID:0123").await;
+                    wait_for(&running, |event| {
+                        matches!(event, Event::WaitingRegistered { .. })
+                    })
+                    .await;
+                }
+                // Remove sx so expiry cannot mask a missing replay record.
+                let retry = signer.sign(&claims(role, "after-record"));
+                running
+                    .rejected(
+                        !tls,
+                        role,
+                        Some(&format!("binary, ticket.{retry}")),
+                        "",
+                        401,
+                        RejectReason::Ticket(TicketError::Reused),
+                        Some("after-record"),
+                    )
+                    .await;
+                assert_eq!(running.uses.lock().unwrap().len(), 1);
+                crate::fv::hit("056");
+            }
+        }
     }
 }
 

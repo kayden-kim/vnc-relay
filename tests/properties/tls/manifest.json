@@ -28,6 +28,8 @@
     "tests/metrics.rs",
     "tests/performance.rs",
     "tests/properties/tls/handshakes.rs",
+    "tests/properties/tls/management.rs",
+    "tests/properties/tls/wss.rs",
     "tests/relay_dead_peer_linux.rs",
     "tests/relay_entry_scenarios.rs",
     "tests/relay_log_scenarios.rs",

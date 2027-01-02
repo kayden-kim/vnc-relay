@@ -91,6 +91,29 @@ class ManifestTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, '고장 검출 실패'):
                 list(formal.tlc_results(Path(tmp), checks, checks, 1))
 
+    def test_missed_fault_blocks_reuse_but_preserves_its_own_evidence(self):
+        import formal_tlc
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            cfg = folder / 'relay/model/Mode.cfg'
+            cfg.parent.mkdir(parents=True)
+            cfg.write_text('INVARIANT Once\nINVARIANT Other\n', encoding='utf-8')
+            selection = formal_tlc.SelectedRun(folder / 'reads.json')
+            selection.record(cfg, '', True, '', ('', '3'))
+            selection.record_fault(cfg, 'Once', 'repeat', 'survived')
+            selection.record_fault(cfg, 'Other', 'stale', 'detected')
+            (folder / 'result.json').write_text(json.dumps(selection.results), encoding='utf-8')
+            contracts = {key: {'policy': {'kind': 'model'}} for key in selection.results}
+            rows = {key: (item, details) for key, item, details in formal.tlc_results(folder, contracts, contracts, 1)}
+            item, details = rows['relay/Mode/Once']
+            self.assertEqual(item['status'], 'not_run')
+            self.assertIn('repeat', item['reason'])
+            self.assertEqual(details['tlc_faults'], {'repeat': 'survived'})
+            self.assertEqual(rows['relay/Mode/Other'][0]['status'], 'passed')
+            self.assertEqual(rows['relay/Mode/Other'][1]['tlc_faults'], {'stale': 'detected'})
+            with self.assertRaisesRegex(ValueError, '고장 검출 실패'):
+                list(formal.tlc_results(folder, contracts, contracts, 0))
+
     def test_copyable_template_and_minimal_manifest_use_the_same_contract(self):
         validator = formal.manifest_validator()
         with tempfile.TemporaryDirectory() as tmp:

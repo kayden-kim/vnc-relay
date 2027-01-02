@@ -24,7 +24,9 @@
     {
       "path": "crates/adapters/src/websocket.rs",
       "symbols": [
-        "check_upgrade"
+        "check_upgrade",
+        "upgrade",
+        "session_deadline"
       ]
     }
   ]

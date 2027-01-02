@@ -1,11 +1,14 @@
 {
-  "sync_commit": "0bf36bc6690fe98990b5b790ddd092fdd546f582",
+  "sync_commit": "032adb0d147419ab543d44bff958490382fee816",
   "covers": [
     {
       "path": "crates/adapters/src/tls_listener.rs",
       "symbols": [
         "TlsIo::handshaking",
         "poll_handshake",
+        "TlsIo::poll_read",
+        "TlsIo::poll_write",
+        "TlsIo::poll_write_vectored",
         "Recorded::poll_read",
         "offers_tls12",
         "poll_shutdown"

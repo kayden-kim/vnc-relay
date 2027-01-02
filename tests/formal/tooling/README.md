@@ -21,7 +21,7 @@ uv run --script scripts/formal_tlc.py tooling
 | marker | `MarkerOnlyOnTestFunction`, `MarkerNeverDropped` | 검증하지 않은 시나리오가 연결되거나 잘못 쓴 표식이 조용히 사라진다 |
 | spec | `IdsOnlyFromAcceptanceText` | 예시나 다른 절의 ID가 시나리오로 센다 |
 | screen | `StatusErasedBeforeText`, `NoStatusOnPartialLine`, `DrawnMatchesTerminal` | 진행 표시줄이 로그를 덮거나 지운다 |
-| keys | `KeysNeverOverwrite`, `FailedKeysLeaveNoHalfPair` | 기존 개인키를 잃거나 짝 없는 키가 남는다 |
+| keys | `KeysNeverOverwrite`, `FailedKeysLeaveNoHalfPair`, `NamesRetainedKeys` | 기존 파일을 덮어쓰거나 지울 수 있는 반쪽 키를 남기거나, 삭제하지 못한 경로를 운영자가 모른다 |
 | package | `ArchiveHoldsOnlyThisRun`, `FailedNoticesWriteNoArchive` | 이전 파일이나 고지가 틀린 배포 묶음이 나간다 |
 | cdp | `CdpReturnsOwnReply`, `CdpRetriesOnlyEvaluate`, `CdpNetworkRingBounded` | 시험이 다른 응답을 읽거나 입력이 두 번 실행된다 |
 | nav | `NavigationReturnsNewDocument` | 이전 문서를 검사하고 통과한다 |
@@ -50,7 +50,7 @@ uv run --script scripts/formal_tlc.py tooling
 | `xtask/src/scenarios/markers.rs` | `scan`, `flush` | `MarkNext`, `Flushed` | token 하나. `mod`·`{`·`}`·`;`는 항목 경계 하나로 본다 |
 | `xtask/src/scenarios/spec.rs` | `parse` | `SpecNext` | Markdown 한 줄 |
 | `xtask/src/progress.rs` | `Screen::frame`, `write_frame`, `StatusLine::end_tests` | `Frame`, `ScrNext` | 화면 `Mutex`를 쥔 채 frame을 만들고 stderr에 쓴다. ticker thread와 호출 thread가 같은 잠금을 쓴다 |
-| `xtask/src/ticket.rs` | `write_keys`, `write_new`, `discard` | `KeyNext` | 파일 시스템 호출 하나. 다른 프로세스는 검사와 생성 사이에 파일을 만들 수 있다 |
+| `xtask/src/ticket.rs` | `write_keys`, `write_new`, `discard` | `KeyNext`, `RemoveKey` | 생성과 쓰기, 공개 키와 개인키 삭제를 각각 나눈다. 검사와 생성 사이에 다른 프로세스가 파일을 만들 수 있다. 삭제 거절은 경로별로 따로 기록하며 파일이 이미 없으면 삭제 성공과 같다. 파일 생성 뒤 외부 교체나 프로세스 강제 종료는 제외한다. |
 | `xtask/src/package.rs` | `run` | `PkgNext` | 단계마다 하위 프로세스나 파일 작업 하나 |
 | `crates/testkit/src/cdp.rs` | `Browser::command` | `CdpNext` | WebSocket message 하나 |
 | `crates/testkit/src/cdp.rs` | `Browser::navigate`, `Browser::wait` | `NavNext` | CDP 질의 한 번. 브라우저의 commit·load는 그 사이에 일어난다 |

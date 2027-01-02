@@ -11,7 +11,10 @@ CONSTANT Break
 \* fault: future_issue RoleBeforeUse Policy
 \* fault: allow_start_equal AfterRestart Policy
 \* fault: skew_session ExactExpiry Policy
+\* fault: stale_session_clock SessionWindow Policy
+\* fault: lose_record_on_failure SessionWindow Policy
 \* fault: record_denied RecordAfterAdmission Policy
+\* fault: record_past_exp RecordAfterAdmission Policy
 VARIABLE offer
 VARIABLES now, pc, roles, retained, stale, duplicate, wrongRole, seen, stack, scopeError
 vars == <<now,pc,roles,retained,stale,duplicate,wrongRole,seen,stack,scopeError>>
@@ -71,13 +74,14 @@ Good == [role |-> "viewer", aud |-> "viewer", valid |-> TRUE,
          iat |-> 11, exp |-> 16, sx |-> 0]
 Inputs ==
     { [Good EXCEPT !.iat = i, !.exp = e, !.sx = s] :
-        i \in {9,10,11,25,26}, e \in {11,15,16,30,31,32}, s \in {0,19,20,21} }
+        i \in {9,10,11,25,26}, e \in {11,15,16,30,31,32}, s \in {0,19,20,21,22} }
     \cup { [Good EXCEPT !.role = r, !.aud = a, !.valid = v] :
            r \in Roles, a \in Roles, v \in BOOLEAN }
 PolicyInit ==
     /\ CoreInit /\ stack = "use" /\ roles = [i \in Requests |-> "viewer"]
     /\ offer = [phase |-> "head", enabled |-> FALSE, binary |-> FALSE,
-                count |-> 0, claims |-> Good, permits |-> TRUE, recorded |-> FALSE]
+                count |-> 0, claims |-> Good, permits |-> TRUE, recorded |-> FALSE,
+                recordAt |-> 0, afterFlush |-> 0, remaining |-> 0]
 
 \* upgrade::check, then ticket_settings.enabled and TicketOffer classification.
 Head ==
@@ -106,15 +110,31 @@ CheckAddress ==
     /\ \E permit \in BOOLEAN :
         offer' = [offer EXCEPT !.permits = permit,
                   !.phase = IF permit \/ Break = "record_denied" THEN "record" ELSE "denied"]
-\* After the address check, wall time can reach exp+5 before the use-table lock.
+\* The use-table lock protects expiry and insertion, not the response write.
 Insert ==
     /\ offer.phase = "record"
-    /\ \E at \in {20,offer.claims.exp + 5} :
-        LET accepted == at < offer.claims.exp + 5
-        IN offer' = [offer EXCEPT !.recorded = accepted,
-                      !.phase = IF accepted THEN "switch" ELSE "late"]
-PolicyDone == offer.phase \notin {"head","verify","address","record"} /\ UNCHANGED offer
-PolicyNext == (Head \/ CheckPolicy \/ CheckAddress \/ Insert \/ PolicyDone) /\ UNCHANGED vars
+    /\ \E at \in {20,21,22,offer.claims.exp + 5} :
+        LET accepted == at < offer.claims.exp + 5 \/ Break = "record_past_exp"
+        IN offer' = [offer EXCEPT !.recorded = accepted, !.recordAt = at,
+                      !.phase = IF accepted THEN "send" ELSE "late"]
+\* Only the outcome of writing and flushing the 101 matters to the binding.
+Send101 ==
+    /\ offer.phase = "send"
+    /\ \/ offer' = [offer EXCEPT !.phase = "flushed"]
+       \/ offer' = [offer EXCEPT !.phase = "failed",
+                     !.recorded = (Break # "lose_record_on_failure")]
+BindDeadline ==
+    /\ offer.phase = "flushed"
+    /\ \E at \in offer.recordAt..(offer.recordAt + 2) :
+        LET sx == offer.claims.sx
+            sample == IF Break = "stale_session_clock" THEN 20 ELSE at
+        IN offer' = [offer EXCEPT !.phase = "bound", !.afterFlush = at,
+                      !.remaining = IF sx = 0 THEN "absent"
+                                    ELSE IF sample < sx THEN sx - sample ELSE 0]
+PolicyDone == offer.phase \notin {"head","verify","address","record","send","flushed"}
+              /\ UNCHANGED offer
+PolicyNext == (Head \/ CheckPolicy \/ CheckAddress \/ Insert \/ Send101
+               \/ BindDeadline \/ PolicyDone) /\ UNCHANGED vars
 
 OfferOrder ==
     offer.phase # "head" =>
@@ -135,8 +155,16 @@ AfterRestart ==
     Checked /\ WellFormed(offer.claims) /\ WithinTime(offer.claims) =>
         (offer.phase = "beforeStart") = (offer.claims.iat <= 10)
 RecordAfterAdmission ==
-    /\ (offer.phase = "switch") = offer.recorded
-    /\ offer.phase \in {"record","late","switch"} =>
+    /\ offer.recorded => offer.phase \in {"send","flushed","failed","bound"}
+    /\ offer.recordAt # 0 => (offer.phase = "late") = (offer.recordAt >= offer.claims.exp + 5)
+    /\ offer.phase \in {"record","late","send","flushed","failed","bound"} =>
           offer.permits /\ Checked /\ WellFormed(offer.claims)
           /\ WithinTime(offer.claims) /\ offer.claims.iat > 10
+
+SessionWindow ==
+    /\ offer.phase \in {"send","flushed","failed","bound"} => offer.recorded
+    /\ offer.phase = "bound" =>
+        IF offer.claims.sx = 0 THEN offer.remaining = "absent"
+        ELSE IF offer.claims.sx <= offer.afterFlush THEN offer.remaining = 0
+        ELSE offer.remaining + offer.afterFlush = offer.claims.sx
 =============================================================================

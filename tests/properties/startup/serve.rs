@@ -967,8 +967,22 @@ fn fv_startup_closed_reload_refuses_every_edit() {
     }
 }
 
-/// FV-380 conflicts with config-v4 §1.2 on non-loopback addresses. Check
-/// the real bind plan and its required warning, without opening a public port.
+/// OPS-032 uses the shipped loopback configuration, not an arbitrary override.
+#[test]
+fn fv_startup_example_separates_private_status_from_management() {
+    let config = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/relay.toml");
+    let settings = load_running(&config, &StartupFileStore::default())
+        .expect("shipped configuration")
+        .settings;
+    let status = settings.status_listener().addr;
+    assert!(status.ip().is_loopback(), "{status}");
+    assert_ne!(status, settings.management_listener().addr);
+    assert!(!settings.metrics.enabled);
+    crate::fv::hit("380");
+}
+
+/// Explicit overrides are permitted with a warning (config-v4 §1.2).
+/// Check the real bind plan without opening a public port.
 #[test]
 fn fv_startup_status_address_is_separate_and_checked_for_loopback() {
     let mut rng = Rng(0x5eed_0380);

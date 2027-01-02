@@ -17,6 +17,7 @@ CONSTANT Break
 \* fault: progress_unlock_before_write DrawnMatchesTerminal
 \* fault: keys_truncate_existing KeysNeverOverwrite
 \* fault: keys_no_discard FailedKeysLeaveNoHalfPair
+\* fault: keys_hide_cleanup_error NamesRetainedKeys
 \* fault: package_keeps_stage ArchiveHoldsOnlyThisRun
 \* fault: package_ignores_notices FailedNoticesWriteNoArchive
 \* fault: cdp_event_as_reply CdpReturnsOwnReply
@@ -179,8 +180,15 @@ DrawnMatchesTerminal == sc = "screen" => s.drawn = s.line
 (* keys: xtask/src/ticket.rs write_keys, write_new, discard. 다른 프로세스가
    검사와 생성 사이에 파일을 만들 수 있다. *)
 KeyInit == [pc |-> "check", priv |-> "absent", pub |-> "absent", over |-> FALSE,
-            stuck |-> FALSE, result |-> "none"]
-\* 쓰기 실패 뒤 지우기: 지워지지 않으면 오류에 파일 이름을 싣는다(stuck).
+            stuck |-> {}, named |-> {}, result |-> "none"]
+\* Separate removal attempts: failure to remove the public file must not
+\* hide either error or prevent the private-file cleanup.
+RemoveKey(key, next) ==
+  \E removed \in BOOLEAN :
+    s' = [s EXCEPT ![key] = IF removed THEN "absent" ELSE @,
+                   !.stuck = IF removed THEN @ ELSE @ \cup {key},
+                   !.named = IF removed \/ B("keys_hide_cleanup_error") THEN @ ELSE @ \cup {key},
+                   !.pc = next, !.result = IF next = "end" THEN "err" ELSE @]
 KeyNext ==
   \/ /\ s.pc \in {"check", "priv", "pub"}
      /\ \/ s.priv = "absent" /\ s' = [s EXCEPT !.priv = "theirs"]
@@ -191,26 +199,27 @@ KeyNext ==
   \/ /\ s.pc = "priv"
      /\ IF s.priv # "absent" /\ ~B("keys_truncate_existing")
         THEN s' = [s EXCEPT !.pc = "end", !.result = "err"]
-        ELSE \/ s' = [s EXCEPT !.priv = "mine", !.pc = "pub",
-                               !.over = @ \/ s.priv = "theirs"]
-             \/ \E gone \in BOOLEAN :
-                  s' = [s EXCEPT !.priv = IF gone THEN "absent" ELSE "mine",
-                                 !.stuck = ~gone, !.pc = "end", !.result = "err",
-                                 !.over = @ \/ s.priv = "theirs"]
+        ELSE s' = [s EXCEPT !.priv = "mine", !.pc = "writePriv",
+                            !.over = @ \/ s.priv = "theirs"]
+  \/ /\ s.pc = "writePriv"
+     /\ \E step \in {"pub", "removePriv"} : s' = [s EXCEPT !.pc = step]
   \/ /\ s.pc = "pub"
      /\ \/ /\ s.pub = "absent"
-           /\ s' = [s EXCEPT !.pub = "mine", !.pc = "end", !.result = "ok"]
-        \/ \E pubGone, privGone \in BOOLEAN :
-             LET keep == B("keys_no_discard")
-             IN s' = [s EXCEPT
-                        !.pub = IF s.pub = "absent" /\ ~pubGone THEN "mine" ELSE @,
-                        !.priv = IF privGone /\ ~keep THEN "absent" ELSE @,
-                        !.stuck = (s.pub = "absent" /\ ~pubGone) \/ (~privGone /\ ~keep),
-                        !.pc = "end", !.result = "err"]
+           /\ s' = [s EXCEPT !.pub = "mine", !.pc = "writePub"]
+        \/ s' = [s EXCEPT !.pc = "removePriv"]
+  \/ /\ s.pc = "writePub"
+     /\ \/ s' = [s EXCEPT !.pc = "end", !.result = "ok"]
+        \/ s' = [s EXCEPT !.pc = "removePub"]
+  \/ /\ s.pc = "removePub" /\ RemoveKey("pub", "removePriv")
+  \/ /\ s.pc = "removePriv"
+     /\ IF B("keys_no_discard") THEN s' = [s EXCEPT !.pc = "end", !.result = "err"]
+        ELSE RemoveKey("priv", "end")
 KeyDone == s.pc = "end"
 KeysNeverOverwrite == sc = "keys" => ~s.over
 FailedKeysLeaveNoHalfPair ==
-  sc = "keys" => (s.result = "err" /\ ~s.stuck => s.priv # "mine" /\ s.pub # "mine")
+  sc = "keys" /\ s.result = "err" =>
+    \A key \in {"priv", "pub"} : s[key] = "mine" => key \in s.stuck
+NamesRetainedKeys == sc = "keys" /\ s.result = "err" => s.named = s.stuck
 
 ----------------------------------------------------------------------------
 (* package: xtask/src/package.rs run. stage에 이전 실행의 파일이 남아 있을 수 있다. *)

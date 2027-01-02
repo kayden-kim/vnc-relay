@@ -18,6 +18,9 @@
 \* fault: scm_running_unconditional ScmRunningOnlyReady
 \* fault: exit_by_channel ExitMatchesFirstCause
 \* fault: stop_is_second ForceHasCause
+\* fault: shutdown_waits_for_grace ServiceControlOrder
+\* fault: ignore_shutdown_in_grace ServiceControlOrder
+\* fault: zero_on_first_stop ServiceControlOrder
 \* fault: unbiased_stop NoAcceptAfterStop
 \* fault: abort_admin_early AdminOutlivesRelay
 \* fault: no_reload_close StoppedIsClean
@@ -48,6 +51,7 @@ Serve(host, stdout, zero) ==
    scm |-> IF host = "svc" THEN "startpending" ELSE "none", badRun |-> FALSE,
    entries |-> FALSE, acceptStop |-> FALSE, lateAccept |-> FALSE, conn |-> "none",
    req |-> "none", second |-> FALSE, exit |-> "none", relay |-> "running", cause |-> "none",
+   secondClose |-> FALSE,
    reloadClosed |-> FALSE, stopped |-> FALSE]
 
 Sup == [scn |-> "sup", pc |-> "run", l |-> [x \in Lsn |-> "accepting"], stop |-> FALSE,
@@ -172,12 +176,13 @@ Arbitrate2 ==
      ELSE s' = [s EXCEPT !.pc = "rel", !.exit = "ok"]
 Request ==
   /\ Is("rel")
-  /\ s' = [Begin(s, s.zero, s.exit = "runtime") EXCEPT !.pc = "rel2"]
+  /\ LET zero == s.zero \/ (Break = "zero_on_first_stop" /\ s.host = "svc" /\ s.req = "int")
+     IN s' = [Begin(s, zero, s.exit = "runtime") EXCEPT !.pc = "rel2"]
 RequestAgain ==
   /\ Is("rel2")
   /\ LET t == [s EXCEPT !.pc = "stopAccept"]
      IN s' = IF s.second THEN Force(t, "second")
-             ELSE IF s.req = "close" THEN Force(t, "close")
+             ELSE IF s.req = "close" /\ Break # "shutdown_waits_for_grace" THEN Force(t, "close")
              ELSE IF Break = "stop_is_second" /\ s.req = "int" THEN Force(t, "first")
              ELSE t
 StopAccept ==
@@ -192,7 +197,9 @@ Drained ==
 \* ... or a further request forces
 SecondRequest ==
   /\ Is("drain") /\ s.pend # <<>>
-  /\ s' = Force([s EXCEPT !.pend = Without(Pick)], "second")
+  /\ LET close == s.host = "svc" /\ Pick = "close"
+         taken == [s EXCEPT !.pend = Without(Pick), !.secondClose = close]
+     IN s' = IF close /\ Break = "ignore_shutdown_in_grace" THEN taken ELSE Force(taken, "second")
 AbortAdmin == Is("abortAdmin") /\ s' = [s EXCEPT !.pc = "close", !.adminUp = FALSE, !.bound = {}]
 CloseReload == Is("close") /\ s' = [s EXCEPT !.pc = "stopped", !.reloadClosed = Break # "no_reload_close"]
 ServerStopped == Is("stopped") /\ s' = [s EXCEPT !.pc = "ret", !.stopped = TRUE]
@@ -372,6 +379,11 @@ ScmRunningOnlyReady == Sv => ~s.badRun
 \* The first lifecycle transition decides the exit code.
 ExitMatchesFirstCause == Sv /\ s.stopped => (s.exit = "runtime" <=> s.life = "failed")
 ForceHasCause == Sv /\ s.relay = "force" => s.cause \in {"zero", "timer", "second", "close"}
+ServiceControlOrder ==
+  Sv /\ s.host = "svc" =>
+    /\ s.req = "int" /\ ~s.zero /\ s.pc = "rel2" => s.relay = "grace" \/ s.cause = "timer"
+    /\ s.req = "close" /\ s.pc = "stopAccept" => s.relay = "force"
+    /\ s.secondClose => s.relay = "force"
 NoAcceptAfterStop == Sv => ~s.lateAccept
 AdminOutlivesRelay == Sv /\ s.conn = "held" => s.adminUp
 StoppedIsClean == Sv /\ s.stopped => /\ s.conn # "held"

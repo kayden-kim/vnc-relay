@@ -238,6 +238,60 @@ fn fv_xtask_keys_concurrent_runs_keep_one_whole_pair() {
     }
 }
 
+/// Windows can create a new file with a read-only handle. This forces the
+/// real write_all (not open) to fail, without filling the developer's disk.
+#[cfg(windows)]
+#[test]
+fn fv_xtask_keys_failed_writes_and_refused_cleanup_name_the_right_files() {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    for role in [Role::Viewer, Role::Server] {
+        let temp = Temp::new();
+        let private = temp.0.join(role.private_file());
+        let public = temp.0.join(role.public_file());
+        for path in [&private, &public] {
+            let mut options = OpenOptions::new();
+            options
+                .write(true)
+                .create_new(true)
+                .access_mode(0x8000_0000);
+            // Control: creating this file succeeds; only the write is refused.
+            let mut control = options.open(path).unwrap();
+            assert!(control.write_all(b"x").is_err());
+            drop(control);
+            fs::remove_file(path).unwrap();
+
+            let value = Value::String("test-only-value".into());
+            let failure = write_new(&options, path, &value).unwrap_err().to_string();
+            assert!(failure.contains(&path.display().to_string()), "{failure}");
+            assert!(!failure.contains("test-only-value"));
+            assert!(!path.exists(), "left an incomplete file");
+            crate::fv::hit("401");
+        }
+
+        // Both cleanup attempts can fail. The last error must not hide the
+        // first path, and the operator needs both names to remove the files.
+        let hold = |path: &Path| {
+            OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .share_mode(1 | 2)
+                .open(path)
+                .unwrap()
+        };
+        let guards = [hold(&public), hold(&private)];
+        let cause = discard(&public, Error::new("write failed"));
+        let text = discard(&private, cause).to_string();
+        assert!(text.starts_with("write failed"), "{text}");
+        for path in [&public, &private] {
+            assert!(path.is_file());
+            assert!(text.contains(&path.display().to_string()), "{text}");
+        }
+        drop(guards);
+        crate::fv::hit("401");
+    }
+}
+
 /// The cleanup after a failure: it removes the named file, and names a file it
 /// cannot remove.
 #[test]

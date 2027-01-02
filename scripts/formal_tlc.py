@@ -135,6 +135,8 @@ def scratch(design, root, expected, faults):
         results.append(detected and restored)
         if detected and restored:
             print(f'  {fault}: 실제 변형 검출 · 원복 통과')
+    print(f'  {design.name} 실제 코드 결함 주입 검출률 {sum(results)}/{len(results)} '
+          f'({100 * sum(results) / len(results):.2f}%, 지정 시험 실패 및 원복 통과 기준)')
     return all(results)
 
 
@@ -227,6 +229,16 @@ class SelectedRun:
             status = 'passed' if ok else 'failed' if prop == violated else 'not_run'
             self.results[key] = {'status': status, 'workload': workload}
 
+    def record_fault(self, cfg, rule, name, verdict):
+        key = f'{cfg.parent.parent.name}/{cfg.stem}/{rule}'
+        if key not in self.results:
+            raise ValueError(f'{name}: 정상 설정에 없는 명제 {key}')
+        row = self.results[key]
+        # The normal workload is shared by sibling predicates; the mutation is not.
+        if 'tlc_faults' not in row['workload']:
+            row['workload'] = dict(row['workload'], tlc_faults={})
+        row['workload']['tlc_faults'][name] = verdict if row['status'] == 'passed' else 'inconclusive'
+
     def parsed(self, module, cfg, log):
         # TLC receives only the copied module/config and the checksum-pinned distribution.
         # The parser lists every imported module, including the standard modules.
@@ -243,6 +255,28 @@ class SelectedRun:
             'complete': self.complete,
         }), encoding='utf-8')
         Path(os.environ['FORMAL_RESULT']).write_text(json.dumps(self.results), encoding='utf-8')
+
+
+def _faults(module):
+    cases = {}
+    source = module.read_text(encoding='utf-8')
+    for name, rule, config in re.findall(r'^\\\* fault: (\w+) (\w+)(?: (\w+))? *$', source, re.M):
+        if name in cases:
+            raise ValueError(f'{module}: 중복 고장 {name}')
+        cases[name] = (module.with_name(f'{config or module.stem}.cfg'), rule)
+    if not cases:
+        raise ValueError(f'{module}: 고장 목록 누락')
+    return cases
+
+
+def registered_faults():
+    """The same module declarations drive both the runner and the coverage denominator."""
+    cases = {}
+    for folder in design_folders().values():
+        for module in (folder / 'model').glob('*.tla'):
+            for fault, (cfg, rule) in _faults(module).items():
+                cases[f'{folder.name}/{fault}'] = (f'{folder.name}/{cfg.stem}/{rule}', fault)
+    return cases
 
 
 def tlc(module, cfg, fault='none', rule=None, *, coverage=None):
@@ -276,9 +310,13 @@ def tlc(module, cfg, fault='none', rule=None, *, coverage=None):
         coverage.record(cfg, log, ok, violation[1] if violation and result.returncode in (11, 12, 13) else '', count)
     if not ok:
         print(f'  {name} 실패 (기대: {rule or "위반 없음"}): {folder / "tlc.log"}\n{log[-1200:] if not violation else log[log.find("Error:"):][:400]}')
-        return False
-    print(f'  {name}: ' + (f'{rule} 위반 검출' if rule else f'{count[1]} 상태 통과'), flush=True)
-    return True
+    else:
+        print(f'  {name}: ' + (f'{rule} 위반 검출' if rule else f'{count[1]} 상태 통과'), flush=True)
+    if rule is None:
+        return 'passed' if ok else 'failed'
+    if ok:
+        return 'detected'
+    return 'survived' if result.returncode == 0 and count and not violation else 'inconclusive'
 
 
 def check(folder, options, root):
@@ -290,23 +328,23 @@ def check(folder, options, root):
         print('  동기화 필요:', ', '.join(drift))
     model = folder / 'model'
     module, = model.glob('*.tla')
-    text = module.read_text(encoding='utf-8')
-    faults = {}
-    for name, rule, config in re.findall(r'^\\\* fault: (\w+) (\w+)(?: (\w+))? *$', text, re.M):
-        faults[name] = (model / f'{config or module.stem}.cfg', rule)
-    if not faults:
-        raise ValueError(f'{module}: 고장 목록 누락')
+    faults = _faults(module)
     results = []
     if root is not None:
         results.append(scratch(folder, root, expected, faults))
     configs = configurations(folder, full=options.full)
     if not configs:
         raise ValueError(f'{module}: 설정 누락')
-    results.extend(tlc(module, cfg, coverage=options.coverage) for cfg in configs)
+    results.extend(tlc(module, cfg, coverage=options.coverage) == 'passed' for cfg in configs)
     with ThreadPoolExecutor(3) as pool:
-        jobs = [pool.submit(tlc, module, cfg, name, rule, coverage=options.coverage)
-                for name, (cfg, rule) in faults.items()]
-        results.extend(job.result() for job in jobs)
+        jobs = {name: pool.submit(tlc, module, cfg, name, rule, coverage=options.coverage)
+                for name, (cfg, rule) in faults.items()}
+        for name, job in jobs.items():
+            verdict = job.result()
+            results.append(verdict == 'detected')
+            if selected:
+                cfg, rule = faults[name]
+                options.coverage.record_fault(cfg, rule, name, verdict)
     return 1 if not all(results) else 2 if drift else 0
 
 
