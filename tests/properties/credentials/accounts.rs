@@ -785,17 +785,20 @@ fn check_replacement_protection() {
     for (round, right) in ["R", "M", "F"].into_iter().enumerate() {
         let scratch = Scratch::new(&format!("acl-{round}"));
         protection::restrict(&scratch.0, &sid);
+        // Read back the sole grant in SDDL: Windows may spell the user's
+        // numeric SID as an alias (e.g. LA for the local administrator).
+        let listing = scratch.0.join("acl.txt");
+        let directory = protection::entries(&scratch.0, &listing);
+        let [grant] = directory.as_slice() else {
+            panic!("expected one directory grant: {directory:?}");
+        };
+        let (_, trustee) = grant.rsplit_once(';').unwrap();
+        let expected = [format!("A;ID;FA;;;{trustee}")];
+
         let file = AccountsFile::new(scratch.file());
         seed(&file, &[account("alice", 0)]);
-        let listing = scratch.0.join("acl.txt");
-        let own_only = |entries: &[String]| {
-            !entries.is_empty()
-                && entries
-                    .iter()
-                    .all(|e| e.starts_with("A;") && e.ends_with(&sid))
-        };
         let fresh = protection::entries(&scratch.file(), &listing);
-        assert!(own_only(&fresh), "new file: {fresh:?}");
+        assert_eq!(fresh, expected, "new file");
         crate::fv::hit("216");
         protection::open_to_everyone(&scratch.file(), right);
         let widened = protection::entries(&scratch.file(), &listing);
@@ -809,7 +812,7 @@ fn check_replacement_protection() {
         )
         .unwrap();
         let replaced = protection::entries(&scratch.file(), &listing);
-        assert!(own_only(&replaced), "replaced: {replaced:?}");
+        assert_eq!(replaced, expected, "replaced");
         crate::fv::hit("216 216/B1");
     }
 }
