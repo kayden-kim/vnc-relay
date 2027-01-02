@@ -1,19 +1,10 @@
----
-name: verify-telemetry
-description: 운영 로그·로그 파일 다시 열기·최근 로그 버퍼, 접속 출처 통계, 최근 종료 세션, IP 정보 DB 갱신, 메트릭 이력을 TLA+로 검증한다. ops_log.rs, sources.rs, recent_closed.rs, ip_info.rs, ip_db.rs, metrics/history.rs, file_watch.rs의 reopen_log·refresh_ip_db, serve.rs의 sample_history를 바꾸거나 "로그 회전", "출처 집계", "IP DB 갱신", "메트릭 이력"의 동시성·순서를 확인할 때 쓴다.
----
-
 # 운영 정보 검증 (telemetry)
 
 모델: `Telemetry.tla`, 설정: `Telemetry.cfg`. 시나리오 다섯 개(`log`, `src`, `closed`, `ipdb`, `hist`)는 서로 상태를 나누지 않고 `Init`에서 하나를 고른다.
 
-검증 원본은 `tests/formal/telemetry/`에 있다.
-
-- 모델·설정: [`Telemetry.tla`](../../../tests/formal/telemetry/model/Telemetry.tla), [`Telemetry.cfg`](../../../tests/formal/telemetry/model/Telemetry.cfg), [`Rotation.cfg`](../../../tests/formal/telemetry/model/Rotation.cfg), [`view.mjs`](../../../tests/formal/telemetry/model/view.mjs)
-- 실행 명세 [`manifest.json`](../../../tests/formal/telemetry/manifest.json), 코드 대조 기록 [`coverage.json`](../../../tests/formal/telemetry/coverage.json), 제품 코드 변형 [`scratch.json`](../../../tests/formal/telemetry/scratch.json)
-- [입력 변경과 재사용](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사)
-
-`just formal --subsystem telemetry`로 강제 실행하고 `just formal-sync --subsystem telemetry`로 동기화 커밋 이후의 코드를 대조한다. 코드 대조 기록의 `covers`는 이 문서의 전이 설명과 함께 관리한다. 코드와 대조한 뒤에만 `sync_commit`을 갱신한다.
+- 모델·설정: [`Telemetry.tla`](model/Telemetry.tla), [`Telemetry.cfg`](model/Telemetry.cfg), [`Rotation.cfg`](model/Rotation.cfg), [`view.mjs`](model/view.mjs)
+- 실행 명세 [`manifest.json`](manifest.json), 코드 대조 기록 [`coverage.json`](coverage.json), 제품 코드 변형 [`scratch.json`](scratch.json)
+- [공통 실행·판독 절차](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사) · 설계 검사 `just formal --subsystem telemetry` · 코드 대조 `just formal-sync --subsystem telemetry`
 
 ## 실행
 

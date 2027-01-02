@@ -1,8 +1,3 @@
----
-name: verify-dashboard
-description: 대시보드 앱(`web/dashboard/app`), 로그인 화면(`web/dashboard/login`), 컴포넌트 미리보기의 상태 기계를 TLA+ 모델로 검사한다. 라우터·로그아웃, 조회 폴링과 늦은 응답, 세션 종료, 설정 검토·저장, 로그 필터·자동 갱신·내려받기, 메트릭·접속 출처의 기간 전환, 주소 차단·해제, 로그인, 언어, 대화상자를 바꾼 뒤 쓴다. "로그아웃 뒤에 화면이 다시 뜬다", "종료 요청이 두 번 나간다", "자동 갱신이 멈춘다", "저장 결과를 모르는데 다시 적용된다"를 조사할 때, 이 모델이 아직 코드와 맞는지 확인할 때도 쓴다.
----
-
 # 대시보드 상태 기계 검사
 
 대시보드는 늦게 온 응답, 이전 화면의 응답, 확인되지 않은 변경을 화면과 다음 요청에 반영하지 않아야 한다. 깨지면 운영자가 끝난 세션을 살아 있다고 보거나, 결과를 모르는 채 종료·설정 저장을 다시 보내거나, 다른 관리자의 차단 항목을 지운다.
@@ -11,23 +6,13 @@ description: 대시보드 앱(`web/dashboard/app`), 로그인 화면(`web/dashbo
 
 ## 실행
 
-검증 원본은 `tests/formal/dashboard/`에 있다.
-
-- 모델·설정: [`Dashboard.tla`](../../../tests/formal/dashboard/model/Dashboard.tla), [`Dashboard.cfg`](../../../tests/formal/dashboard/model/Dashboard.cfg), [`DenyEdit.cfg`](../../../tests/formal/dashboard/model/DenyEdit.cfg), [`Focus.cfg`](../../../tests/formal/dashboard/model/Focus.cfg), [`view.mjs`](../../../tests/formal/dashboard/model/view.mjs)
-- 실행 명세 [`manifest.json`](../../../tests/formal/dashboard/manifest.json), 코드 대조 기록 [`coverage.json`](../../../tests/formal/dashboard/coverage.json), 제품 코드 변형 [`scratch.json`](../../../tests/formal/dashboard/scratch.json)
-- [입력 변경과 재사용](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사)
-
-저장소 루트에서 실행한다. Java 11 이상과 `uv`가 필요하다.
+- 모델·설정: [`Dashboard.tla`](model/Dashboard.tla), [`Dashboard.cfg`](model/Dashboard.cfg), [`DenyEdit.cfg`](model/DenyEdit.cfg), [`Focus.cfg`](model/Focus.cfg), [`view.mjs`](model/view.mjs)
+- 실행 명세 [`manifest.json`](manifest.json), 코드 대조 기록 [`coverage.json`](coverage.json), 제품 코드 변형 [`scratch.json`](scratch.json)
+- [공통 실행·판독 절차](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사) · 설계 검사 `just formal --subsystem dashboard` · 코드 대조 `just formal-sync --subsystem dashboard`
 
 ```shell
 uv run --script scripts/formal_tlc.py dashboard
 ```
-
-| 종료 코드 | 뜻 | 할 일 |
-| ---: | --- | --- |
-| 0 | 모든 속성이 통과하고, 고장마다 기대한 속성이 깨지며, 대상 코드가 그대로다 | 없음 |
-| 1 | 속성이 깨졌거나 고장을 잡지 못했다 | [실패를 읽는 법](#실패를-읽는-법) |
-| 2 | 모델은 통과했지만 대상 파일이 바뀌었다 | [코드가 바뀌었을 때](#코드가-바뀌었을-때) |
 
 통과든 위반이든 모든 결과는 `statechart` 스킬로 읽는다. 위반은 그 상태에 이르는 가장 짧은 경로로, 통과는 상태 사이의 이동 그림으로 설명한다.
 
@@ -127,8 +112,6 @@ uv run --script scripts/formal_tlc.py dashboard
 | `web/dashboard/login/language.js` | `chooseLanguage` | `Choose` | 위 파일의 생성 사본 |
 | `web/dashboard/app/components/dialog.js` | `createDialog`, `setBusy` | `Dlg*` | DOM 이벤트 하나 |
 | `web/dashboard/preview/preview.js` | `run`, `finish`, `fail`, `publishResult` | `PreviewFail`, `PreviewFinish` | 렌더 한 번. 판정 뒤 도착한 CSP 위반도 실패로 반영(`preview_stale_pass`) |
-
-`just formal --subsystem dashboard`로 강제 실행하고 `just formal-sync --subsystem dashboard`로 동기화 커밋 이후의 코드를 대조한다. 코드 대조 기록의 `covers`는 이 문서의 전이 설명과 함께 관리한다. 코드와 대조한 뒤에만 `sync_commit`을 갱신한다.
 
 ## 범위와 빠진 것
 

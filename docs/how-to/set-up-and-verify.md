@@ -211,10 +211,10 @@ just formal-verify
 ```
 
 - `--plan`은 선정 이유만 표시한다. `just formal --fresh`는 모두, `just formal --subsystem relay-stream`은 지정한 서브시스템만 강제 실행한다. 일부 실행으로 전체 통과를 판정하지 않는다.
-- 설계 원본은 `tests/formal/<이름>/`에 둔다. `model/`에는 TLA+ 모델과 설정, 필요한 경우 표시용 `view.mjs`를 둔다. 상위에 `manifest.json`, `coverage.json`, `scratch.json`을 둔다. `.agents/skills/verify-<이름>/SKILL.md`는 판독 안내다. 실행기는 안내 문서가 없어도 모델을 찾는다.
+- 설계 원본은 `tests/formal/<이름>/`에 둔다. `model/`에는 TLA+ 모델과 설정, 필요한 경우 표시용 `view.mjs`를 둔다. 상위에 `manifest.json`, `coverage.json`, `scratch.json`과 판독 안내 `README.md`를 둔다. 실행기는 안내가 없어도 모델을 찾는다. 묶음 바로 아래의 `README.md`만 고치면 실행 대상과 영향 분석에서 제외한다. 단, 명세의 `inputs`로 등록한 경우에는 검사 입력이다.
 - 각 [실행 명세](../../tests/formal/relay-stream/manifest.json)는 [공통 v1 양식](../templates/formal-manifest.template.json)을 따른다. `inputs`에는 관련 스펙·실행 코드 등 설계 입력을, `commands`에는 기본 설정의 정상 검사 ID(`영역/설정명/속성`)별 명령을 적는다. [스키마](../templates/formal-manifest.v1.schema.json), 설정의 속성 목록, 규칙의 `check_policy`와 대조한다. `just formal-manifest tests/formal/relay-stream/manifest.json --check`로 명세 변경 필요 여부를 확인한다.
 - 같은 묶음의 TLC 명령은 한 번만 실행한다. 속성별로 판정하되 같은 묶음이 공유하는 로그의 실행 시간은 한 번만 센다. `just formal-verify`는 설계 묶음을 최대 두 개씩 병렬로 실행하고, 묶음마다 결함 변형을 최대 세 개씩 검사한다. 기본 설정과 모델 결함 변형을 함께 검사하고, 정상 속성별 결과만 집계한다. `Full.cfg`와 실제 코드 변형은 아래 별도 명령으로 검사한다.
-- `coverage.json`의 `covers`에는 파일별 함수·타입을, `sync_commit`에는 모델과 일치함을 확인한 커밋을 기록한다. `just formal-sync --subsystem relay-stream`으로 호출자 후보를 함께 검토한다. 제품 코드만 바뀌면 같은 모델을 다시 탐색하지 않지만, 마지막 대조 이후 코드 차이는 재사용해도 완료를 막는다. `SKILL.md`의 전이·잠금 경계와 코드를 대조한 뒤에만 커밋을 갱신한다. 검사기가 제품 파일을 직접 읽으면 명세의 `inputs`에도 넣는다.
+- `coverage.json`의 `covers`에는 파일별 함수·타입을, `sync_commit`에는 모델과 일치함을 확인한 커밋을 기록한다. `just formal-sync --subsystem relay-stream`으로 호출자 후보를 함께 검토한다. 제품 코드만 바뀌면 모델을 다시 탐색하지 않지만, 마지막 대조 이후 코드 차이가 있으면 결과를 재사용해도 완료할 수 없다. `README.md`의 대응표를 따라 모델의 전이·잠금 경계와 새 호출자·상태 소유자를 실제 코드와 대조한 뒤에만 `sync_commit`을 갱신한다. 검사기가 제품 파일을 직접 읽으면 명세의 `inputs`에도 넣는다.
 - [선택 기준](AGENTS.md#형식-검증-선택-실행)에 따라 묶음의 모델·설정·명세, 등록한 입력, 공통 스키마와 도구·환경을 비교한다. 어느 묶음에도 등록하지 않은 파일이 바뀌면 `미분류 <경로>`를 표시하고 전체를 실행한다. 내용은 그대로 두고 한 묶음의 `inputs`에 등록하면 그 묶음만 다시 실행한다. 공통 스키마가 바뀌면 전체를 실행한다.
 - `just formal`과 `just formal-coverage`는 같은 `uvx` 환경을 쓴다. 입력 디렉터리의 일부만 읽으면 해당 파일만 등록한다. 하위 프로세스가 쓰는 도구는 `tools`에 직접 적고, `.env`나 실제 DB 대신 [격리된 임시 설정과 데이터](AGENTS.md#검사를-만들-때)를 쓴다.
 - `.work/reports/formal/verify-이름/last.json`과 `1.log`가 근거다. TLC는 임시 폴더에서 복사한 모델과 설정으로 실행하고 파싱한 모듈을 확인한다. 불변식은 TLC가 평가한 명제 이름과 대조한다. 매칭의 동작 속성은 불변식별 평가 횟수가 나오지 않으므로 설정의 속성 목록과 탐색 결과로 판정한다. 읽은 입력이 불명확하면 재사용하지 않는다. 실패·중단·근거 손상 후에는 원인을 해결하고 `just formal`을 다시 실행한다.
@@ -232,23 +232,28 @@ uv run --script scripts/formal_tlc.py
 
 종료 코드 0은 해당 범위 통과, 1은 정상 모델의 위반 또는 검사 실패, 2는 검사에 통과했지만 동기화 커밋과 다른 파일이 있다는 뜻이다. 미커밋 변경도 대조 대상이다. `--scratch`는 차이가 있어도 실행한다. `.work/tmp/verification/<영역>/<고장>/`의 `mutant.log`, `restored.log`, `tlc.log`에서 각각 변형 시험, 원복 시험, 모델 반례를 확인한다. 검사 결과와 별도 Cargo 빌드 캐시 `target/verification/`는 검토 후 지워도 된다. `statechart`로 읽을 때 해당 `model/`에 `view.mjs`가 있으면 한국어 상태·전이 이름을 사용한다. 이 파일은 정상 설정의 표시용이며 고장 변형에는 쓰지 않는다.
 
-| 이름 | 상태를 보존하는 동작 |
-| --- | --- |
-| [lifecycle](../../.agents/skills/verify-lifecycle/SKILL.md) | 시작·준비·종료, 리스너와 Windows 서비스 |
-| [accounts](../../.agents/skills/verify-accounts/SKILL.md) | 계정 명령, 입력 취소, 파일 잠금과 교체 |
-| [management](../../.agents/skills/verify-management/SKILL.md) | 로그인 제한·세션 기한·종료 요청과 결과 |
-| [ticket](../../.agents/skills/verify-ticket/SKILL.md) | 접속 ticket의 검사·사용 기록과 정리 |
-| [tls](../../.agents/skills/verify-tls/SKILL.md) | 내장 TLS 수락, 협상과 입력 보관 |
-| [websocket](../../.agents/skills/verify-websocket/SKILL.md) | 요청 기한, 업그레이드, 프레임과 연결 유지 |
-| [matching](../../.agents/skills/verify-matching/SKILL.md) | 매칭·등록·차단·종료의 동시성 |
-| [relay-stream](../../.agents/skills/verify-relay-stream/SKILL.md) | 초기 교환, 대상 연결, 중계와 닫기 |
-| [reload](../../.agents/skills/verify-reload/SKILL.md) | 파일 감시, 재로드와 설정 편집 |
-| [telemetry](../../.agents/skills/verify-telemetry/SKILL.md) | 로그·메트릭·접속 출처·IP 정보 DB |
-| [dashboard](../../.agents/skills/verify-dashboard/SKILL.md) | 로그인·화면 이동·조회와 변경 요청 |
-| [tray](../../.agents/skills/verify-tray/SKILL.md) | 트레이 메시지·메뉴·작업 처리 |
-| [tooling](../../.agents/skills/verify-tooling/SKILL.md) | 개발·검사 도구와 도움말 |
+**모델 선택과 결과 판독**
 
-각 스킬의 대상 표와 한계를 먼저 확인한다. 모델은 다음 입력·시간·재시도·비동기 완료에 따라 판단이 달라지는 상태를 다룬다. 독립 시나리오의 조합, 외부 라이브러리 내부와 모든 입력 크기를 보장하지 않는다. 통과해도 제품 시험을 대신하지 않는다. 변경된 파일과 새 상태 소유자를 직접 대조한 뒤에만 동기화 커밋을 옮긴다.
+1. `just formal-impact --path crates/tray/src/worker.rs`처럼 변경할 파일을 지정한다. 아래 표에서 관련 모델의 코드 대응표와 한계를 읽는다. 새 호출자는 기록에 없을 수 있으므로 호출받는 쪽도 확인한다.
+2. 설계 검증은 `formal-verification`을 따른다. `statechart`로 모든 TLC 결과를 읽는다. 통과하면 상태 간 이동을, 위반하면 첫 위반까지의 최단 경로를 코드의 함수·조건·잠금 순서로 설명한다.
+3. 정상 모델의 위반이 실제 코드에서도 가능하면 반례를 보고하고 회귀 시험으로 재현한다. 코드에서 막는 순서라면 근거를 찾아 모델의 전이나 조건을 고친다. 고장 변형이 기대한 속성을 깨지 못하면 검출 방법을 고친다. 통과시키려고 속성을 약하게 만들지 않는다.
+4. 의도한 동작 변경은 모델·대응표·고장 변형과 실제 코드 시험에 함께 반영한다. 실제 구현은 `property-testing`과 [구현 속성 테스트](#구현-속성-테스트)를 따른다. 모델 통과는 독립 시나리오의 조합, 외부 라이브러리 내부와 모든 입력 크기를 보장하지 않는다.
+
+| 모델별 판독 안내 | 상태를 보존하는 동작 |
+| --- | --- |
+| [lifecycle](../../tests/formal/lifecycle/README.md) | 시작·준비·종료, 리스너와 Windows 서비스 |
+| [accounts](../../tests/formal/accounts/README.md) | 계정 명령, 입력 취소, 파일 잠금과 교체 |
+| [management](../../tests/formal/management/README.md) | 로그인 제한·세션 기한·종료 요청과 결과 |
+| [ticket](../../tests/formal/ticket/README.md) | 접속 ticket의 검사·사용 기록과 정리 |
+| [tls](../../tests/formal/tls/README.md) | 내장 TLS 수락, 협상과 입력 보관 |
+| [websocket](../../tests/formal/websocket/README.md) | 요청 기한, 업그레이드, 프레임과 연결 유지 |
+| [matching](../../tests/formal/matching/README.md) | 매칭·등록·차단·종료의 동시성 |
+| [relay-stream](../../tests/formal/relay-stream/README.md) | 초기 교환, 대상 연결, 중계와 닫기 |
+| [reload](../../tests/formal/reload/README.md) | 파일 감시, 재로드와 설정 편집 |
+| [telemetry](../../tests/formal/telemetry/README.md) | 로그·메트릭·접속 출처·IP 정보 DB |
+| [dashboard](../../tests/formal/dashboard/README.md) | 로그인·화면 이동·조회와 변경 요청 |
+| [tray](../../tests/formal/tray/README.md) | 트레이 메시지·메뉴·작업 처리 |
+| [tooling](../../tests/formal/tooling/README.md) | 개발·검사 도구와 도움말 |
 
 ### 구현 속성 테스트
 

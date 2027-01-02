@@ -302,7 +302,8 @@ def query(root, *, rules=(), scenarios=(), checks=(), paths=(), baseline=None, s
                 homes = ((FORMAL / group.removeprefix('verify-'), PROJECT_SKILLS / group) if removed
                          else (manifest['folder'],))
             home = next((f'{h.as_posix()}/' for h in homes if path.startswith(f'{h.as_posix()}/')), None)
-            implicit = home is not None and path.removeprefix(home) not in ('SKILL.md', 'coverage.json')
+            relative = path.removeprefix(home) if home else None
+            implicit = relative is not None and relative not in formal.DESIGN_METADATA
             if (implicit or related(formal.MANIFEST_SCHEMA.as_posix(), path)
                     or any(related(entry, path) for entry in manifest['inputs'])):
                 matched = True
@@ -311,8 +312,10 @@ def query(root, *, rules=(), scenarios=(), checks=(), paths=(), baseline=None, s
                     for check in manifest['checks']:
                         review_inputs.setdefault(check, set()).add(path)
             elif home is not None:
+                # Guides are not inputs. A code map still needs review even if TLC can reuse its result.
                 matched = True
-                seeds.update(manifest['checks'])
+                if relative == 'coverage.json':
+                    seeds.update(manifest['checks'])
         for group, entries in records.items():
             for entry in entries or ():
                 if entry['path'] == path or entry['path'].startswith(path + '/'):

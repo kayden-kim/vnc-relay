@@ -1,23 +1,16 @@
----
-name: verify-tooling
-description: 개발 도구(`xtask`), `scripts/`, 시험 도구(`crates/testkit`), 도움말 실행 코드(`web/help`)의 상태 기계를 TLA+ 모델로 검사한다. `cargo xtask gate`·`scenarios`의 결과 판정과 출력·표식 parser, 진행 표시줄, `xtask ticket keys`·`package`, CDP client와 시험 proxy, 시험 서버 기동 재시도, 도움말 검색·단축키·언어 선택, 디자인 시안 대조 스크립트를 바꾼 뒤, "gate가 실패했는데 통과라고 한다", "키 파일이 덮어써진다", "브라우저 프로세스가 남는다", "검색 결과가 늦게 바뀐다"를 조사할 때, 이 모델이 아직 코드와 맞는지 확인할 때 쓴다.
----
-
 # 도구·시험 도구·도움말 실행 코드의 상태 기계 검사
 
 도구가 틀리면 제품의 실패가 통과로 보이고, 개발자의 파일이 바뀌고, 프로세스가 남는다. 이 모델은 그런 순서를 끝까지 탐색한다. 모델 `Tooling.tla` 하나에 서로 상태를 나누지 않는 시나리오 22개가 있다.
 
 ## 실행
 
-저장소 루트에서 실행한다. Java 11 이상과 `uv`가 필요하다.
-
 ```shell
 uv run --script scripts/formal_tlc.py tooling
 ```
 
-[정상 설정](../../../tests/formal/tooling/model/Tooling.cfg)의 모든 상태를 검사하고, [모델](../../../tests/formal/tooling/model/Tooling.tla)의 `\* fault:` 줄마다 그 고장을 넣어 적힌 속성이 깨지는지 확인한다. 결과는 통과든 위반이든 모두 `statechart` 스킬로 읽는다.
+[정상 설정](model/Tooling.cfg)의 모든 상태를 검사하고, [모델](model/Tooling.tla)의 `\* fault:` 줄마다 그 고장을 넣어 적힌 속성이 깨지는지 확인한다. 결과는 통과든 위반이든 모두 `statechart` 스킬로 읽는다.
 
-[실행 명세](../../../tests/formal/tooling/manifest.json) · [소스 변형](../../../tests/formal/tooling/scratch.json) · [입력 변경과 재사용](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사). `just formal --subsystem tooling`으로 강제 실행하고 `just formal-sync --subsystem tooling`으로 대조 대상을 확인한다. [코드 대조 기록](../../../tests/formal/tooling/coverage.json)의 `covers`는 이 문서의 전이 설명과 함께 관리한다. 코드와 대조한 뒤에만 `sync_commit`을 갱신한다.
+[실행 명세](manifest.json) · [코드 대조 기록](coverage.json) · [소스 변형](scratch.json) · [공통 실행·판독 절차](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사) · 설계 검사 `just formal --subsystem tooling` · 코드 대조 `just formal-sync --subsystem tooling`
 
 ## 지켜야 할 속성
 

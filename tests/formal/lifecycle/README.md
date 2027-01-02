@@ -1,21 +1,12 @@
----
-name: verify-lifecycle
-description: "vnc-relay의 서버 수명 주기(serve 시작 단계, readiness, 종료 신호와 유예·강제 종료, 리스너 감시·재시도, Windows 서비스 설치·해제·상태 보고, 연결 수 제한 permit)를 TLA+로 검사한다. src/serve.rs, src/service.rs, lifecycle.rs, listener.rs, windows_service.rs, budget.rs, admission.rs, accept 루프, RelayService의 종료 전이를 바꾸거나 /verify-lifecycle 요청이 있을 때 쓴다."
----
-
 # 수명 주기 검증
 
 모델 `Lifecycle.tla`(설정 `Lifecycle.cfg`)는 가능한 모든 순서를 검사한다. 시험이 거의 닿지 않는 "시작 중에 온 종료 신호", "종료 처리 중에 난 리스너 실패" 같은 순서가 대상이다.
 
-검증 원본은 `tests/formal/lifecycle/`에 있다.
+- 모델·설정: [`Lifecycle.tla`](model/Lifecycle.tla), [`Lifecycle.cfg`](model/Lifecycle.cfg)
+- 실행 명세 [`manifest.json`](manifest.json), 코드 대조 기록 [`coverage.json`](coverage.json), 제품 코드 변형 [`scratch.json`](scratch.json)
+- [공통 실행·판독 절차](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사) · 설계 검사 `just formal --subsystem lifecycle` · 코드 대조 `just formal-sync --subsystem lifecycle`
 
-- 모델·설정: [`Lifecycle.tla`](../../../tests/formal/lifecycle/model/Lifecycle.tla), [`Lifecycle.cfg`](../../../tests/formal/lifecycle/model/Lifecycle.cfg)
-- 실행 명세 [`manifest.json`](../../../tests/formal/lifecycle/manifest.json), 코드 대조 기록 [`coverage.json`](../../../tests/formal/lifecycle/coverage.json), 제품 코드 변형 [`scratch.json`](../../../tests/formal/lifecycle/scratch.json)
-- [입력 변경과 재사용](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사)
-
-`just formal --subsystem lifecycle`로 강제 실행하고 `just formal-sync --subsystem lifecycle`로 동기화 커밋 이후의 코드를 대조한다. 코드 대조 기록의 `covers`는 이 문서의 전이 설명과 함께 관리한다. 코드와 대조한 뒤에만 `sync_commit`을 갱신한다.
-
-`Watch`는 `serve::start`에서 TLS·ticket 파일을 읽기 전에 실행하는 `file_watch::register`다. 등록 이후 `RegisteredWatch::into_watcher`가 초기 비교 기준을 만드는 과정은 `verify-reload`에서 검사한다.
+`Watch`는 `serve::start`에서 TLS·ticket 파일을 읽기 전에 실행하는 `file_watch::register`다. 등록 이후 `RegisteredWatch::into_watcher`가 초기 비교 기준을 만드는 과정은 [재로드 모델](../reload/README.md)에서 검사한다.
 
 ## 실행
 

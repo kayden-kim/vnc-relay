@@ -1,8 +1,3 @@
----
-name: verify-reload
-description: 설정 자동 재로드와 설정 편집(파일 감시, 알림·debounce·polling, 시작 기준선, `ReloadService` 검증·게시, 설정 API의 파일 저장, ticket 키·TLS 파일 갱신)의 겹치는 순서를 TLA+ 모델로 검사한다. `file_watch.rs`, `file_watch/feed.rs`, `reload/service.rs`, `reload/snapshot.rs`, `reload/ticket_keys.rs`, `management/config.rs`, `config_edit.rs`, `serve.rs`의 시작·종료 순서를 바꾼 뒤, "저장한 설정이 적용되지 않는다", "거절된 설정이 적용됐다", "PATCH가 직접 고친 파일을 덮었다", "종료 중에 재로드가 실행됐다"를 조사할 때, 이 모델이 아직 코드와 맞는지 확인할 때 쓴다.
----
-
 # 설정 재로드와 설정 편집 검사
 
 파일에 저장한 올바른 설정은 결국 실행 중인 값이 되고, 거절한 값은 게시되지 않아야 한다. 깨지면 관리자가 지운 허용 주소·ticket 키·인증서가 계속 쓰이거나, 직접 저장한 파일이 사라진다.
@@ -11,25 +6,15 @@ description: 설정 자동 재로드와 설정 편집(파일 감시, 알림·deb
 
 ## 실행
 
-검증 원본은 `tests/formal/reload/`에 있다.
-
-- 모델·설정: [`ReloadConfig.tla`](../../../tests/formal/reload/model/ReloadConfig.tla), [`ReloadConfig.cfg`](../../../tests/formal/reload/model/ReloadConfig.cfg), [`Patch.cfg`](../../../tests/formal/reload/model/Patch.cfg), [`Files.cfg`](../../../tests/formal/reload/model/Files.cfg), [`view.mjs`](../../../tests/formal/reload/model/view.mjs)
-- 실행 명세 [`manifest.json`](../../../tests/formal/reload/manifest.json), 코드 대조 기록 [`coverage.json`](../../../tests/formal/reload/coverage.json), 제품 코드 변형 [`scratch.json`](../../../tests/formal/reload/scratch.json)
-- [입력 변경과 재사용](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사)
-
-저장소 루트에서 실행한다.
+- 모델·설정: [`ReloadConfig.tla`](model/ReloadConfig.tla), [`ReloadConfig.cfg`](model/ReloadConfig.cfg), [`Patch.cfg`](model/Patch.cfg), [`Files.cfg`](model/Files.cfg), [`view.mjs`](model/view.mjs)
+- 실행 명세 [`manifest.json`](manifest.json), 코드 대조 기록 [`coverage.json`](coverage.json), 제품 코드 변형 [`scratch.json`](scratch.json)
+- [공통 실행·판독 절차](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사) · 설계 검사 `just formal --subsystem reload` · 코드 대조 `just formal-sync --subsystem reload`
 
 ```shell
 uv run --script scripts/formal_tlc.py reload
 ```
 
 기본 명령은 `Break = "none"`으로 `Patch.cfg`와 `Files.cfg`에서 수렴을 각각 확인하고 `ReloadConfig.cfg`에서 나머지 속성을 검사한다. 한 반례가 다른 검사를 가리지 않도록 실행을 나눴다. `fault:`의 고장 검출과 [대상 표](#대상-코드와-모델)의 파일 변경 검사도 실행한다.
-
-| 종료 코드 | 뜻 | 할 일 |
-| ---: | --- | --- |
-| 0 | 모델이 통과했고 대상 코드가 그대로다 | 없음 |
-| 1 | 속성이 깨졌거나 고장을 잡지 못했다 | [실패를 읽는 법](#실패를-읽는-법) |
-| 2 | 모델은 통과했지만 대상 코드가 바뀌었다 | [코드가 바뀌었을 때](#코드가-바뀌었을-때) |
 
 ## 상태 기계 목록
 
@@ -74,8 +59,6 @@ uv run --script scripts/formal_tlc.py reload
 2. `FileConverged` — 설정을 B로 저장한다. `ApplyRead`가 보조 파일 k1을 읽고, `ApplyValidate`가 일시적으로 잘못된 내용을 읽은 뒤 파일이 k1로 돌아온다. `Refresh`는 최초의 k1이 아니라 검증이 거절한 내용을 비교 기준으로 삼는다. 다음 poll에서 k1을 발견해 B를 다시 검증한다. 중간 내용이 올바른 다른 키여도 같은 방식으로 복원을 발견한다.
 
 ## 대상 코드와 모델
-
-`just formal --subsystem reload`로 강제 실행하고 `just formal-sync --subsystem reload`로 동기화 커밋 이후의 코드를 대조한다. 코드 대조 기록의 `covers`는 이 문서의 전이 설명과 함께 관리한다. 코드와 대조한 뒤에만 `sync_commit`을 갱신한다.
 
 `formal_tlc.py`는 `coverage.json`의 경로를 기준으로 코드를 비교한다.
 
@@ -125,7 +108,7 @@ uv run --script scripts/formal_tlc.py reload
 - 크기와 수정 시각이 같은 저장, hash 충돌, 파일 삭제와 읽기 권한 오류(`read_poll`의 오류 처리), symlink.
 - wake 채널 overflow와 rescan. 놓친 알림으로만 근사한다.
 - 임시 파일 생성·권한·sync 실패, rename 뒤 전원 장애.
-- TOML 편집이 원문 bytes를 지키는지, 검증 규칙 자체, 차단 목록 게시 뒤 연결 정리(`verify-matching`).
+- TOML 편집이 원문 bytes를 지키는지, 검증 규칙 자체, 차단 목록 게시 뒤 연결 정리([매칭 모델](../matching/README.md)).
 - IP 정보 DB 다시 읽기와 로그 파일 다시 열기(`reopen_log`).
 - TLS 파일 쌍의 내용 불일치처럼 두 파일을 각각 읽는 사이의 교체. 파일 하나로 합쳐 모델링했다.
 - 같은 경로를 여러 번 읽어 결과가 다른 경우와 ticket 키 파일의 읽기 길이 제한. 모델은 검증할 때 참조 파일 하나를 한 번 읽는다.

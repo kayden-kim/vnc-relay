@@ -19,6 +19,7 @@ from unittest.mock import patch
 sys.dont_write_bytecode = True
 import formal
 import formal_coverage
+import formal_impact
 
 
 SOURCE = Path(__file__).resolve().parent
@@ -242,6 +243,45 @@ class FormalTest(unittest.TestCase):
         self.put(source / 'references/steps.md', 'Check persisted state')
         self.formal()
         self.runs(A)
+
+    def test_model_guide_is_not_an_input_unless_declared(self):
+        guide = self.file(A, 'README.md')
+        nested = self.file(A, 'model/README.md')
+
+        def impact(path):
+            with chdir(self.root):
+                return formal_impact.query(self.root, paths=[path])
+
+        self.formal()
+        self.runs(A, B)
+        for text in ('Read the model', 'Review the lock boundary'):
+            self.put(guide, text)
+            self.formal()
+            self.runs()
+            result = impact(guide)
+            self.assertEqual(result['checks'], {})
+            self.assertEqual(result['gaps'], [])
+        (self.root / guide).unlink()
+        self.formal()
+        self.runs()
+
+        self.put(nested, 'Input used by the model')
+        self.formal()
+        self.runs(A)
+        self.assertEqual(set(impact(nested)['checks']), {A})
+        self.assertEqual(set(impact(self.file(A, 'coverage.json'))['checks']), {A})
+
+        self.put(guide, 'Shared with balances')
+        manifest_path = self.file(B, 'manifest.json')
+        manifest = formal.read(self.root / manifest_path)
+        manifest['inputs'].append(guide)
+        self.put(manifest_path, manifest)
+        self.formal()
+        self.runs(B)
+        self.put(guide, 'Shared input changed')
+        self.formal()
+        self.runs(B)
+        self.assertEqual(set(impact(guide)['checks']), {B})
 
     def test_tool_caches_do_not_declare_models_or_hide_incomplete_ones(self):
         self.put('tests/formal/__pycache__/helpers.cpython-313.pyc', 'cache')
@@ -572,20 +612,29 @@ class FormalTest(unittest.TestCase):
         self.formal('--scope', 'properties-extended', expected=2)
         self.assertEqual(formal.read(path.with_name('properties-extended.json'))['properties'][key]['status'], 'not_run')
 
+    def test_completion_rejects_unknown_serial_check_before_running(self):
+        shutil.copyfile(SOURCE.parent / 'justfile', self.root / 'justfile')
+        output = self.cmd('just', 'formal_evidence=--serial missing/generated', 'formal-verify', expected=2)
+        self.assertIn('--serial: 필수 검사 목록에 없는 검사', output)
+        self.assertIn('missing/generated', output)
+        self.runs()
+
     def test_completion_requires_review_and_cannot_skip_missing_axes(self):
         shutil.copyfile(SOURCE.parent / 'justfile', self.root / 'justfile')
-        self.cmd('just', 'formal-verify')
+        # The copied recipe's serial checks belong to the host project, not this catalog.
+        verify = ('just', f'formal_evidence=--jobs 2 --serial {A}', 'formal-verify')
+        self.cmd(*verify)
         self.runs(A, B)
         spec = self.root / 'docs/specs/limits.md'
         spec.write_text(spec.read_text(encoding='utf-8') + '| SCN-2 | FR-1 | 거절 |\n', encoding='utf-8')
-        self.assertIn('미검토: limits.md:SCN-2', self.cmd('just', 'formal-verify', expected=1))
+        self.assertIn('미검토: limits.md:SCN-2', self.cmd(*verify, expected=1))
         self.property_suite()
         (self.root / 'tests/properties/manifest.json').unlink()
-        self.cmd('just', 'formal-verify', expected=2)
+        self.assertIn('manifest.json', self.cmd(*verify, expected=2))
         self.put(formal.INVENTORY, {'revision': 'v1', 'rules': [], 'check_policy': {}})
-        self.assertIn('필수 검사가 없습니다', self.cmd('just', 'formal-verify', expected=2))
+        self.assertIn('필수 검사가 없습니다', self.cmd(*verify, expected=2))
         (self.root / formal.INVENTORY).unlink()
-        self.assertIn('formal-coverage.json', self.cmd('just', 'formal-verify', expected=2))
+        self.assertIn('formal-coverage.json', self.cmd(*verify, expected=2))
 
     def input_cost(self):
         """The receipt's input cost, after checking that the two sources add up to what each stage read."""

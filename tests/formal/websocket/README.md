@@ -1,8 +1,3 @@
----
-name: verify-websocket
-description: "WS/WSS 소켓 수락, 역할·Origin·신뢰 프록시와 차단 판정, 등록과 차단 갱신, 프레임 해석·조각 메시지, Ping/Pong/Close 쓰기 순서, Close 뒤 처분, keepalive·upgrade·관리 요청 기한을 TLA+로 검사한다. net.rs, upgrade.rs, forwarded_for.rs, websocket.rs, relay.rs와 matching.rs·session.rs, websocket_stream.rs와 frame.rs·keepalive.rs, request_deadline.rs의 상태·순서·가드를 바꾸기 전후에 쓴다."
----
-
 # WebSocket 전송 상태 머신 검사
 
 ## 지키는 약속과 깨질 때의 피해
@@ -22,11 +17,9 @@ description: "WS/WSS 소켓 수락, 역할·Origin·신뢰 프록시와 차단 �
 
 ## 실행
 
-검증 원본은 `tests/formal/websocket/`에 있다.
-
-- 모델·설정: [`WebSocket.tla`](../../../tests/formal/websocket/model/WebSocket.tla), [`WebSocket.cfg`](../../../tests/formal/websocket/model/WebSocket.cfg), [`Admission.cfg`](../../../tests/formal/websocket/model/Admission.cfg)
-- 실행 명세 [`manifest.json`](../../../tests/formal/websocket/manifest.json), 코드 대조 기록 [`coverage.json`](../../../tests/formal/websocket/coverage.json), 제품 코드 변형 [`scratch.json`](../../../tests/formal/websocket/scratch.json)
-- [입력 변경과 재사용](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사)
+- 모델·설정: [`WebSocket.tla`](model/WebSocket.tla), [`WebSocket.cfg`](model/WebSocket.cfg), [`Admission.cfg`](model/Admission.cfg)
+- 실행 명세 [`manifest.json`](manifest.json), 코드 대조 기록 [`coverage.json`](coverage.json), 제품 코드 변형 [`scratch.json`](scratch.json)
+- [공통 실행·판독 절차](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사) · 설계 검사 `just formal --subsystem websocket` · 코드 대조 `just formal-sync --subsystem websocket`
 
 ```sh
 uv run --script scripts/formal_tlc.py websocket
@@ -88,7 +81,7 @@ uv run --script scripts/formal_tlc.py websocket
 - `refuse`의 쓰기가 `Pending`인 동안 U나 멈춤이 오면 `connection_rejected`와 `connection_aborted`가 둘 다 남는다. 연결당 기록 한 줄은 검사하지 않는다.
 - `access`: 소켓 하나와 차단 해제 뒤 새 소켓 재시도 한 번. 두 역할 중 하나 이상 켜짐, L 자리 유무, 경로 6종과 쿼리 유무, XFF 최대 두 필드·필드당 세 요소인 7개 입력, Origin 생략·역할별 값·다른 포트, 우선순위 다섯 조건의 모든 성공·실패 조합을 입력군별로 검사한다. 수락과 전환 사이에 프록시 신뢰나 허용 목록이 바뀔 수 있다. 문법이 맞는 GET과 필수 머리, 파싱·정규화된 주소와 Origin을 가정한다. 잘못된 XFF 요소는 `bad` 하나로 대표한다. IP 문자열·CIDR·쿼리 파서, 관리 API·로그 출력은 검사하지 않는다.
 - ticket 검증과 서브프로토콜 판정은 각각 통과 여부만 입력으로 받는다. `recordCall`은 유효한 ticket을 사용 표에 넘기는 지점이다. 사용 표는 성공한다고 가정한다. 실제 소비·재사용·만료·`sx`·경합은 검사하지 않는다. `101`은 전환 결정이고 전송 성공이 아니다. 여기서는 U 이내 쓰기와 flush 성공을 전제한다. U·중단은 별도 `upgrade`에서 검사한다.
-- `register`는 실행 중인 Mode II의 빈 ID와 대기 여유를 가정한다. `live`는 차단 한 주소에 대해 등록 행 하나씩 검사한다. 대기 역할은 주소 판정이 같아 하나로 합치고, 활성은 WS 뷰어와 WS·TCP 서버 또는 Mode I 대상을 둔다. WS와 WSS는 같은 정책이다. 활성 후보 선택 뒤 차단 해제를 허용한다. 여러 행의 동시 순회, 매칭 중 활성화와 깨우기는 `verify-matching`의 몫이다.
+- `register`는 실행 중인 Mode II의 빈 ID와 대기 여유를 가정한다. `live`는 차단 한 주소에 대해 등록 행 하나씩 검사한다. 대기 역할은 주소 판정이 같아 하나로 합치고, 활성은 WS 뷰어와 WS·TCP 서버 또는 Mode I 대상을 둔다. WS와 WSS는 같은 정책이다. 활성 후보 선택 뒤 차단 해제를 허용한다. 여러 행의 동시 순회, 매칭 중 활성화와 깨우기는 [매칭 모델](../matching/README.md)의 몫이다.
 - 차단 시 다른 종료·오류·상대 Close가 없으며 닫기 선택까지 진행하는 경로만 본다. 4014 이외의 코드 대응표, TCP 실제 닫기, TLS, accept 루프, 세션의 `poll_started_frame`, `close_once`, E/G/Force는 뺐다. 전송 모델은 호출자가 시작한 data 프레임을 같은 바이트로 이어 쓴다고 가정한다.
 
 ## 실패했을 때
@@ -111,5 +104,3 @@ uv run --script scripts/formal_tlc.py websocket
 2. 바뀐 가드·순서·상태를 `WebSocket.tla`에 옮기고, 새 약속에는 불변식과 결함을 함께 넣는다.
 3. 검사 명령을 실행해 통과와 모든 결함 위반을 확인한다.
 4. 모델이 새 코드를 설명한다고 확인한 뒤에만 동기화 커밋을 옮긴다.
-
-`just formal --subsystem websocket`으로 강제 실행하고 `just formal-sync --subsystem websocket`으로 동기화 커밋 이후의 코드를 대조한다. 코드 대조 기록의 `covers`는 이 문서의 전이 설명과 함께 관리한다. 코드와 대조한 뒤에만 `sync_commit`을 갱신한다.

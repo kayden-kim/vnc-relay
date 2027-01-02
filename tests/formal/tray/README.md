@@ -1,15 +1,10 @@
----
-name: verify-tray
-description: "Windows 트레이 앱(crates/tray)의 상태 기계를 TLA+로 검사한다. /verify-tray, 단일 인스턴스 잠금·시작 순서·종료, 처리 중 요청(Pending)과 메뉴 활성, 작업 스레드의 조회·응답, 상태 줄·설정 오류 줄·실패 줄, 로그인할 때 시작(Run 값)을 바꾸는 변경에 쓴다."
----
-
 # 트레이 앱 상태 검증
 
-제품 빌드 없이 설계의 순서를 유한 범위에서 전부 따라간다. 검증 원본은 `tests/formal/tray/`에 있다.
+단일 인스턴스 잠금, 시작·종료 순서, 메뉴 요청과 응답, 상태 표시와 로그인할 때 시작 설정을 검사한다.
 
-- 모델·설정: [`Tray.tla`](../../../tests/formal/tray/model/Tray.tla), [`Tray.cfg`](../../../tests/formal/tray/model/Tray.cfg)
-- 실행 명세 [`manifest.json`](../../../tests/formal/tray/manifest.json), 코드 대조 기록 [`coverage.json`](../../../tests/formal/tray/coverage.json), 제품 코드 변형 [`scratch.json`](../../../tests/formal/tray/scratch.json)
-- [입력 변경과 재사용](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사)
+- 모델·설정: [`Tray.tla`](model/Tray.tla), [`Tray.cfg`](model/Tray.cfg)
+- 실행 명세 [`manifest.json`](manifest.json), 코드 대조 기록 [`coverage.json`](coverage.json), 제품 코드 변형 [`scratch.json`](scratch.json)
+- [공통 실행·판독 절차](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사) · 설계 검사 `just formal --subsystem tray` · 코드 대조 `just formal-sync --subsystem tray`
 
 ## 실행
 
@@ -58,6 +53,7 @@ uv run --script scripts/formal_tlc.py tray
 넣지 않은 것:
 
 - 명령행의 실제 역슬래시 개수, 경로 문자, 상태 줄의 바이트 문법, 1초 마감, 2초·100 ms 시간 값.
+- `with_ephemeral_port`의 연결 전 오류 10055 처리. 재시도 중에는 `ProbeStep`의 전송량과 응답 상태가 바뀌지 않는다. 재시도 횟수는 `worker::tests::retries_port_allocation_only_once_on_10055`로, 응답과 조회 기한은 [트레이 속성 시험](../../properties/tray/readiness.rs)으로 확인한다.
 - `registry::language`의 대체 순서, 아이콘 그리기, 문구.
 - `refresh`의 SCM 오류 분류와 종료 코드 표시(1060, 1077).
 - 작업 스레드 panic. UI는 응답 채널 끊김을 무시하고, 다음 선택의 `send` 실패로 끝난다.
@@ -98,9 +94,7 @@ uv run --script scripts/formal_tlc.py tray
 
 ## 동기화
 
-`just formal --subsystem tray`로 강제 실행하고 `just formal-sync --subsystem tray`로 동기화 커밋 이후의 코드를 대조한다. 코드 대조 기록의 `covers`는 이 문서의 전이 설명과 함께 관리한다. 코드와 대조한 뒤에만 `sync_commit`을 갱신한다.
-
-코드 대응 표의 파일이 이 커밋 뒤에 바뀌면 `git diff <동기화 커밋> -- crates/tray/src`로 확인한다.
+코드 대응 표의 파일이 동기화 커밋 뒤에 바뀌면 `git diff <동기화 커밋> -- crates/tray/src`로 확인한다.
 
 1. 바뀐 guard·순서·원자성 경계를 모델과 표에 반영한다. 새 상태 기계는 시나리오나 동작으로 넣고, 넣지 않으면 "넣지 않은 것"에 적는다.
 2. 새 invariant에는 `Break` 값과 `\* fault:` 줄을 함께 추가한다.

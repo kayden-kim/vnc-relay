@@ -1,17 +1,12 @@
----
-name: verify-relay-stream
-description: "VNC Relay의 초기 repeater 교환, Mode I target 연결, 101 뒤 ticket의 rid 대조와 대기·예약·활성 sx 만료, relay 세션 엔진과 domain Session을 TLA+로 검증한다. relay/handshake.rs, relay/target.rs, relay/matching.rs의 만료 판정, relay/session.rs, dispatch·run_pair, domain/session.rs, domain/handshake.rs, TCP·WS 종료를 바꾸거나 close_cause·half-close·H/C/E/G/W/sx 마감·stream과 permit 해제를 점검할 때 사용한다. /verify-relay-stream."
----
-
 # relay stream 상태 머신 검증
 
-검증 원본은 `tests/formal/relay-stream/`에 있다.
+초기 교환부터 Mode I 대상 연결과 Mode II 매칭, ticket 만료, 양방향 중계와 종료까지 검사한다.
 
-- 모델·설정: [`RelayStream.tla`](../../../tests/formal/relay-stream/model/RelayStream.tla), [`RelayStream.cfg`](../../../tests/formal/relay-stream/model/RelayStream.cfg), [`Ticket.cfg`](../../../tests/formal/relay-stream/model/Ticket.cfg), [`Arrival.cfg`](../../../tests/formal/relay-stream/model/Arrival.cfg)
-- 실행 명세 [`manifest.json`](../../../tests/formal/relay-stream/manifest.json), 코드 대조 기록 [`coverage.json`](../../../tests/formal/relay-stream/coverage.json), 제품 코드 변형 [`scratch.json`](../../../tests/formal/relay-stream/scratch.json)
-- [입력 변경과 재사용](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사)
+## 실행
 
-`just formal --subsystem relay-stream`으로 강제 실행하고 `just formal-sync --subsystem relay-stream`으로 동기화 커밋 이후의 코드를 대조한다. 코드 대조 기록의 `covers`는 이 문서의 전이 설명과 함께 관리한다. 코드와 대조한 뒤에만 `sync_commit`을 갱신한다.
+- 모델·설정: [`RelayStream.tla`](model/RelayStream.tla), [`RelayStream.cfg`](model/RelayStream.cfg), [`Ticket.cfg`](model/Ticket.cfg), [`Arrival.cfg`](model/Arrival.cfg)
+- 실행 명세 [`manifest.json`](manifest.json), 코드 대조 기록 [`coverage.json`](coverage.json), 제품 코드 변형 [`scratch.json`](scratch.json)
+- [공통 실행·판독 절차](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사) · 설계 검사 `just formal --subsystem relay-stream` · 코드 대조 `just formal-sync --subsystem relay-stream`
 
 ```
 uv run --script scripts/formal_tlc.py relay-stream

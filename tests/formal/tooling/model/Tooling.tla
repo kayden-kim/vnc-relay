@@ -1,7 +1,7 @@
 ------------------------------ MODULE Tooling ------------------------------
 (* 개발 도구(xtask, scripts), 시험 도구(testkit), 도움말 실행 코드(web/help)의
    상태 기계. 시나리오 하나를 Init에서 고르고 그 시나리오의 동작만 실행한다.
-   시나리오끼리는 상태를 나누지 않는다. 코드 대응은 SKILL.md의 표에 있다. *)
+   시나리오끼리는 상태를 나누지 않는다. 코드 대응은 ../README.md의 표에 있다. *)
 EXTENDS Naturals, Sequences, FiniteSets
 
 CONSTANT Break

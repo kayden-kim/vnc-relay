@@ -1,8 +1,3 @@
----
-name: verify-matching
-description: 중계 등록부(`RelayRuntime`)의 매칭·세션 활성화·차단 목록 적용·관리자 종료·프로세스 종료가 겹치는 순서를 TLA+ 모델로 검사한다. `relay.rs`, `relay/matching.rs`, `relay/target.rs`, `domain/src/matching.rs`, `reload/service.rs`의 `commit_if`, `reload/snapshot.rs`, `management/terminate.rs`나 `websocket_stream.rs`의 차단 코드를 바꾼 뒤, "차단하지 않은 세션도 끊긴다", "같은 중계 ID로 두 세션이 열린다", "종료 요청이 새 세션에 적용된다", "두 관리자 모두 종료를 시작했다고 나온다"를 조사할 때 쓴다.
----
-
 # 중계 등록부의 동시성 검사
 
 차단 목록을 바꾸면 그 주소의 대기 연결과 세션이 모두 닫히는 중이어야 한다. 이 약속이 깨지면 차단한 상대가 원격 제어를 계속한다.
@@ -11,13 +6,9 @@ description: 중계 등록부(`RelayRuntime`)의 매칭·세션 활성화·차�
 
 ## 실행
 
-검증 원본은 `tests/formal/matching/`에 있다.
-
-- 모델·설정: [`RelayRegistry.tla`](../../../tests/formal/matching/model/RelayRegistry.tla), [`Matching.cfg`](../../../tests/formal/matching/model/Matching.cfg), [`Sessions.cfg`](../../../tests/formal/matching/model/Sessions.cfg), [`Isolation.cfg`](../../../tests/formal/matching/model/Isolation.cfg), [`Addresses.cfg`](../../../tests/formal/matching/model/Addresses.cfg), [`Full.cfg`](../../../tests/formal/matching/model/Full.cfg)
-- 실행 명세 [`manifest.json`](../../../tests/formal/matching/manifest.json), 코드 대조 기록 [`coverage.json`](../../../tests/formal/matching/coverage.json), 제품 코드 변형 [`scratch.json`](../../../tests/formal/matching/scratch.json)
-- [입력 변경과 재사용](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사)
-
-저장소 루트에서 실행한다. Java 11 이상과 `uv`가 필요하다. TLC 1.7.4는 처음 한 번 `.work/downloads/`에 내려받고 SHA-256을 확인한다.
+- 모델·설정: [`RelayRegistry.tla`](model/RelayRegistry.tla), [`Matching.cfg`](model/Matching.cfg), [`Sessions.cfg`](model/Sessions.cfg), [`Isolation.cfg`](model/Isolation.cfg), [`Addresses.cfg`](model/Addresses.cfg), [`Full.cfg`](model/Full.cfg)
+- 실행 명세 [`manifest.json`](manifest.json), 코드 대조 기록 [`coverage.json`](coverage.json), 제품 코드 변형 [`scratch.json`](scratch.json)
+- [공통 실행·판독 절차](../../../docs/how-to/set-up-and-verify.md#상태-전이-검사) · 설계 검사 `just formal --subsystem matching` · 코드 대조 `just formal-sync --subsystem matching`
 
 ```shell
 uv run --script scripts/formal_tlc.py matching
@@ -28,12 +19,6 @@ uv run --script scripts/formal_tlc.py matching
 1. 아래 [대상 표](#대상-코드와-모델)의 함수가 있는 파일을 동기화 커밋과 비교한다.
 2. `Matching.cfg`, `Sessions.cfg`, `Isolation.cfg`, `Addresses.cfg`의 도달 가능한 상태를 검사한다.
 3. 일부러 넣은 고장 18가지가 각각 기대한 속성을 깨는지 확인한다.
-
-| 종료 코드 | 뜻 | 할 일 |
-| ---: | --- | --- |
-| 0 | 모델이 통과했고 대상 코드가 그대로다 | 없음 |
-| 1 | 속성이 깨졌거나 고장을 잡지 못했다 | [실패를 읽는 법](#실패를-읽는-법) |
-| 2 | 모델은 통과했지만 대상 코드가 바뀌었다 | [코드가 바뀌었을 때](#코드가-바뀌었을-때) |
 
 모델의 동작을 바꿨으면 `--full`도 실행한다. 연결 5개로 약 1,900만 상태를 탐색하며 몇 분 동안 CPU를 모두 쓴다. 제한 시간이 짧은 시험(`management_terminate`, 브라우저 시험)과 함께 돌리면 그 시험이 실패할 수 있다.
 
@@ -56,8 +41,6 @@ uv run --script scripts/formal_tlc.py matching
 기준: [관리 스펙 MGT-R06·07, MGT-009~011](../../../docs/specs/management.md#7-수용-테스트), [관리 계약 1.9](../../../docs/contracts/management-api-v1.md), [WS-R24·WS-048](../../../docs/specs/websocket.md#7-수용-테스트), [WS 계약 1.6](../../../docs/contracts/websocket-relay-v2.md).
 
 ## 대상 코드와 모델
-
-`just formal --subsystem matching`으로 강제 실행하고 `just formal-sync --subsystem matching`으로 동기화 커밋 이후의 코드를 대조한다. 코드 대조 기록의 `covers`는 이 문서의 전이 설명과 함께 관리한다. 코드와 대조한 뒤에만 `sync_commit`을 갱신한다.
 
 모델은 동기화 커밋의 아래 코드를 설명한다. `formal_tlc.py`는 `coverage.json`의 경로를 기준으로 코드를 비교한다.
 

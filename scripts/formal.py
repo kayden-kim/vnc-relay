@@ -35,6 +35,7 @@ PROPERTIES = Path('tests/properties')
 MANIFEST_SCHEMA = Path('docs/templates/formal-manifest.v1.schema.json')
 OUTPUT = Path('.work/reports/formal')
 INVENTORY = Path('formal-coverage.json')
+DESIGN_METADATA = ('README.md', 'SKILL.md', 'coverage.json')
 BASE_ENV = ('PATH', 'SystemRoot', 'COMSPEC', 'PATHEXT', 'TEMP', 'TMP', 'TMPDIR', 'HOME', 'USERPROFILE', 'LANG')
 # Not compared as unclassified files. Reporting is downstream of execution; an actual check of these tools
 # still declares them in inputs.
@@ -247,7 +248,7 @@ def implicit_inputs(folder, files):
     own = folder.as_posix() + '/'
     if folder.is_relative_to(PROPERTIES):
         return {own + 'manifest.json'}
-    return set(files.under(own)) - {own + 'SKILL.md', own + 'coverage.json'}
+    return set(files.under(own)) - {own + name for name in DESIGN_METADATA}
 
 
 def inputs(folder, data, files):
@@ -471,7 +472,7 @@ def snapshot(scope='formal', target=None, *, require_inventory=False, workspace=
                 elif extended:
                     continue
             else:
-                unknown.difference_update({(folder / f).as_posix() for f in ('SKILL.md', 'coverage.json')})
+                unknown.difference_update((folder / f).as_posix() for f in DESIGN_METADATA)
                 if tlc_batch(data['commands']) or any((folder / 'model').glob('*.tla')):
                     import formal_tlc
                     # Sync targets are not model inputs: editing Rust does not change TLC's state graph.
