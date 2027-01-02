@@ -200,10 +200,21 @@ fn remaining(deadline: Instant) -> io::Result<Duration> {
         .ok_or_else(|| io::Error::new(io::ErrorKind::TimedOut, "readyz deadline"))
 }
 
+// Windows can report WSAENOBUFS at a busy end of the dynamic port range.
+// Only open a fresh socket; never replay I/O on an established connection.
+fn with_ephemeral_port<T>(mut open: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    const WSAENOBUFS: i32 = 10055;
+    match open() {
+        Err(error) if error.raw_os_error() == Some(WSAENOBUFS) => open(),
+        result => result,
+    }
+}
+
 fn probe_readyz(address: SocketAddr) -> io::Result<bool> {
     let deadline = Instant::now() + Duration::from_secs(1);
     let address = rules::connect_address(address);
-    let mut stream = TcpStream::connect_timeout(&address, remaining(deadline)?)?;
+    let mut stream =
+        with_ephemeral_port(|| TcpStream::connect_timeout(&address, remaining(deadline)?))?;
     let request = format!("GET /readyz HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\n\r\n");
     let mut pending = request.as_bytes();
     while !pending.is_empty() {
@@ -314,13 +325,42 @@ mod tests {
 
     /// spec: windows-tray.md:TRAY-003 partial
     #[test]
+    fn retries_port_allocation_only_once_on_10055() {
+        let mut attempts = 0;
+        let result = with_ephemeral_port(|| {
+            attempts += 1;
+            if attempts == 1 {
+                Err(io::Error::from_raw_os_error(10055))
+            } else {
+                Ok(())
+            }
+        });
+        assert!(result.is_ok());
+        assert_eq!(attempts, 2);
+
+        for (code, limit) in [(10055, 2), (10061, 1), (10060, 1)] {
+            let mut attempts = 0;
+            let error = with_ephemeral_port::<()>(|| {
+                attempts += 1;
+                assert!(attempts <= limit);
+                Err(io::Error::from_raw_os_error(code))
+            })
+            .unwrap_err();
+            assert_eq!(error.raw_os_error(), Some(code));
+            assert_eq!(attempts, limit);
+        }
+    }
+
+    /// spec: windows-tray.md:TRAY-003 partial
+    #[test]
     fn readyz_accepts_only_http_200() -> Result<(), Box<dyn std::error::Error>> {
         for (response, expected) in [
             ("HTTP/1.1 200 OK\r\n", true),
+            ("HTTP/1.1\t200\n", true),
             ("HTTP/1.1 503 Unavailable\r\n", false),
             ("invalid 200\r\n", false),
         ] {
-            let listener = TcpListener::bind("127.0.0.1:0")?;
+            let listener = with_ephemeral_port(|| TcpListener::bind("127.0.0.1:0"))?;
             let address = listener.local_addr()?;
             let server = thread::spawn(move || -> io::Result<()> {
                 let (mut stream, _) = listener.accept()?;

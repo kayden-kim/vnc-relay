@@ -17,13 +17,17 @@ impl Rng {
     }
 }
 
+fn listen() -> TcpListener {
+    with_ephemeral_port(|| TcpListener::bind("127.0.0.1:0")).expect("listener")
+}
+
 /// Answers one request with `chunks`, each after `pause`, and returns the request.
 fn serve(
     chunks: Vec<Vec<u8>>,
     pause: Duration,
     close_after: bool,
 ) -> (SocketAddr, thread::JoinHandle<Vec<u8>>) {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("listener");
+    let listener = listen();
     let address = listener.local_addr().expect("address");
     listener.set_nonblocking(true).expect("nonblocking");
     let server = thread::spawn(move || {
@@ -31,7 +35,11 @@ fn serve(
         let mut stream = loop {
             match listener.accept() {
                 Ok((stream, _)) => break stream,
-                Err(_) if Instant::now() < deadline => thread::sleep(Duration::from_millis(1)),
+                Err(error)
+                    if error.kind() == io::ErrorKind::WouldBlock && Instant::now() < deadline =>
+                {
+                    thread::sleep(Duration::from_millis(1));
+                }
                 Err(error) => panic!("no probe connection: {error}"),
             }
         };
@@ -130,8 +138,9 @@ fn fv_tray_readyz_needs_a_complete_200_line() {
         if rng.below(2) == 0 {
             configured.set_ip([0, 0, 0, 0].into());
         }
-        assert_eq!(readyz(configured), expected, "case {case}: {line:?}");
+        let actual = readyz(configured);
         let request = server.join().expect("server");
+        assert_eq!(actual, expected, "case {case}: {line:?}");
         let request = String::from_utf8(request).expect("ascii request");
         assert!(
             request.starts_with("GET /readyz HTTP/1.1\r\n"),
@@ -181,7 +190,7 @@ fn fv_tray_readyz_deadline_covers_the_whole_probe() {
 
 #[test]
 fn fv_tray_readyz_refused_connection_is_not_ready() {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("listener");
+    let listener = listen();
     let address = listener.local_addr().expect("address");
     drop(listener);
     assert!(!readyz(address));

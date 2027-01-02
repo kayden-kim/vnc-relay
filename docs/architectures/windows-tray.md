@@ -72,7 +72,7 @@ flowchart LR
 3. `worker::spawn`이 채널과 작업 스레드를 만든다. UI는 `Refresh`를 보내고 메시지 펌프를 시작한다.
 4. `worker::refresh`는 SCM을 CONNECT로 열고 서비스를 QUERY_STATUS·QUERY_CONFIG로만 연다. 상태·등록 명령을 얻은 즉시 두 핸들을 닫는다. 파일 읽기와 HTTP 조회 동안 서비스 핸들을 보유하지 않는다.
 5. `rules::config_path`는 Windows의 따옴표·역슬래시 규칙으로 인수를 나눈다. `--config 값`과 `--config=값`을 받는다. 누락·빈 값·중복은 경로 없음이다. 서비스 등록 계약은 절대 경로를 보장한다.
-6. `read_config`가 설정 파일 바이트를 읽고 UTF-8과 설정을 검사한다. 서비스 실행 중에만 `probe_readyz`가 조회한다. TCP 연결·쓰기·읽기는 하나의 1초 마감 시간을 공유한다. 제한된 상태 줄만 읽으며 HTTP 200만 준비됨으로 본다.
+6. `read_config`가 설정 파일 바이트를 읽고 UTF-8과 설정을 검사한다. 서비스 실행 중에만 `probe_readyz`가 조회한다. TCP 연결·쓰기·읽기는 하나의 1초 마감 시간을 공유한다. [포트 자동 할당 재시도](../specs/windows-tray.md#2-용어와-상태)는 `connect_timeout`에만 적용하고 매번 남은 시간을 계산한다. 연결한 뒤에는 GET을 한 번만 보내고 길이를 제한한 상태 줄에서 HTTP 200을 확인한다.
 7. UI callback은 응답을 꺼내 상태 줄·tooltip·활성 항목·동적 줄을 바꾼다. 시작·중지는 작업 스레드가 각각 START 또는 STOP 권한만 열어 요청한다. 모든 메뉴 동작 뒤에는 성공·실패와 관계없이 곧바로 다시 조회한다. 주기 조회는 직전 조회 시작 시각 기준 2초 간격이다. I/O는 한 작업 스레드에서 순서대로 처리하므로 진행 중인 호출이 길어지면 다음 조회도 늦어진다.
 8. 대시보드와 파일 위치는 GUI 프로그램인 `explorer.exe`만 실행한다. 로그 파일이 없으면 부모 디렉터리를 검사하고 연다. 파일 선택에는 `/select,<path>`를 쓴다.
 9. 종료는 아이콘과 메뉴를 UI 스레드에서 해제한다. 서비스와 Run 값을 변경하지 않는다. 요청 채널이 닫히면 작업 스레드도 끝난다. UI 종료는 SCM 호출의 완료를 기다리지 않는다.
@@ -126,6 +126,7 @@ flowchart LR
 | `single_instance::tests::acquires_a_stale_unlocked_file` | TRAY-002 | 남은 파일의 재사용 |
 | `detects_another_handle_and_reacquires_after_release` | TRAY-002 | 보유 중 거절·해제 후 확보 |
 | `worker::tests::readyz_accepts_only_http_200` | TRAY-003 | 루프백 TCP의 200·503·잘못된 응답 |
+| `worker::tests::retries_port_allocation_only_once_on_10055` | TRAY-003 | 자동 할당 오류 뒤 성공·반복 실패와 다른 연결 오류의 구분 |
 | 통합 `second_process_exits_successfully_before_creating_an_icon` | TRAY-002 | 실제 실행파일이 다른 핸들의 잠금 보유 중 0으로 종료 |
 
 수동 확인이 필요한 범위는 TRAY-001의 메뉴·콘솔·UAC, TRAY-002의 아이콘 개수, TRAY-003의 실제 서비스 전이·시간, TRAY-004·005의 시작·중지, TRAY-006의 권한·실패 줄 수명, TRAY-007의 실행 중 설치·해제, TRAY-008의 기본 브라우저, TRAY-009의 실제 파일 권한·복구, TRAY-010의 탐색기 선택·누락 디렉터리, TRAY-011의 실제 Run 값·로그인, TRAY-012의 Windows 표시 언어, TRAY-013의 부작용·접근 파일·네트워크 관찰이다.
