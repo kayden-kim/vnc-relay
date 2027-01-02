@@ -1,5 +1,5 @@
 {
-  "sync_commit": "fc55f61a8697aed8c70df7315b6a8a78b7a64a83",
+  "sync_commit": "210220d60d2e9c429cf74743bd050ec8dbbb3c25",
   "covers": [
     {
       "path": "crates/tray/src/main.rs",
